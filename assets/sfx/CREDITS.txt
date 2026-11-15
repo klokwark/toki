@@ -1,0 +1,25 @@
+All recorded sound effects below are Creative Commons 0 (public domain) from freesound.org.
+
+tennis-smash.mp3   "Tennis smash" by gprosser                https://freesound.org/people/gprosser/sounds/412863/
+                   (base of the SMASH sound, layered with a synthesized sub thump)
+whoosh-quick.mp3   "quick woosh" by florianreichelt           https://freesound.org/people/florianreichelt/sounds/683101/
+whoosh-light.mp3   "Whoosh stereo light (transition)" by xkeril https://freesound.org/people/xkeril/sounds/701104/
+whoosh-trailer.mp3 "Sliding Trailer Woosh" by qubodup         https://freesound.org/people/qubodup/sounds/171255/
+whoosh-impact.mp3  "Distorted Whoosh Impactful" by SoundEffectsForAll https://freesound.org/people/SoundEffectsForAll/sounds/840813/
+whoosh-clear.mp3   "Noisy air whoosh with little reverb and sub note" by pryanic https://freesound.org/people/pryanic/sounds/776651/
+whoosh-fail.mp3    "Cinematic Woosh SFX-010" by AudioPapkin   https://freesound.org/people/AudioPapkin/sounds/648729/
+
+ui-hover.mp3       "UI hover item" by steaq                   https://freesound.org/people/steaq/sounds/757328/
+ui-scroll.mp3      "Menu Scroll/ Selection Sound" by CS279     https://freesound.org/people/CS279/sounds/200469/
+ui-confirm.mp3     "GASP_UI_Confirm" by Rob_Marion            https://freesound.org/people/Rob_Marion/sounds/542044/
+ui-error.mp3       "GASP_UI_Reject" by Rob_Marion             https://freesound.org/people/Rob_Marion/sounds/542040/
+ui-back.mp3        "UI back sound" by KieranKeegan            https://freesound.org/people/KieranKeegan/sounds/418231/
+ui-toggle.mp3      "Small_Flashlight_Click_on_02" by Rudmer_Rotteveel https://freesound.org/people/Rudmer_Rotteveel/sounds/457463/
+miss-whiff.mp3     "g_whiff_1" (freesound #353049)             https://freesound.org/s/353049/
+dodge-swish.mp3    "Swing Woosh" by Jofae                     https://freesound.org/people/Jofae/sounds/389590/
+charge.mp3         "Spacey 1up/Power up" by GameAudio         https://freesound.org/people/GameAudio/sounds/220173/
+streak-ring.mp3    "ShiningRinging" by NoisyRedFox            https://freesound.org/people/NoisyRedFox/sounds/759840/
+count-beep.mp3     "beep.wav" by jeckkech                     https://freesound.org/people/jeckkech/sounds/391650/
+editor-click.mp3   "SFX UI Button Click" by suntemple         https://freesound.org/people/suntemple/sounds/253168/
+
+The editor metronome and a few editor ticks are synthesized in code (src/synth.rs).
