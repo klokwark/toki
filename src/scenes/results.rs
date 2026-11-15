@@ -1,0 +1,358 @@
+//! Results: score count-up, judgement tiles, stat chips, grade stamp, timeline.
+
+use std::sync::Arc;
+
+use crate::app::{Ctx, Scene};
+use crate::chart::Difficulty;
+use crate::gfx::draw::{self, Align, F};
+use crate::sfx::Sfx;
+use crate::song::LoadedSong;
+use crate::ui::theme::*;
+use crate::ui;
+use crate::util::*;
+use macroquad::prelude::*;
+
+use super::game::{Extra, Game, Judge, Launch, ResultData};
+
+pub struct Results {
+    d: ResultData,
+    t: f32,
+    shown: f64,
+    stamped: bool,
+    next_clicked: bool,
+    retry: bool,
+    /// Which results whooshes have played.
+    sfx_step: u8,
+}
+
+/// Debug entry for `--shot results`.
+pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
+    let e = ctx.lib.find("rezadead-pretend").cloned().or_else(|| ctx.lib.songs.first().cloned()).expect("songs");
+    let chart = e.load_chart(Difficulty::Expert).expect("chart");
+    let buf = crate::audio::SoundBuffer { samples: vec![0.0; 4410 * 2], rate: 44100 };
+    let song = Arc::new(LoadedSong { id: e.id.clone(), buffer: Arc::new(buf), analysis: Arc::new(crate::analysis::Analysis::empty(0.1)) });
+    let mut rng = Rng::new(5);
+    let timeline = (0..300)
+        .map(|i| {
+            let r = rng.f32();
+            (i as f32 / 300.0, if r < 0.8 { Judge::Perfect } else if r < 0.93 { Judge::Great } else if r < 0.98 { Judge::Good } else { Judge::Miss })
+        })
+        .collect();
+    let mut r = Results::new(
+        ctx,
+        ResultData {
+            entry: e,
+            diff: Difficulty::Expert,
+            chart,
+            song,
+            mods: Default::default(),
+            score: 1_284_550,
+            accuracy: 0.9632,
+            counts: [261, 31, 21, 7],
+            smashes: 11,
+            max_combo: 188,
+            failed: false,
+            full_combo: false,
+            timeline,
+            new_best: true,
+            prev_best: None,
+            grade: "S".into(),
+            tutorial: false,
+            extra: Extra { chain_hit: 40, chain_total: 42, dodge_ok: 5, dodge_total: 6, slide_ok: 3, slide_total: 4 },
+        },
+    );
+    r.t = 4.0;
+    Box::new(r)
+}
+
+impl Results {
+    pub fn new(ctx: &mut Ctx, d: ResultData) -> Results {
+        let e = d.entry.clone();
+        ctx.preview(&e);
+        Results { d, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0 }
+    }
+}
+
+const STAMP_T: f32 = 2.1;
+
+impl Scene for Results {
+    fn name(&self) -> &'static str {
+        "results"
+    }
+
+    fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
+        self.t += ctx.dt;
+        let k = ease_out_cubic(clamp01((self.t - 0.45) / 1.5)) as f64;
+        self.shown = self.d.score as f64 * k;
+        // Recorded whooshes: panels sweeping in, then a heavy one whose peak is the grade stamp.
+        if self.sfx_step == 0 {
+            self.sfx_step = 1;
+            ctx.sfx.play_ex(&ctx.audio, Sfx::WhooshQuick, 0.9, -0.35, 1.0);
+        }
+        if self.sfx_step == 1 && self.t > 0.32 {
+            self.sfx_step = 2;
+            ctx.sfx.play_ex(&ctx.audio, Sfx::WhooshLight, 0.55, 0.3, 1.08);
+        }
+        if self.sfx_step == 2 && self.t > STAMP_T - ctx.sfx.peak(Sfx::WhooshImpact) {
+            self.sfx_step = 3;
+            ctx.play(Sfx::WhooshImpact);
+        }
+        if self.t > STAMP_T && !self.stamped {
+            self.stamped = true;
+            if self.d.new_best && !self.d.mods.auto {
+                ctx.sfx.play_ex(&ctx.audio, Sfx::WhooshTrailer, 0.6, 0.4, 1.12);
+            }
+            let c = vec2(ctx.gfx.vw * 0.75, 430.0);
+            let gc = super::grade_color(&self.d.grade);
+            ctx.fx.burst(c, 60, gc, 1100.0, 0.8, 5.0);
+            ctx.fx.stars(c, 14, WHITE, 900.0);
+            ctx.fx.ring(c, 80.0, 560.0, 0.8, WHITE, 8.0);
+            ctx.fx.shake(0.3);
+        }
+        if (is_key_pressed(KeyCode::R) || self.retry) && !self.d.tutorial {
+            self.retry = false;
+            ctx.stop_preview(0.2);
+            return Some(Box::new(Game::new(
+                ctx,
+                Launch {
+                    entry: self.d.entry.clone(),
+                    diff: self.d.diff,
+                    chart: self.d.chart.clone(),
+                    song: self.d.song.clone(),
+                    mods: self.d.mods,
+                    start_at: 0.0,
+                    return_to: None,
+                    tutorial: false,
+                },
+            )));
+        }
+        if std::mem::take(&mut self.next_clicked) || is_key_pressed(KeyCode::Escape) {
+            if self.t < STAMP_T {
+                self.t = STAMP_T;
+                if self.sfx_step < 3 {
+                    // Skipped ahead: no time for the build-up, just the hit.
+                    self.sfx_step = 3;
+                    ctx.play(Sfx::Smash);
+                }
+                return None;
+            }
+            return Some(Box::new(super::select::Select::new(ctx)));
+        }
+        None
+    }
+
+    fn draw_bg(&mut self, ctx: &mut Ctx) {
+        let look = super::menu_look(ctx, 3);
+        ctx.stage.draw(&ctx.gfx, &look);
+        // The song's cover as a huge faded backdrop on the right.
+        if let Some(c) = ctx.covers_get(&self.d.entry.id) {
+            let g = &ctx.gfx;
+            let s = g.vh * 1.15;
+            let x = g.vw - s * 0.82;
+            // Fades in from transparent on the left: no hard edge against the stage.
+            let r = Rect::new(x, (g.vh - s) / 2.0, s, s);
+            let (a0, a1) = (Color::new(0.4, 0.4, 0.45, 0.0), Color::new(0.4, 0.4, 0.45, 0.6));
+            draw::tex_quad(&c, r, [a0, a1, a1, a0]);
+            draw::grad_v(Rect::new(x, g.vh * 0.72, s, g.vh * 0.28), alpha(BG0, 0.0), alpha(BG0, 0.7));
+        }
+        ctx.fx.draw(&ctx.gfx);
+    }
+
+    fn draw(&mut self, ctx: &mut Ctx) {
+        let cover = ctx.cover(&self.d.entry);
+        let g = &ctx.gfx;
+        let (vw, vh) = (g.vw, g.vh);
+        let acc = self.d.entry.accent();
+        let t = self.t;
+        let slide = |delay: f32| (1.0 - ease_out_expo(clamp01((t - delay) / 0.55))) * -420.0;
+        let fade = |delay: f32| clamp01((t - delay) / 0.3);
+        let panel = alpha(hex(0x0d0a1e), 0.86);
+        let x0 = 90.0;
+        let colw = vw * 0.5 - 80.0;
+
+        // ---- header
+        {
+            let x = x0 + slide(0.0);
+            let y = 72.0;
+            if let Some(c) = &cover {
+                draw_rectangle(x - 4.0, y - 4.0, 108.0, 108.0, WHITE);
+                draw_texture_ex(c, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(100.0, 100.0)), ..Default::default() });
+            }
+            let title = draw::fit(g, F::Hero, &self.d.entry.meta.title.to_uppercase(), 50.0, 0.0, colw - 140.0);
+            draw::text_t(g, F::Hero, &title, x + 128.0, y + 30.0, 50.0, 0.0, WHITE, Align::Left);
+            draw::text_t(g, F::UiBold, &self.d.entry.meta.artist.to_uppercase(), x + 130.0, y + 68.0, 18.0, 0.18, TEXT_DIM, Align::Left);
+            let label = if self.d.tutorial { "TUTORIAL".to_string() } else { self.d.diff.name().to_string() };
+            let pw = draw::measure(g, F::HeroB, &label, 18.0, 0.04) + 32.0;
+            draw::skew(Rect::new(x + 130.0, y + 84.0, pw, 28.0), 8.0, self.d.diff.color());
+            draw::text_t(g, F::HeroB, &label, x + 130.0 + pw / 2.0 + 4.0, y + 98.0, 18.0, 0.04, BG0, Align::Center);
+        }
+
+        // ---- score block
+        let sy = 236.0;
+        {
+            let x = x0 + slide(0.12);
+            let r = Rect::new(x, sy, colw, 190.0);
+            draw::chamfer(r, 22.0, panel);
+            draw_rectangle(r.x, r.y, 8.0, r.h, acc);
+            draw::text_t(g, F::UiBold, "SCORE", r.x + 40.0, r.y + 40.0, 18.0, 0.42, TEXT_DIM, Align::Left);
+            let st = format!("{}", self.shown.round() as u64);
+            draw::text_fancy(g, F::Hero, &st, r.x + 36.0, r.y + 112.0, 108.0, 0.0, WHITE, brighten(acc, 0.35), scale_rgb(acc, 0.25), 0.0, Align::Left);
+            let prev = self.d.prev_best.as_ref().map(|b| b.score);
+            let line = match prev {
+                Some(p) if self.d.score > p => format!("BEST  {}   +{}", p, self.d.score - p),
+                Some(p) => format!("BEST  {}", p),
+                None => "FIRST CLEAR".to_string(),
+            };
+            draw::text_t(g, F::UiBold, &line, r.x + 42.0, r.y + 166.0, 18.0, 0.12, alpha(TEXT, 0.85), Align::Left);
+            if self.d.new_best && !self.d.mods.auto && t > STAMP_T {
+                let k = ease_out_back(clamp01((t - STAMP_T) / 0.3));
+                let tag = Rect::new(r.x + r.w - 230.0, r.y - 22.0, 200.0 * k, 52.0);
+                draw::skew(tag, 14.0, FUCHSIA);
+                if k > 0.6 {
+                    draw::text_t(g, F::Hero, "NEW BEST!", tag.x + tag.w / 2.0 + 6.0, tag.y + 26.0, 30.0, 0.02, WHITE, Align::Center);
+                }
+            }
+        }
+
+        // ---- judgement tiles
+        let ty = sy + 216.0;
+        let rows = [(Judge::Perfect, self.d.counts[0]), (Judge::Great, self.d.counts[1]), (Judge::Good, self.d.counts[2]), (Judge::Miss, self.d.counts[3])];
+        let tw = (colw - 3.0 * 16.0) / 4.0;
+        for (i, (j, n)) in rows.iter().enumerate() {
+            let d = 0.3 + i as f32 * 0.08;
+            let k = fade(d);
+            let x = x0 + i as f32 * (tw + 16.0) + slide(d) * 0.3;
+            let r = Rect::new(x, ty + (1.0 - k) * 30.0, tw, 132.0);
+            let c = match j {
+                Judge::Perfect => hex(0xff8fe6),
+                Judge::Great => hex(0x5ab8ff),
+                Judge::Good => hex(0x7ee36a),
+                Judge::Miss => hex(0xff4d6a),
+            };
+            draw::chamfer(r, 14.0, alpha(hex(0x0d0a1e), 0.86 * k));
+            draw_rectangle(r.x, r.y, r.w, 5.0, alpha(c, k));
+            let rb = if *j == Judge::Perfect { (ctx.time * 0.25) % 1.0 } else { 0.0 };
+            draw::text_fancy(g, F::Hero, j.label(), r.x + r.w / 2.0, r.y + 38.0, 26.0, 0.0, alpha(brighten(c, 0.4), k), alpha(c, k), alpha(BG0, 0.0), rb, Align::Center);
+            let count = ((*n as f32) * ease_out_cubic(clamp01((t - d - 0.2) / 0.8))).round() as u32;
+            draw::text_t(g, F::Hero, &count.to_string(), r.x + r.w / 2.0, r.y + 90.0, 52.0, 0.0, alpha(WHITE, k), Align::Center);
+        }
+
+        // ---- stat chips
+        let cy = ty + 160.0;
+        {
+            let k = fade(0.7);
+            // Accuracy ring.
+            let rc = vec2(x0 + 70.0, cy + 70.0);
+            let acc_k = self.d.accuracy * ease_out_cubic(clamp01((t - 0.7) / 1.0));
+            draw::arc(rc, 56.0, 12.0, 0.0, std::f32::consts::TAU, alpha(WHITE, 0.08 * k), 64);
+            draw::arc(rc, 56.0, 12.0, -std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * acc_k, alpha(acc, k), 64);
+            draw::text_t(g, F::Hero, &format!("{:.1}", acc_k * 100.0), rc.x, rc.y - 4.0, 30.0, 0.0, alpha(WHITE, k), Align::Center);
+            draw::text_t(g, F::UiBold, "ACC %", rc.x, rc.y + 24.0, 12.0, 0.3, alpha(TEXT_DIM, k), Align::Center);
+            let e = &self.d.extra;
+            let mut chips: Vec<(&str, String)> = vec![("MAX COMBO", self.d.max_combo.to_string()), ("SMASH", self.d.smashes.to_string())];
+            if e.chain_total > 0 {
+                chips.push(("CHAINS", format!("{}/{}", e.chain_hit, e.chain_total)));
+            }
+            if e.dodge_total > 0 {
+                chips.push(("DODGES", format!("{}/{}", e.dodge_ok, e.dodge_total)));
+            }
+            if e.slide_total > 0 {
+                chips.push(("SLIDES", format!("{}/{}", e.slide_ok, e.slide_total)));
+            }
+            let mut x = x0 + 160.0;
+            let mut y = cy + 10.0;
+            for (label, val) in chips {
+                let w = 150.0;
+                if x + w > x0 + colw + 4.0 {
+                    x = x0 + 160.0;
+                    y += 70.0;
+                }
+                let r = Rect::new(x, y, w, 58.0);
+                draw::chamfer(r, 10.0, alpha(hex(0x0d0a1e), 0.86 * k));
+                draw::text_t(g, F::UiBold, label, r.x + 14.0, r.y + 18.0, 12.0, 0.26, alpha(TEXT_DIM, k), Align::Left);
+                draw::text_t(g, F::Hero, &val, r.x + 14.0, r.y + 40.0, 26.0, 0.0, alpha(WHITE, k), Align::Left);
+                x += w + 12.0;
+            }
+        }
+
+        // ---- grade stamp (right)
+        let gc = super::grade_color(&self.d.grade);
+        let gcen = vec2(vw * 0.75, 430.0);
+        if t > STAMP_T - 0.05 {
+            let k = clamp01((t - STAMP_T) / 0.28);
+            let s = lerp(2.2, 1.0, ease_out_cubic(k));
+            let a = k;
+            // Ribbon above.
+            let summary = if self.d.failed {
+                "FAILED"
+            } else if self.d.full_combo && self.d.counts[1] == 0 && self.d.counts[2] == 0 {
+                "ALL PERFECT"
+            } else if self.d.full_combo {
+                "FULL COMBO"
+            } else if self.d.tutorial {
+                "TUTORIAL CLEAR"
+            } else {
+                "TRACK CLEAR"
+            };
+            let rw = draw::measure(g, F::Hero, summary, 34.0, 0.06) + 70.0;
+            let rr = Rect::new(gcen.x - rw / 2.0, 140.0, rw, 56.0);
+            draw::skew(rr, 16.0, alpha(if self.d.failed { CORAL } else { gc }, a));
+            draw::text_t(g, F::Hero, summary, gcen.x + 8.0, rr.y + 28.0, 34.0, 0.06, alpha(BG0, a), Align::Center);
+            // Tick ring.
+            for i in 0..60 {
+                let ang = i as f32 / 60.0 * std::f32::consts::TAU + ctx.time * 0.15;
+                let d = vec2(ang.cos(), ang.sin());
+                let (r0, r1) = if i % 5 == 0 { (190.0, 222.0) } else { (200.0, 214.0) };
+                draw_line(gcen.x + d.x * r0, gcen.y + d.y * r0, gcen.x + d.x * r1, gcen.y + d.y * r1, if i % 5 == 0 { 3.0 } else { 1.5 }, alpha(if i % 5 == 0 { WHITE } else { gc }, 0.7 * a));
+            }
+            draw::ring(gcen, 176.0, 3.0, alpha(gc, 0.55 * a), 96);
+            g.additive(true);
+            draw::glow_raw(g, gcen, 300.0, alpha(gc, 0.22 * a));
+            g.additive(false);
+            draw::text_fancy(g, F::Hero, &self.d.grade, gcen.x - 8.0, gcen.y - 6.0, 250.0 * s, 0.0, alpha(WHITE, a), alpha(gc, a), alpha(scale_rgb(gc, 0.25), a), 0.0, Align::Center);
+            draw::text_t(g, F::UiBold, "RANK", gcen.x, gcen.y + 262.0, 18.0, 0.7, alpha(TEXT, a), Align::Center);
+        }
+
+        // ---- timeline (full width under the stats)
+        let tl = Rect::new(x0, vh - 250.0, vw - x0 * 2.0, 110.0);
+        {
+            let k = fade(0.9);
+            draw::chamfer(tl, 12.0, alpha(hex(0x0d0a1e), 0.86 * k));
+            draw::text_t(g, F::UiBold, "TIMELINE", tl.x + 20.0, tl.y - 18.0, 14.0, 0.34, alpha(TEXT_DIM, k), Align::Left);
+            let reveal = clamp01((t - 0.9) / 1.1);
+            for (x, j) in &self.d.timeline {
+                if *x > reveal {
+                    continue;
+                }
+                let (yy, c, h) = match j {
+                    Judge::Perfect => (0.3, hex(0xff8fe6), 26.0),
+                    Judge::Great => (0.5, hex(0x5ab8ff), 22.0),
+                    Judge::Good => (0.68, hex(0x7ee36a), 18.0),
+                    Judge::Miss => (0.86, CORAL, 26.0),
+                };
+                let px = tl.x + 16.0 + x * (tl.w - 32.0);
+                draw_rectangle(px - 1.0, tl.y + tl.h * yy - h / 2.0, 2.5, h, alpha(c, 0.85 * k));
+            }
+        }
+
+        // ---- buttons
+        if ui::next_button(&mut ctx.ui, &ctx.gfx, "NEXT", acc) {
+            self.next_clicked = true;
+        }
+        let g = &ctx.gfx;
+        if !self.d.tutorial {
+            let rr = Rect::new(vw - 470.0, vh - 82.0, 190.0, 52.0);
+            let over = rr.contains(ctx.ui.mouse);
+            draw::skew_line(rr, 16.0, 2.0, alpha(WHITE, if over { 0.9 } else { 0.4 }));
+            let col = if over { WHITE } else { TEXT_DIM };
+            draw::keycap(g, rr.x + 26.0, rr.y + 26.0, "R", 14.0, col);
+            draw::text_t(g, F::Hero, "RETRY", rr.x + rr.w / 2.0 + 22.0, rr.y + 26.0, 30.0, 0.02, col, Align::Center);
+            if over && ctx.ui.pressed && !ctx.ui.consumed {
+                self.retry = true;
+                ctx.ui.consumed = true;
+            }
+        } else {
+            draw::text_t(g, F::UiSemi, "SPACE / CLICK  SMASH   ·   SHIFT  DASH   ·   ESC  PAUSE", vw / 2.0, vh - 40.0, 16.0, 0.16, TEXT_DIM, Align::Center);
+        }
+    }
+}

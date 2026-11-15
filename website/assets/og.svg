@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#160d33"/>
+      <stop offset="0.6" stop-color="#07060f"/>
+      <stop offset="1" stop-color="#0d0719"/>
+    </linearGradient>
+    <radialGradient id="g1" cx="0.5" cy="0" r="0.7">
+      <stop offset="0" stop-color="#7c4dff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#7c4dff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g2" cx="0.5" cy="1" r="0.6">
+      <stop offset="0" stop-color="#ff4fd8" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#ff4fd8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d6c4ff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#d6c4ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="soon" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#d9ccff"/>
+      <stop offset="1" stop-color="#ff8fe6"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#g1)"/>
+  <rect width="1200" height="630" fill="url(#g2)"/>
+  <polygon points="250,-20 290,-20 520,700 -40,700" fill="url(#beam)"/>
+  <polygon points="910,-20 950,-20 1240,700 680,700" fill="url(#beam)"/>
+  <rect x="860" y="-60" width="300" height="300" fill="#b496ff" fill-opacity="0.04" transform="rotate(45 1010 90)"/>
+  <image href="logo.svg" x="200" y="120" width="802" height="290"/>
+  <text x="600" y="482" text-anchor="middle" font-family="Kanit" font-weight="900" font-style="italic" font-size="58" letter-spacing="4" fill="#24103f">COMING SOON</text>
+  <text x="600" y="478" text-anchor="middle" font-family="Kanit" font-weight="900" font-style="italic" font-size="58" letter-spacing="4" fill="url(#soon)">COMING SOON</text>
+  <g transform="translate(600 522) skewX(-24)"><rect x="-190" y="-4" width="380" height="8" fill="#ffffff" fill-opacity="0.1"/><rect x="-80" y="-4" width="160" height="8" fill="#ff4fd8"/></g>
+  <path d="M120 120 L127 140 L147 147 L127 154 L120 174 L113 154 L93 147 L113 140 Z" fill="#ffffff" fill-opacity="0.8"/>
+  <path d="M1080 430 L1085 445 L1100 450 L1085 455 L1080 470 L1075 455 L1060 450 L1075 445 Z" fill="#ffffff" fill-opacity="0.7"/>
+</svg>

@@ -1,0 +1,166 @@
+//! Persistent settings and high scores (stored in the user data dir).
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::song::data_dir;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub master_volume: f32,
+    pub music_volume: f32,
+    pub sfx_volume: f32,
+    pub hit_sounds: bool,
+    /// Positive = notes are judged later (use when hits feel early).
+    pub audio_offset_ms: f32,
+    /// Ball approach speed multiplier.
+    pub note_speed: f32,
+    pub mouse_sensitivity: f32,
+    pub fullscreen: bool,
+    pub high_dpi: bool,
+    pub bloom: bool,
+    /// 0 = low, 1 = medium, 2 = high
+    pub effects: u8,
+    pub screen_shake: f32,
+    pub chromatic: bool,
+    pub show_fps: bool,
+    pub background_dim: f32,
+    pub last_song: Option<String>,
+    pub last_difficulty: usize,
+    pub first_run: bool,
+    /// Logo variant (0..3).
+    pub logo: usize,
+    /// Max height of the effects layer (720 / 900 / 1080 / 1440); UI is always native.
+    pub render_cap: u32,
+    /// Legacy MSAA field (ignored for the effects layer: too slow on integrated GPUs).
+    pub msaa: u32,
+    /// Smooth edges: FXAA on the effects layer + 4x MSAA on the crisp UI layer.
+    pub antialias: bool,
+    /// Background video used when a song has none of its own (path), and how much to darken it.
+    pub video_bg: Option<String>,
+    pub video_dim: f32,
+    /// Play song background videos at all.
+    pub videos: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            master_volume: 0.8,
+            music_volume: 0.85,
+            sfx_volume: 0.6,
+            hit_sounds: true,
+            audio_offset_ms: 0.0,
+            note_speed: 1.0,
+            mouse_sensitivity: 1.0,
+            fullscreen: false,
+            high_dpi: false,
+            bloom: true,
+            effects: 2,
+            screen_shake: 1.0,
+            chromatic: true,
+            show_fps: false,
+            background_dim: 0.0,
+            last_song: None,
+            last_difficulty: 1,
+            first_run: true,
+            logo: 0,
+            render_cap: 1080,
+            msaa: 1,
+            antialias: true,
+            video_bg: None,
+            video_dim: 0.55,
+            videos: true,
+        }
+    }
+}
+
+/// QA override: `TOKI_MSAA_WORLD` / `TOKI_MSAA_UI` (benchmarks without touching settings.json).
+fn env_u32(k: &str) -> Option<u32> {
+    std::env::var(k).ok().and_then(|v| v.parse().ok())
+}
+
+/// MSAA samples for the effects (world) layer. Off by default: on Intel iGPUs a
+/// multisampled world target costs ~3x the frame time; FXAA in the post pass is used instead.
+pub fn world_msaa(_s: &Settings) -> i32 {
+    env_u32("TOKI_MSAA_WORLD").unwrap_or(1).clamp(1, 8) as i32
+}
+
+/// MSAA samples for the window (crisp UI layer) — cheap, measured ~no cost.
+pub fn ui_msaa(s: &Settings) -> i32 {
+    env_u32("TOKI_MSAA_UI").unwrap_or(if s.antialias { 4 } else { 1 }).clamp(1, 8) as i32
+}
+
+impl Settings {
+    fn path() -> std::path::PathBuf {
+        data_dir().join("settings.json")
+    }
+    pub fn load() -> Settings {
+        std::fs::read_to_string(Self::path())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+    pub fn save(&self) {
+        if let Ok(s) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(Self::path(), s);
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct ScoreRecord {
+    pub score: u64,
+    pub accuracy: f32,
+    pub max_combo: u32,
+    pub grade: String,
+    pub perfect: u32,
+    pub great: u32,
+    pub good: u32,
+    pub miss: u32,
+    pub full_combo: bool,
+    pub date: u64,
+    pub plays: u32,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Scores {
+    pub records: HashMap<String, ScoreRecord>,
+}
+
+impl Scores {
+    fn path() -> std::path::PathBuf {
+        data_dir().join("scores.json")
+    }
+    pub fn key(song: &str, diff: usize, fingerprint: u64) -> String {
+        format!("{song}|{diff}|{fingerprint:x}")
+    }
+    pub fn load() -> Scores {
+        std::fs::read_to_string(Self::path())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+    pub fn save(&self) {
+        if let Ok(s) = serde_json::to_string(self) {
+            let _ = std::fs::write(Self::path(), s);
+        }
+    }
+    pub fn get(&self, key: &str) -> Option<&ScoreRecord> {
+        self.records.get(key)
+    }
+    /// Store if better; returns true for a new best.
+    pub fn submit(&mut self, key: &str, rec: ScoreRecord) -> bool {
+        let plays = self.records.get(key).map(|r| r.plays).unwrap_or(0) + 1;
+        let better = self.records.get(key).map(|r| rec.score > r.score).unwrap_or(true);
+        if better {
+            self.records.insert(key.to_string(), ScoreRecord { plays, ..rec });
+        } else if let Some(r) = self.records.get_mut(key) {
+            r.plays = plays;
+        }
+        self.save();
+        better
+    }
+}

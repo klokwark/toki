@@ -1,0 +1,24 @@
+# Build output
+/target/
+/dist/
+
+# Music is NOT redistributable without a licence: keep audio + covers out of git.
+# Charts, shows and metadata for songs are fine to commit.
+/songs/**/*.mp3
+/songs/**/*.wav
+/songs/**/*.ogg
+/songs/**/*.flac
+/songs/**/*.oga
+/songs/**/cover.png
+/songs/**/*.lrc
+/songs/**/*.mp4
+/songs/**/*.m4v
+/songs/**/*.mov
+
+# Local working files
+/previews/
+/.snapshots/
+/toki-coming-soon.zip
+.DS_Store
+/toki-website-kit.zip
+/website-kit/

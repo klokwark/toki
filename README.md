@@ -1,0 +1,106 @@
+# Toki
+
+**A one-paddle rhythm game.** Balls launch from the horizon of a concert stage and land on your paddle exactly on the beat. Catch them, smash them, dodge the spiked ones — every song becomes its own light show.
+
+A game by **Liliya** · [klokwark.com](https://klokwark.com)
+
+---
+
+## Features
+
+- **One paddle, nine ball types:** tap · smash (catch + press <kbd>Space</kbd> on impact) · chain · spike (dodge it) · slide (stay under it) · curve · **prism** (a white crystal that splits on the beat into coloured shards) · **comet** (waits on the horizon, then streaks in — drop downbeats) · **eclipse** (the stage goes dark and white; its corona is the only light until the next build/drop).
+- **Sample-accurate timing:** a custom audio engine publishes the exact audible song position; judging is frame-rate independent.
+- **Any song, instantly playable:** drop an mp3/ogg/wav/flac into `songs/`. Toki detects tempo + beat grid and generates four difficulties. The generator follows the melody's pitch, turns hi-hat runs into chains, held vocals/pads into slides, and places spikes in drops.
+- **Song-driven shows:** sections (intro, build-up, drop, breakdown, outro) drive lights, lasers, risers, strobes, confetti, colour shifts and camera moves. Auto-detected, or hand-made in `show.json`.
+- **Song Builder:** import audio, edit charts on a scrolling timeline, test-play from any point.
+- **Background videos:** put `video.mp4` (H.264) in a song folder or pick one in the Song Builder; a default video can be set in Settings → Backdrop. Decoded with OpenH264 on a worker thread, colour-converted on the GPU, locked to the song clock.
+- Screen-space juice: shockwave ripples, zoom-blur rushes, impact frames, light pillars, floor waves; FXAA + 4x MSAA UI (tuned for integrated GPUs).
+- Tutorial, latency calibration, high scores, synced lyrics (`.lrc`, user-supplied), Retina-crisp UI.
+
+## Controls
+
+| | |
+|---|---|
+| Move | Mouse, or <kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> (hold <kbd>Shift</kbd> to dash) |
+| Smash | <kbd>Space</kbd> / <kbd>J</kbd> / <kbd>K</kbd> / left click — right as the gold ball lands |
+| Pause | <kbd>Esc</kbd> |
+| Fullscreen | <kbd>Cmd</kbd>+<kbd>F</kbd> / <kbd>F11</kbd> |
+
+## Building
+
+Requires Rust (stable, via [rustup](https://rustup.rs)).
+
+```bash
+cargo run --release
+```
+
+- **macOS:** needs Apple's Command Line Tools (`xcode-select --install`, *not* full Xcode). Build a universal `Toki.app`:
+  ```bash
+  scripts/bundle_macos.sh              # Apple Silicon + Intel, no music inside
+  scripts/bundle_macos.sh --with-songs # private build with your songs/ folder
+  scripts/make_dmg.sh                  # drag-to-install DMG with every song in songs/ bundled
+  ```
+  The DMG is built locally because song audio is git-ignored (CI release builds ship without music).
+- **Linux:** `sudo apt install libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libxkbcommon-dev libgtk-3-dev libdbus-1-dev`
+- **Windows:** builds out of the box with the MSVC toolchain.
+
+Pushing a tag like `v0.1.0` runs `.github/workflows/release.yml`, which builds Windows, Linux and macOS (universal) packages and attaches them to a GitHub Release.
+
+## Songs
+
+Songs live in `songs/` (next to the game, or `~/Library/Application Support/Toki/songs` / the platform data dir). Drop audio files in and they are imported on the next launch, or use **Song Builder → Import audio file**.
+
+Each song is a folder:
+
+```
+songs/my-song/
+  audio.mp3        the track
+  song.json        title, artist, bpm, offset, preview, colours, credit
+  easy.json …      charts (normal / hard / expert); "auto": true = generated
+  tutorial.json    optional tutorial chart with captions
+  show.json        optional hand-made light show (sections + cues)
+  cover.png        optional cover art (otherwise one is generated)
+  lyrics.lrc       optional synced lyrics you provide
+```
+
+### Command line
+
+```bash
+toki --import          # import/analyze new songs and generate charts, then exit
+toki --regen           # rebuild auto-generated charts only (keeps tempo + scores)
+toki --reanalyze       # re-detect tempo/offset; regenerates auto charts only
+toki --dump <song-id>  # bar-by-bar rhythm map (add --json for a machine-readable grid)
+toki --analyze <file>  # tempo detection report
+```
+
+`tools/pretend_level.py` shows how the hand-made levels for *pretend* are choreographed from the `--dump --json` grid.
+
+## Song Builder shortcuts
+
+Click place · drag move · right-click delete · <kbd>1</kbd>–<kbd>9</kbd> note type · <kbd>T</kbd> retype selection · <kbd>H</kbd> mirror · <kbd>←</kbd><kbd>→</kbd> nudge · <kbd>Space</kbd> play · wheel scroll · <kbd>Cmd</kbd>+wheel zoom · <kbd>G</kbd> snap · <kbd>M</kbd> metronome · <kbd>B</kbd> tap tempo · <kbd>Cmd</kbd>+<kbd>Z</kbd>/<kbd>C</kbd>/<kbd>V</kbd>/<kbd>S</kbd> · <kbd>Enter</kbd> test from cursor.
+
+## Credits & licences
+
+- Game design, code, art direction: **Liliya** — klokwark.com
+- Music in the dev library: [NoCopyrightSounds](https://ncs.io). **Not included in the repository:** NCS tracks may not be redistributed in a game without a licence from NCS.
+- Fonts: Kanit and Chakra Petch (Cadson Demak), Share Tech Mono (Carrois Apostrophe), SIL Open Font License.
+- Sound effects are synthesized in code (`src/synth.rs`), plus CC0 recordings from freesound.org (tennis smash, whooshes) — see `assets/sfx/CREDITS.txt`.
+- Video decoding: [OpenH264](https://github.com/cisco/openh264) (BSD) via the `openh264` crate; MP4 (incl. fragmented/DASH) demuxing in `src/video.rs`.
+- Built with Rust, macroquad, cpal, symphonia, rustfft, serde.
+
+## Project layout
+
+```
+src/
+  main.rs        entry point, frame loop, CLI tools
+  app.rs         shared context, menu music, covers, transitions
+  audio.rs       cpal mixer: music clock, filters, scheduled sounds, decoding
+  analysis.rs    onsets, tempo/beat detection, spectrum, melody pitch
+  chart.rs       notes, difficulties, chart generator
+  show.rs        song-structure light shows
+  song.rs        library, import, previews, lyrics
+  synth.rs sfx.rs  sound design
+  gfx/           render pipeline, stage, drawing, covers
+  scenes/        boot, title, select, game, results, settings, calibrate, credits, editor
+website/         coming-soon page (Cloudflare Pages)
+```

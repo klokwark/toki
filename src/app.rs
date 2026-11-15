@@ -1,0 +1,497 @@
+//! Shared application context, scene plumbing, menu music and transitions.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use macroquad::prelude::*;
+
+use crate::analysis::{Analysis, BANDS};
+use crate::audio::{Audio, MusicOpts};
+use crate::fx::Fx;
+use crate::gfx::draw;
+use crate::gfx::stage::Stage;
+use crate::gfx::{cover, Gfx};
+use crate::settings::{Scores, Settings};
+use crate::sfx::{Sfx, SfxBank};
+use crate::song::{load_preview_async, Library, LoadedSong, Preview, SongEntry};
+use std::sync::mpsc::Receiver;
+use crate::ui::theme::*;
+use crate::ui::Ui;
+use crate::util::*;
+
+pub trait Scene {
+    /// Return Some(next) to transition to another scene.
+    fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>>;
+    /// World layer (bloom + post FX). Default: the menu stage.
+    fn draw_bg(&mut self, ctx: &mut Ctx) {
+        let look = crate::scenes::menu_look(ctx, 3);
+        ctx.stage.draw(&ctx.gfx, &look);
+    }
+    /// Crisp UI layer drawn at native resolution on top.
+    fn draw(&mut self, ctx: &mut Ctx);
+    /// Scenes that manage their own cursor (gameplay) return false.
+    fn show_cursor(&self) -> bool {
+        true
+    }
+    fn name(&self) -> &'static str;
+    /// Current song time, for scenes that play one (QA screenshots at exact moments).
+    fn song_time(&self) -> Option<f64> {
+        None
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Beat {
+    /// Seconds into the current music.
+    pub time: f64,
+    /// Continuous beat counter.
+    pub pos: f64,
+    /// 1.0 on the beat decaying to 0.
+    pub pulse: f32,
+    /// Pulse that only fires on bar downbeats.
+    pub bar_pulse: f32,
+    pub energy: f32,
+    pub bass: f32,
+    pub playing: bool,
+}
+
+pub struct MenuMusic {
+    pub song_id: Option<String>,
+    /// Preview we want playing as soon as its clip is decoded.
+    pending: Option<String>,
+    loading: Vec<(String, Receiver<Result<Preview, String>>)>,
+    previews: Vec<Arc<Preview>>,
+    /// Song time of music position 0 (clip previews start mid-song).
+    pub time_base: f64,
+    pub bpm: f64,
+    pub offset: f64,
+    pub analysis: Option<Arc<Analysis>>,
+    pub spectrum: [f32; BANDS],
+    pub title: String,
+    pub artist: String,
+}
+
+pub struct Transition {
+    pub t: f32,
+    pub active: bool,
+    pending: Option<Box<dyn Scene>>,
+    swapped: bool,
+    pub color: Color,
+}
+
+pub struct Ctx {
+    pub gfx: Gfx,
+    pub audio: Audio,
+    pub sfx: SfxBank,
+    pub settings: Settings,
+    pub scores: Scores,
+    pub lib: Library,
+    pub ui: Ui,
+    pub stage: Stage,
+    pub fx: Fx,
+    pub time: f32,
+    pub dt: f32,
+    pub cache: Vec<Arc<LoadedSong>>,
+    covers: HashMap<String, Texture2D>,
+    /// Offscreen targets backing generated covers (must outlive their render pass).
+    cover_rts: Vec<RenderTarget>,
+    cover_queue: Vec<String>,
+    pub music: MenuMusic,
+    pub quit: bool,
+    pub transition: Transition,
+    pub fps_avg: f32,
+    pub frame: u64,
+    /// Video export: fixed 60 fps steps, offline audio.
+    pub recording: bool,
+}
+
+impl Ctx {
+    pub fn new() -> Ctx {
+        let settings = Settings::load();
+        let audio = Audio::new();
+        let sfx = SfxBank::new(audio.out_rate);
+        let gfx = Gfx::new();
+        let mut ctx = Ctx {
+            gfx,
+            audio,
+            sfx,
+            settings,
+            scores: Scores::load(),
+            lib: Library::new(),
+            ui: Ui::new(),
+            stage: Stage::new(),
+            fx: Fx::new(),
+            time: 0.0,
+            dt: 1.0 / 60.0,
+            cache: Vec::new(),
+            covers: HashMap::new(),
+            cover_rts: Vec::new(),
+            cover_queue: Vec::new(),
+            music: MenuMusic {
+                song_id: None,
+                pending: None,
+                loading: Vec::new(),
+                previews: Vec::new(),
+                time_base: 0.0,
+                bpm: 120.0,
+                offset: 0.0,
+                analysis: None,
+                spectrum: [0.0; BANDS],
+                title: String::new(),
+                artist: String::new(),
+            },
+            quit: false,
+            transition: Transition { t: 0.0, active: false, pending: None, swapped: false, color: IRIS },
+            fps_avg: 60.0,
+            frame: 0,
+            recording: false,
+        };
+        ctx.apply_settings();
+        ctx
+    }
+
+    pub fn apply_settings(&mut self) {
+        let s = &self.settings;
+        self.audio.set_volumes(s.master_volume, s.music_volume, s.sfx_volume);
+        self.gfx.bloom_enabled = s.bloom;
+        self.fx.quality = s.effects;
+        self.fx.shake_scale = s.screen_shake;
+        self.gfx.world_cap = s.render_cap.clamp(540, 2160) as f32;
+        self.gfx.msaa = crate::settings::world_msaa(s);
+        self.gfx.fxaa = s.antialias && std::env::var("TOKI_FXAA").map(|v| v != "0").unwrap_or(true);
+    }
+
+    pub fn play(&self, s: Sfx) {
+        self.sfx.play(&self.audio, s, 1.0);
+    }
+
+    pub fn play_v(&self, s: Sfx, vol: f32) {
+        self.sfx.play(&self.audio, s, vol);
+    }
+
+    /// Per-frame bookkeeping before the scene updates.
+    pub fn begin_frame(&mut self) {
+        self.dt = if self.recording { 1.0 / 60.0 } else { get_frame_time().clamp(0.0005, 0.1) };
+        self.time += self.dt;
+        self.frame += 1;
+        self.fps_avg = self.fps_avg * 0.95 + (1.0 / self.dt) * 0.05;
+        self.ui.begin(&self.gfx, self.dt, self.time);
+        self.ui.accent = self.stage.accent;
+        if self.lib.update() {
+            // New songs imported: their covers will be generated on demand.
+        }
+        self.update_music();
+        let energy = self.beat().energy;
+        self.stage.update(self.dt, energy);
+        self.fx.update(self.dt);
+        // Generate at most one cover per frame (before the scene camera is set).
+        if let Some(id) = self.cover_queue.pop() {
+            self.generate_cover(&id);
+        }
+    }
+
+    pub fn end_frame_sounds(&mut self) {
+        let sounds = std::mem::take(&mut self.ui.sounds);
+        for s in sounds {
+            self.play(s);
+        }
+    }
+
+    // ------------------------------------------------------------ covers
+
+    pub fn cover(&mut self, entry: &SongEntry) -> Option<Texture2D> {
+        if let Some(t) = self.covers.get(&entry.id) {
+            return Some(t.clone());
+        }
+        if !self.cover_queue.contains(&entry.id) {
+            self.cover_queue.insert(0, entry.id.clone());
+        }
+        None
+    }
+
+    pub fn covers_get(&self, id: &str) -> Option<Texture2D> {
+        self.covers.get(id).cloned()
+    }
+
+    pub fn invalidate_cover(&mut self, id: &str) {
+        self.covers.remove(id);
+    }
+
+    fn generate_cover(&mut self, id: &str) {
+        let Some(e) = self.lib.find(id).cloned() else { return };
+        let tex = if let Some(t) = cover::load_png(&e.dir) {
+            t
+        } else {
+            let spec: Option<Vec<f32>> = if e.meta.fingerprint.len() == BANDS {
+                Some(e.meta.fingerprint.iter().map(|v| *v as f32 / 255.0).collect())
+            } else {
+                None
+            };
+            let rt = cover::render(&mut self.gfx, &e.meta.title, &e.meta.artist, e.meta.hue, hash_str(&e.id), spec.as_deref());
+            let t = rt.texture.clone();
+            self.cover_rts.push(rt);
+            t
+        };
+        self.covers.insert(id.to_string(), tex);
+    }
+
+    // ------------------------------------------------------------ loading
+
+    pub fn cached(&self, id: &str) -> Option<Arc<LoadedSong>> {
+        self.cache.iter().find(|s| s.id == id).cloned()
+    }
+
+    pub fn put_cache(&mut self, s: Arc<LoadedSong>) {
+        self.cache.retain(|c| c.id != s.id);
+        self.cache.push(s);
+        while self.cache.len() > 3 {
+            self.cache.remove(0);
+        }
+    }
+
+    // ------------------------------------------------------------ menu music
+
+    /// Start (or keep) the looping preview of `entry`. Colours switch instantly.
+    pub fn preview(&mut self, entry: &SongEntry) {
+        self.stage.set_colors(entry.accent(), entry.accent2());
+        if self.music.song_id.as_deref() == Some(&entry.id) {
+            return;
+        }
+        if self.music.pending.as_deref() == Some(&entry.id) {
+            return;
+        }
+        if let Some(s) = self.cached(&entry.id) {
+            self.start_full_preview(entry, s);
+        } else if let Some(p) = self.music.previews.iter().find(|p| p.id == entry.id).cloned() {
+            self.start_clip_preview(entry, p);
+        } else {
+            self.music.pending = Some(entry.id.clone());
+            self.prefetch(entry);
+        }
+    }
+
+    /// Decode a preview clip in the background (used for neighbours in lists).
+    pub fn prefetch(&mut self, entry: &SongEntry) {
+        if self.music.previews.iter().any(|p| p.id == entry.id) || self.music.loading.iter().any(|(id, _)| id == &entry.id) {
+            return;
+        }
+        if self.music.loading.len() >= 3 {
+            return;
+        }
+        self.music.loading.push((entry.id.clone(), load_preview_async(entry)));
+    }
+
+    fn start_full_preview(&mut self, entry: &SongEntry, s: Arc<LoadedSong>) {
+        let m = &entry.meta;
+        let dur = s.buffer.duration();
+        let start = m.preview_start.clamp(0.0, (dur - 4.0).max(0.0));
+        let end = (start + m.preview_length.max(6.0)).min(dur);
+        self.audio.play_music(s.buffer.clone(), start, MusicOpts { volume: 1.0, fade_in: 0.5, loop_region: Some((start, end)), rate: 1.0 });
+        self.music.time_base = 0.0;
+        self.music.analysis = Some(s.analysis.clone());
+        self.after_start(entry);
+    }
+
+    fn start_clip_preview(&mut self, entry: &SongEntry, p: Arc<Preview>) {
+        let len = p.buffer.duration().min(entry.meta.preview_length.max(6.0));
+        self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.4, loop_region: Some((0.0, len)), rate: 1.0 });
+        self.music.time_base = p.start;
+        // Analysis of the clip is in clip time: shift via time_base when sampling.
+        self.music.analysis = Some(p.analysis.clone());
+        self.after_start(entry);
+    }
+
+    /// Boot music: play a clip from the song's very start, no loop.
+    pub fn start_intro_music(&mut self, entry: &SongEntry, p: Arc<Preview>) {
+        self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.05, loop_region: None, rate: 1.0 });
+        self.music.time_base = p.start;
+        self.music.analysis = Some(p.analysis.clone());
+        self.after_start(entry);
+    }
+
+    fn after_start(&mut self, entry: &SongEntry) {
+        let m = &entry.meta;
+        self.audio.set_lowpass(22000.0, 0.3);
+        self.music.song_id = Some(entry.id.clone());
+        self.music.pending = None;
+        self.music.bpm = m.bpm;
+        self.music.offset = m.offset;
+        self.music.title = m.title.clone();
+        self.music.artist = m.artist.clone();
+    }
+
+    /// Menus call this every frame: if the music died (game quit, fail slowdown,
+    /// finished track) restart the preview of the current/last song.
+    pub fn keep_music_alive(&mut self, fallback: Option<&SongEntry>) {
+        if self.music.pending.is_some() || self.transition.active {
+            return;
+        }
+        let st = self.audio.status();
+        let alive = self.music.song_id.is_some() && st.has_music && st.playing && st.rate > 0.5;
+        if alive {
+            return;
+        }
+        let want = self
+            .music
+            .song_id
+            .clone()
+            .or_else(|| self.settings.last_song.clone())
+            .and_then(|id| self.lib.find(&id).cloned())
+            .or_else(|| fallback.cloned())
+            .or_else(|| self.lib.songs.first().cloned());
+        if let Some(e) = want {
+            self.music.song_id = None;
+            self.preview(&e);
+        }
+    }
+
+    pub fn stop_preview(&mut self, fade: f32) {
+        self.audio.stop_music(fade);
+        self.music.song_id = None;
+        self.music.pending = None;
+        self.music.analysis = None;
+        self.music.time_base = 0.0;
+    }
+
+    /// The game scene takes over the music; menus must not restart previews behind it.
+    pub fn forget_preview(&mut self) {
+        self.music.song_id = None;
+        self.music.pending = None;
+    }
+
+    fn update_music(&mut self) {
+        // Collect finished clip decodes.
+        let mut done: Vec<Preview> = Vec::new();
+        self.music.loading.retain(|(id, rx)| match rx.try_recv() {
+            Ok(Ok(p)) => {
+                done.push(p);
+                false
+            }
+            Ok(Err(e)) => {
+                eprintln!("[preview] {id}: {e}");
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            Err(_) => false,
+        });
+        for p in done {
+            let p = Arc::new(p);
+            self.music.previews.retain(|q| q.id != p.id);
+            self.music.previews.push(p.clone());
+            while self.music.previews.len() > 10 {
+                self.music.previews.remove(0);
+            }
+            if self.music.pending.as_deref() == Some(&p.id) {
+                if let Some(e) = self.lib.find(&p.id).cloned() {
+                    self.start_clip_preview(&e, p);
+                }
+            }
+        }
+        let t = self.audio.music_time();
+        if let (Some(t), Some(a)) = (t, self.music.analysis.clone()) {
+            // Analysis is in buffer time (clip or full song).
+            let mut sp = [0.0f32; BANDS];
+            a.spectrum_at(t, &mut sp);
+            for (o, v) in self.music.spectrum.iter_mut().zip(sp.iter()) {
+                *o = damp(*o, *v, 18.0, self.dt);
+            }
+        } else {
+            for o in self.music.spectrum.iter_mut() {
+                *o = damp(*o, 0.0, 4.0, self.dt);
+            }
+        }
+    }
+
+    pub fn beat(&self) -> Beat {
+        let Some(t_buf) = self.audio.music_time() else {
+            // Idle breathing so menus never look dead.
+            let pos = self.time as f64 * 0.9;
+            return Beat { time: 0.0, pos, pulse: 0.0, bar_pulse: 0.0, energy: 0.25, bass: 0.0, playing: false };
+        };
+        let t = t_buf + self.music.time_base;
+        let beat_len = 60.0 / self.music.bpm.max(30.0);
+        let pos = (t - self.music.offset) / beat_len;
+        let ph = pos.rem_euclid(1.0) as f32;
+        let pulse = (-ph * 5.5).exp();
+        let bar_ph = (pos / 4.0).rem_euclid(1.0) as f32;
+        let bar_pulse = (-bar_ph * 4.0 * 3.5).exp();
+        let energy = self.music.analysis.as_ref().map(|a| a.intensity_at(t_buf)).unwrap_or(0.5);
+        let bass = (self.music.spectrum[1] + self.music.spectrum[2] + self.music.spectrum[3]) / 3.0;
+        Beat { time: t, pos, pulse, bar_pulse, energy, bass, playing: true }
+    }
+
+    // ------------------------------------------------------------ transitions
+
+    pub fn go(&mut self, next: Box<dyn Scene>) {
+        if self.transition.active {
+            return;
+        }
+        self.sfx.muted = false;
+        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: self.stage.accent };
+        self.play_v(Sfx::Glitch, 0.6);
+    }
+
+    /// Advance the transition; returns the new scene at the midpoint.
+    pub fn transition_step(&mut self) -> Option<Box<dyn Scene>> {
+        if !self.transition.active {
+            return None;
+        }
+        self.transition.t += self.dt;
+        let mut out = None;
+        if self.transition.t >= 0.32 && !self.transition.swapped {
+            self.transition.swapped = true;
+            out = self.transition.pending.take();
+        }
+        if self.transition.t >= 0.75 {
+            self.transition.active = false;
+        }
+        out
+    }
+
+    pub fn draw_transition(&self) {
+        if !self.transition.active {
+            return;
+        }
+        let g = &self.gfx;
+        let t = self.transition.t;
+        // Cover: 0..0.32, reveal: 0.38..0.75
+        let cover = if t < 0.32 { ease_in_out_cubic(t / 0.32) } else { 1.0 - ease_in_out_cubic(((t - 0.38) / 0.37).max(0.0)) };
+        if cover <= 0.0 {
+            return;
+        }
+        let (w, h) = (g.vw, g.vh);
+        let sk = h * 0.35;
+        let c = self.transition.color;
+        let bands = [(0.0f32, mix(BG0, c, 0.85)), (0.06, mix(BG0, c, 0.35)), (0.12, BG0)];
+        for (delay, col) in bands {
+            let k = clamp01((cover - delay) / (1.0 - delay).max(0.01)) * (1.0 + delay * 2.0);
+            let k = k.min(1.0);
+            let x1 = -sk + (w + sk * 2.0) * k;
+            draw::poly(&[vec2(-sk, 0.0), vec2(x1 + sk, 0.0), vec2(x1, h), vec2(-sk * 2.0, h)], col);
+        }
+        if cover > 0.85 {
+            let a = (cover - 0.85) / 0.15;
+            crate::logo::draw_logo(g, 1, vec2(w / 2.0, h / 2.0 - 30.0), 0.9 * a, 1.0, self.time, 0.0, c, c);
+        }
+    }
+
+    pub fn glitch_amount(&self) -> f32 {
+        if !self.transition.active {
+            return 0.0;
+        }
+        let t = self.transition.t;
+        (1.0 - ((t - 0.34).abs() / 0.2)).clamp(0.0, 1.0) * 0.8
+    }
+
+    pub fn draw_cursor(&self) {
+        let g = &self.gfx;
+        let m = self.ui.mouse;
+        let c = self.stage.accent;
+        let s = 13.0;
+        draw::poly(&[m, m + vec2(s * 1.1, s * 0.45), m + vec2(s * 0.5, s * 0.5), m + vec2(s * 0.45, s * 1.1)], WHITE);
+        draw::outline(&[m, m + vec2(s * 1.1, s * 0.45), m + vec2(s * 0.5, s * 0.5), m + vec2(s * 0.45, s * 1.1)], 1.5, c, true);
+        g.additive(true);
+        draw::glow_raw(g, m + vec2(4.0, 4.0), 18.0, alpha(c, 0.35));
+        g.additive(false);
+    }
+}

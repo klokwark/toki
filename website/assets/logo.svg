@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1270 460" width="1270" height="460">
+  <title>Toki</title>
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d8cfff"/>
+    </linearGradient>
+    <linearGradient id="ball" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff4fd8"/>
+      <stop offset="1" stop-color="#7c4dff"/>
+    </linearGradient>
+    <linearGradient id="pad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff4fd8"/>
+      <stop offset="0.55" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <g id="letters">
+      <!-- T -->
+      <rect x="0" y="0" width="262" height="84"/>
+      <rect x="89" y="0" width="84" height="300"/>
+      <!-- K -->
+      <rect x="618" y="0" width="84" height="300"/>
+      <polygon points="702,108 818,0 934,0 702,218"/>
+      <polygon points="756,166 836,104 948,300 832,300"/>
+      <!-- I -->
+      <rect x="980" y="0" width="84" height="300"/>
+    </g>
+    <g id="o">
+      <path fill-rule="evenodd" d="M430 0a150 150 0 1 0 0.01 0zM430 84a66 66 0 1 1 -0.01 0z"/>
+    </g>
+  </defs>
+  <g transform="translate(118 46) skewX(-12)">
+    <!-- depth shadow -->
+    <g fill="#24103f" transform="translate(9 11)">
+      <use href="#letters"/>
+      <use href="#o"/>
+      <rect x="0" y="342" width="600" height="30"/>
+    </g>
+    <use href="#letters" fill="url(#ink)"/>
+    <use href="#o" fill="url(#ball)"/>
+    <!-- ball in the O -->
+    <circle cx="430" cy="150" r="38" fill="#ffffff"/>
+    <circle cx="418" cy="138" r="13" fill="#ffd9f6"/>
+    <!-- paddle -->
+    <rect x="0" y="342" width="600" height="30" fill="url(#pad)"/>
+  </g>
+  <!-- sparkle -->
+  <path d="M1226 18 L1235 44 L1261 53 L1235 62 L1226 88 L1217 62 L1191 53 L1217 44 Z" fill="#ffffff"/>
+</svg>

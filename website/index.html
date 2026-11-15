@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Toki — Coming Soon</title>
+<meta name="description" content="Toki is a one-paddle rhythm game. Coming soon.">
+<meta name="theme-color" content="#07060f">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Toki — Coming Soon">
+<meta property="og:description" content="A one-paddle rhythm game. Coming soon.">
+<meta property="og:image" content="/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/Kanit-BlackItalic.ttf" as="font" type="font/ttf" crossorigin>
+<style>
+  @font-face {
+    font-family: "Kanit";
+    src: url("fonts/Kanit-BlackItalic.ttf") format("truetype");
+    font-weight: 900;
+    font-style: italic;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Chakra Petch";
+    src: url("fonts/ChakraPetch-SemiBold.ttf") format("truetype");
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  :root {
+    --bg: #07060f;
+    --fuchsia: #ff4fd8;
+    --violet: #7c4dff;
+    --ink: #f2f0ff;
+    --dim: #8f88c2;
+    --beat: 0.5s; /* 120 BPM */
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background:
+      radial-gradient(ellipse 70% 55% at 50% -5%, rgba(124, 77, 255, 0.35), transparent 70%),
+      radial-gradient(ellipse 60% 45% at 50% 110%, rgba(255, 79, 216, 0.22), transparent 70%),
+      linear-gradient(180deg, #120c2a 0%, var(--bg) 55%, #0b0716 100%);
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: "Chakra Petch", ui-sans-serif, system-ui, sans-serif;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---------- stage ---------- */
+  .stage { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+
+  .beam {
+    position: absolute;
+    top: -12vh;
+    width: 34vw;
+    height: 130vh;
+    left: var(--x);
+    transform-origin: 50% 0;
+    background: linear-gradient(180deg, rgba(214, 196, 255, 0.28), rgba(214, 196, 255, 0) 78%);
+    clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
+    mix-blend-mode: screen;
+    filter: blur(6px);
+    animation: sway var(--d) ease-in-out infinite alternate;
+    opacity: 0.8;
+  }
+  .beam:nth-child(1) { --x: -6vw; --d: 7s; --a: 18deg; --b: 6deg; }
+  .beam:nth-child(2) { --x: 18vw; --d: 9s; --a: 10deg; --b: -6deg; }
+  .beam:nth-child(3) { --x: 48vw; --d: 8s; --a: -6deg; --b: -14deg; }
+  .beam:nth-child(4) { --x: 72vw; --d: 10s; --a: -18deg; --b: -4deg; }
+  @keyframes sway { from { transform: rotate(var(--a)); } to { transform: rotate(var(--b)); } }
+
+  .diamond {
+    position: absolute;
+    width: 46vmin; height: 46vmin;
+    border: 2px solid rgba(180, 150, 255, 0.07);
+    background: rgba(180, 150, 255, 0.025);
+    transform: rotate(45deg);
+  }
+  .diamond.a { top: -8vmin; right: 6vw; }
+  .diamond.b { bottom: 10vmin; left: 4vw; width: 32vmin; height: 32vmin; background: none; }
+
+  /* Perspective court floor with a rallying ball. */
+  .floor {
+    position: absolute;
+    left: 50%; bottom: -8vh;
+    width: 140vw; height: 46vh;
+    transform: translateX(-50%) perspective(520px) rotateX(62deg);
+    transform-origin: 50% 100%;
+    background:
+      repeating-linear-gradient(90deg, rgba(160, 120, 255, 0.16) 0 2px, transparent 2px 7vw),
+      repeating-linear-gradient(0deg, rgba(160, 120, 255, 0.12) 0 2px, transparent 2px 6vh);
+    -webkit-mask-image: linear-gradient(0deg, #000 10%, transparent 95%);
+            mask-image: linear-gradient(0deg, #000 10%, transparent 95%);
+  }
+  .rally {
+    position: absolute;
+    left: 50%; bottom: 6vh;
+    width: 2.2vmin; height: 2.2vmin;
+    margin-left: -1.1vmin;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 2vmin 0.6vmin rgba(255, 79, 216, 0.75);
+    animation: rally calc(var(--beat) * 4) cubic-bezier(.45,0,.55,1) infinite;
+  }
+  @keyframes rally {
+    0%   { transform: translate(-12vw, 0) scale(1); }
+    50%  { transform: translate(10vw, -18vh) scale(0.45); }
+    100% { transform: translate(-12vw, 0) scale(1); }
+  }
+
+  .spark {
+    position: absolute;
+    width: 14px; height: 14px;
+    background: #fff;
+    clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+    opacity: 0;
+    animation: twinkle 3.2s ease-in-out infinite;
+  }
+  @keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(0.4) rotate(0deg); } 50% { opacity: 0.9; transform: scale(1) rotate(45deg); } }
+
+  /* ---------- content ---------- */
+  main {
+    position: relative;
+    min-height: 100%;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 3.2vmin;
+    padding: 6vmin 5vw 14vmin;
+    text-align: center;
+  }
+  .logo {
+    width: min(76vw, 720px);
+    height: auto;
+    filter: drop-shadow(0 0 3vmin rgba(255, 79, 216, 0.35));
+    animation: pulse var(--beat) cubic-bezier(.2,.8,.3,1) infinite;
+  }
+  @keyframes pulse { 0% { transform: scale(1.025); } 30%, 100% { transform: scale(1); } }
+
+  .soon {
+    margin: 0;
+    font-family: "Kanit", ui-sans-serif, system-ui, sans-serif;
+    font-weight: 900;
+    font-style: italic;
+    font-size: clamp(28px, 6.2vmin, 64px);
+    letter-spacing: 0.06em;
+    line-height: 1;
+    background: linear-gradient(180deg, #ffffff 0%, #d9ccff 55%, #ff8fe6 100%);
+    -webkit-background-clip: text;
+            background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 4px 0 #24103f);
+  }
+  .bar {
+    position: relative;
+    width: min(56vw, 420px);
+    height: 8px;
+    transform: skewX(-24deg);
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+  }
+  .bar::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, var(--fuchsia), #fff, var(--violet), transparent);
+    animation: scan calc(var(--beat) * 4) linear infinite;
+  }
+  @keyframes scan { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+
+  footer {
+    position: fixed;
+    left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom));
+    text-align: center;
+    font-size: 13px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  footer a { color: inherit; text-decoration: none; border-bottom: 1px solid rgba(143, 136, 194, 0.4); }
+  footer a:hover { color: var(--ink); border-color: var(--fuchsia); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; }
+    .spark { opacity: 0.6; }
+  }
+</style>
+</head>
+<body>
+  <div class="stage" aria-hidden="true">
+    <div class="beam"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div>
+    <div class="diamond a"></div><div class="diamond b"></div>
+    <div class="floor"></div>
+    <div class="rally"></div>
+    <i class="spark" style="left:12%;top:18%;animation-delay:.2s"></i>
+    <i class="spark" style="left:84%;top:14%;animation-delay:1.1s"></i>
+    <i class="spark" style="left:70%;top:34%;animation-delay:2.3s;width:9px;height:9px"></i>
+    <i class="spark" style="left:22%;top:62%;animation-delay:1.7s;width:10px;height:10px"></i>
+    <i class="spark" style="left:90%;top:58%;animation-delay:.6s"></i>
+    <i class="spark" style="left:6%;top:40%;animation-delay:2.8s;width:8px;height:8px"></i>
+    <i class="spark" style="left:46%;top:9%;animation-delay:1.4s;width:9px;height:9px"></i>
+    <i class="spark" style="left:60%;top:76%;animation-delay:.9s;width:8px;height:8px"></i>
+  </div>
+
+  <main>
+    <img class="logo" src="assets/logo.svg" width="1270" height="460" alt="Toki">
+    <h1 class="soon">COMING SOON</h1>
+    <div class="bar" aria-hidden="true"></div>
+  </main>
+
+  <footer>© 2026 Liliya · <a href="https://klokwark.com">klokwark.com</a></footer>
+</body>
+</html>

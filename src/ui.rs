@@ -1,0 +1,468 @@
+//! Immediate-mode UI kit with the Toki look: skewed neon buttons,
+//! bracketed focus, sliders, toggles, cycle pickers and text fields.
+
+use std::collections::HashMap;
+
+use crate::gfx::draw::{self, Align, F};
+use crate::gfx::Gfx;
+use crate::sfx::Sfx;
+use crate::util::*;
+use macroquad::prelude::*;
+
+pub mod theme {
+    use crate::util::hex;
+    use macroquad::prelude::Color;
+    pub const BG0: Color = hex(0x07060f);
+    pub const BG1: Color = hex(0x0f0c22);
+    pub const BG2: Color = hex(0x18143a);
+    pub const LINE: Color = hex(0x2c2660);
+    pub const CYAN: Color = hex(0x3df2ff);
+    pub const FUCHSIA: Color = hex(0xff3dd0);
+    pub const IRIS: Color = hex(0x8b5cff);
+    pub const AMBER: Color = hex(0xffcf3d);
+    pub const CORAL: Color = hex(0xff3d5a);
+    pub const MINT: Color = hex(0xa6ff3d);
+    pub const TEXT: Color = hex(0xf2f0ff);
+    pub const TEXT_DIM: Color = hex(0x8f88c2);
+    pub const TEXT_FAINT: Color = hex(0x534c86);
+}
+use theme::*;
+
+pub struct Ui {
+    pub mouse: Vec2,
+    pub down: bool,
+    pub pressed: bool,
+    pub released: bool,
+    pub rpressed: bool,
+    pub wheel: f32,
+    pub hot: u64,
+    last_hot: u64,
+    pub active: u64,
+    pub focus: u64,
+    anim: HashMap<u64, f32>,
+    pub dt: f32,
+    pub time: f32,
+    pub mouse_moved: bool,
+    last_mouse: Vec2,
+    pub sounds: Vec<Sfx>,
+    pub chars: Vec<char>,
+    pub accent: Color,
+    /// Set by widgets this frame when they consumed the click.
+    pub consumed: bool,
+    caret_t: f32,
+}
+
+pub fn id(s: &str) -> u64 {
+    hash_str(s)
+}
+
+impl Ui {
+    pub fn new() -> Ui {
+        Ui {
+            mouse: Vec2::ZERO,
+            down: false,
+            pressed: false,
+            released: false,
+            rpressed: false,
+            wheel: 0.0,
+            hot: 0,
+            last_hot: 0,
+            active: 0,
+            focus: 0,
+            anim: HashMap::new(),
+            dt: 0.016,
+            time: 0.0,
+            mouse_moved: false,
+            last_mouse: Vec2::ZERO,
+            sounds: Vec::new(),
+            chars: Vec::new(),
+            accent: CYAN,
+            consumed: false,
+            caret_t: 0.0,
+        }
+    }
+
+    pub fn begin(&mut self, g: &Gfx, dt: f32, time: f32) {
+        self.dt = dt;
+        self.time = time;
+        self.mouse = g.mouse();
+        self.mouse_moved = (self.mouse - self.last_mouse).length() > 0.5;
+        self.last_mouse = self.mouse;
+        self.down = is_mouse_button_down(MouseButton::Left);
+        self.pressed = is_mouse_button_pressed(MouseButton::Left);
+        self.released = is_mouse_button_released(MouseButton::Left);
+        self.rpressed = is_mouse_button_pressed(MouseButton::Right);
+        let (_, wy) = mouse_wheel();
+        self.wheel = wy;
+        self.chars.clear();
+        while let Some(c) = get_char_pressed() {
+            self.chars.push(c);
+        }
+        if self.hot != 0 && self.hot != self.last_hot {
+            self.sounds.push(Sfx::UiHover);
+        }
+        self.last_hot = self.hot;
+        self.hot = 0;
+        self.consumed = false;
+        if !self.down {
+            self.active = 0;
+        }
+        self.caret_t += dt;
+    }
+
+    pub fn hover(&self, r: Rect) -> bool {
+        r.contains(self.mouse)
+    }
+
+    /// Animated 0..1 value tracking `on`.
+    pub fn anim(&mut self, id: u64, on: bool, rate: f32) -> f32 {
+        let v = self.anim.entry(id).or_insert(0.0);
+        *v = damp(*v, if on { 1.0 } else { 0.0 }, rate, self.dt);
+        *v
+    }
+
+    fn interact(&mut self, id: u64, r: Rect) -> (bool, bool) {
+        let over = self.hover(r);
+        if over {
+            self.hot = id;
+        }
+        let clicked = over && self.pressed && !self.consumed;
+        if clicked {
+            self.consumed = true;
+            self.active = id;
+        }
+        (over, clicked)
+    }
+
+    // ------------------------------------------------------------ widgets
+
+    /// Skewed neon button. `primary` fills with the accent color.
+    pub fn button(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, primary: bool) -> bool {
+        self.button_ex(g, key, r, label, primary, true)
+    }
+
+    pub fn button_ex(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, primary: bool, enabled: bool) -> bool {
+        let id = id(key);
+        let (over, clicked) = if enabled { self.interact(id, r) } else { (false, false) };
+        let h = self.anim(id, over, 14.0);
+        let acc = self.accent;
+        let sk = r.h * 0.28;
+        let lift = h * 3.0;
+        let rr = Rect::new(r.x, r.y - lift, r.w, r.h);
+        if !enabled {
+            draw::skew(rr, sk, alpha(BG2, 0.6));
+            draw::skew_line(rr, sk, 1.5, alpha(LINE, 0.8));
+            draw::text_t(g, F::UiSemi, label, rr.x + rr.w / 2.0 + sk / 2.0, rr.y + rr.h / 2.0, r.h * 0.38, 0.12, TEXT_FAINT, Align::Center);
+            return false;
+        }
+        if primary {
+            draw::skew_grad(rr, sk, alpha(acc, 0.85 + 0.15 * h), alpha(mix(acc, FUCHSIA, 0.5), 0.85 + 0.15 * h));
+            g.additive(true);
+            draw::glow_ellipse_raw(g, vec2(rr.x + rr.w / 2.0, rr.y + rr.h / 2.0), rr.w * 0.7, rr.h * 1.4, alpha(acc, 0.12 + 0.2 * h));
+            g.additive(false);
+            draw::text_t(g, F::UiBold, label, rr.x + rr.w / 2.0 + sk / 2.0, rr.y + rr.h / 2.0, r.h * 0.4, 0.14, BG0, Align::Center);
+        } else {
+            draw::skew(rr, sk, alpha(mix(BG1, acc, 0.12 * h), 0.85));
+            draw::skew_line(rr, sk, 1.5 + h, alpha(mix(LINE, acc, h), 1.0));
+            // sweeping highlight
+            if h > 0.01 {
+                let w = rr.w * h;
+                draw::skew(Rect::new(rr.x, rr.y + rr.h - 3.0, w, 3.0), 0.0, alpha(acc, h));
+            }
+            draw::text_t(
+                g,
+                F::UiSemi,
+                label,
+                rr.x + rr.w / 2.0 + sk / 2.0,
+                rr.y + rr.h / 2.0,
+                r.h * 0.38,
+                0.12,
+                mix(TEXT_DIM, TEXT, h),
+                Align::Center,
+            );
+        }
+        if clicked {
+            self.sounds.push(Sfx::UiSelect);
+        }
+        clicked
+    }
+
+    /// Small square icon-ish button with a text glyph.
+    pub fn chip(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, selected: bool, color: Color) -> bool {
+        let id = id(key);
+        let (over, clicked) = self.interact(id, r);
+        let h = self.anim(id, over || selected, 16.0);
+        draw::chamfer(r, 6.0, alpha(mix(BG1, color, 0.18 * h + if selected { 0.25 } else { 0.0 }), 0.92));
+        draw::chamfer_line(r, 6.0, 1.5, alpha(mix(LINE, color, h), 1.0));
+        draw::text_t(
+            g,
+            F::UiBold,
+            label,
+            r.x + r.w / 2.0,
+            r.y + r.h / 2.0,
+            r.h * 0.42,
+            0.08,
+            if selected { color } else { mix(TEXT_DIM, TEXT, h) },
+            Align::Center,
+        );
+        if clicked {
+            self.sounds.push(Sfx::UiToggle);
+        }
+        clicked
+    }
+
+    fn row_bg(&mut self, g: &Gfx, id: u64, r: Rect, label: &str, over: bool) -> f32 {
+        let h = self.anim(id, over || self.active == id, 14.0);
+        draw::chamfer(r, 8.0, alpha(mix(BG1, self.accent, 0.08 * h), 0.85));
+        draw::chamfer_line(r, 8.0, 1.0, alpha(mix(LINE, self.accent, h * 0.8), 0.9));
+        draw::poly(
+            &[vec2(r.x, r.y + 8.0), vec2(r.x + 4.0, r.y + 8.0 + 4.0), vec2(r.x + 4.0, r.y + r.h - 4.0), vec2(r.x, r.y + r.h)],
+            alpha(self.accent, 0.3 + 0.7 * h),
+        );
+        draw::text_t(g, F::UiSemi, label, r.x + 24.0, r.y + r.h / 2.0, r.h * 0.36, 0.1, mix(TEXT_DIM, TEXT, h), Align::Left);
+        h
+    }
+
+    /// Horizontal slider row. Returns true while the value changes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn slider(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, v: &mut f32, min: f32, max: f32, step: f32, fmt: &dyn Fn(f32) -> String) -> bool {
+        let id = id(key);
+        let (over, clicked) = self.interact(id, r);
+        let h = self.row_bg(g, id, r, label, over);
+        let track = Rect::new(r.x + r.w * 0.48, r.y + r.h / 2.0 - 3.0, r.w * 0.36, 6.0);
+        let old = *v;
+        if clicked || (self.active == id && self.down) {
+            let t = clamp01((self.mouse.x - track.x) / track.w);
+            let mut nv = min + (max - min) * t;
+            if step > 0.0 {
+                nv = (nv / step).round() * step;
+            }
+            *v = nv.clamp(min, max);
+        }
+        if over && self.wheel != 0.0 {
+            *v = (*v + step.max((max - min) / 100.0) * self.wheel.signum()).clamp(min, max);
+        }
+        let t = clamp01((*v - min) / (max - min));
+        draw::skew(track, 0.0, alpha(BG2, 1.0));
+        draw::grad_h(Rect::new(track.x, track.y, track.w * t, track.h), alpha(self.accent, 0.5), self.accent);
+        let kx = track.x + track.w * t;
+        draw::diamond(vec2(kx, track.y + 3.0), 9.0 + 3.0 * h, mix(TEXT, self.accent, 0.3));
+        g.additive(true);
+        draw::glow_raw(g, vec2(kx, track.y + 3.0), 26.0, alpha(self.accent, 0.25 + 0.3 * h));
+        g.additive(false);
+        draw::text_t(g, F::Mono, &fmt(*v), r.x + r.w - 20.0, r.y + r.h / 2.0, r.h * 0.36, 0.0, TEXT, Align::Right);
+        if (*v - old).abs() > 1e-6 && step > 0.0 && self.active == id && !clicked {
+            // tick sound when stepping by drag is too noisy; only on click / wheel
+        }
+        if (*v - old).abs() > 1e-6 && (clicked || self.wheel != 0.0) {
+            self.sounds.push(Sfx::UiScroll);
+        }
+        (*v - old).abs() > 1e-6
+    }
+
+    pub fn toggle(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, v: &mut bool) -> bool {
+        let id = id(key);
+        let (over, clicked) = self.interact(id, r);
+        self.row_bg(g, id, r, label, over);
+        if clicked {
+            *v = !*v;
+            self.sounds.push(Sfx::UiToggle);
+        }
+        let k = self.anim(id ^ 0x55, *v, 16.0);
+        let sw = Rect::new(r.x + r.w - 110.0, r.y + r.h / 2.0 - 13.0, 84.0, 26.0);
+        draw::skew(sw, 8.0, alpha(mix(BG2, self.accent, 0.25 * k), 1.0));
+        draw::skew_line(sw, 8.0, 1.5, alpha(mix(LINE, self.accent, k), 1.0));
+        let kx = lerp(sw.x + 6.0, sw.x + sw.w - 34.0, k);
+        draw::skew(Rect::new(kx, sw.y + 4.0, 30.0, sw.h - 8.0), 6.0, mix(TEXT_FAINT, self.accent, k));
+        draw::text_t(
+            g,
+            F::UiBold,
+            if *v { "ON" } else { "OFF" },
+            sw.x - 16.0,
+            r.y + r.h / 2.0,
+            r.h * 0.32,
+            0.12,
+            if *v { self.accent } else { TEXT_FAINT },
+            Align::Right,
+        );
+        clicked
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn cycle(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, opts: &[&str], idx: &mut usize) -> bool {
+        let id = id(key);
+        let (over, clicked) = self.interact(id, r);
+        self.row_bg(g, id, r, label, over);
+        let old = *idx;
+        let left = Rect::new(r.x + r.w * 0.48, r.y, 40.0, r.h);
+        if clicked {
+            if left.contains(self.mouse) {
+                *idx = (*idx + opts.len() - 1) % opts.len();
+            } else {
+                *idx = (*idx + 1) % opts.len();
+            }
+        }
+        let cx = r.x + r.w * 0.48 + (r.w * 0.52 - 20.0) / 2.0;
+        draw::text_t(g, F::UiBold, "<", r.x + r.w * 0.48 + 16.0, r.y + r.h / 2.0, r.h * 0.4, 0.0, alpha(self.accent, 0.8), Align::Center);
+        draw::text_t(g, F::UiBold, ">", r.x + r.w - 26.0, r.y + r.h / 2.0, r.h * 0.4, 0.0, alpha(self.accent, 0.8), Align::Center);
+        draw::text_t(g, F::UiBold, opts[*idx], cx, r.y + r.h / 2.0, r.h * 0.36, 0.14, TEXT, Align::Center);
+        if *idx != old {
+            self.sounds.push(Sfx::UiToggle);
+        }
+        *idx != old
+    }
+
+    /// Single-line text field. Returns true when the value was committed (Enter / blur).
+    pub fn text_field(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, value: &mut String, numeric: bool) -> bool {
+        let id = id(key);
+        let (over, clicked) = self.interact(id, r);
+        let mut committed = false;
+        if clicked {
+            self.focus = id;
+            self.caret_t = 0.0;
+        } else if self.pressed && !over && self.focus == id {
+            self.focus = 0;
+            committed = true;
+        }
+        let focused = self.focus == id;
+        let h = self.anim(id, over || focused, 14.0);
+        if focused {
+            for &c in &self.chars.clone() {
+                if c == '\r' || c == '\n' {
+                    continue;
+                }
+                if c.is_control() {
+                    continue;
+                }
+                if numeric && !(c.is_ascii_digit() || c == '.' || c == '-') {
+                    continue;
+                }
+                if value.chars().count() < 80 {
+                    value.push(c);
+                }
+            }
+            if is_key_pressed(KeyCode::Backspace) {
+                value.pop();
+            }
+            if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Tab) {
+                self.focus = 0;
+                committed = true;
+                self.sounds.push(Sfx::UiToggle);
+            }
+            if is_key_pressed(KeyCode::Escape) {
+                self.focus = 0;
+                committed = true;
+            }
+        }
+        draw::chamfer(r, 6.0, alpha(mix(BG0, self.accent, 0.06 * h), 0.95));
+        draw::chamfer_line(r, 6.0, 1.0 + h, alpha(mix(LINE, self.accent, h), 1.0));
+        draw::text_t(g, F::Ui, label, r.x + 12.0, r.y - 12.0, 15.0, 0.18, TEXT_DIM, Align::Left);
+        let shown = draw::fit(g, F::UiSemi, value, r.h * 0.42, 0.0, r.w - 28.0);
+        draw::text_t(g, F::UiSemi, &shown, r.x + 14.0, r.y + r.h / 2.0, r.h * 0.42, 0.0, TEXT, Align::Left);
+        if focused && (self.caret_t * 2.0) as i32 % 2 == 0 {
+            let w = draw::measure(g, F::UiSemi, &shown, r.h * 0.42, 0.0);
+            let x = r.x + 16.0 + w;
+            draw_line(x, r.y + r.h * 0.22, x, r.y + r.h * 0.78, 2.0, self.accent);
+        }
+        committed
+    }
+
+    pub fn typing(&self) -> bool {
+        self.focus != 0
+    }
+}
+
+/// Section header: small tracked label with a rule.
+pub fn header(g: &Gfx, x: f32, y: f32, w: f32, label: &str, color: Color) {
+    draw::text_t(g, F::UiBold, label, x, y, 16.0, 0.32, color, Align::Left);
+    let lw = draw::measure(g, F::UiBold, label, 16.0, 0.32);
+    draw_line(x + lw + 16.0, y, x + w, y, 1.0, alpha(color, 0.35));
+    draw::diamond(vec2(x + w, y), 3.5, color);
+}
+
+/// Key hint pill, e.g. [ESC] BACK
+pub fn key_hint(g: &Gfx, x: f32, y: f32, key: &str, label: &str, align_right: bool) -> f32 {
+    let kw = draw::measure(g, F::UiBold, key, 15.0, 0.08) + 18.0;
+    let lw = draw::measure(g, F::UiSemi, label, 15.0, 0.16);
+    let total = kw + 10.0 + lw;
+    let x0 = if align_right { x - total } else { x };
+    let kr = Rect::new(x0, y - 14.0, kw, 28.0);
+    draw::chamfer(kr, 5.0, alpha(TEXT, 0.12));
+    draw::chamfer_line(kr, 5.0, 1.0, alpha(TEXT, 0.45));
+    draw::text_t(g, F::UiBold, key, kr.x + kw / 2.0, y, 15.0, 0.08, TEXT, Align::Center);
+    draw::text_t(g, F::UiSemi, label, x0 + kw + 10.0, y, 15.0, 0.16, TEXT_DIM, Align::Left);
+    total
+}
+
+/// Top-left "ESC / BACK" key-cap (clickable). Returns true when clicked or Esc pressed.
+pub fn esc_back(ui: &mut Ui, g: &Gfx, label: &str) -> bool {
+    let r = Rect::new(28.0, 24.0, 120.0, 70.0);
+    let over = ui.hover(r);
+    if over {
+        ui.hot = id("esc_back");
+    }
+    let h = ui.anim(id("esc_back"), over, 14.0);
+    let c = mix(TEXT_DIM, TEXT, h);
+    draw::keycap(g, 34.0, 44.0, "ESC", 16.0, c);
+    draw::text_t(g, F::UiBold, label, 34.0, 78.0, 17.0, 0.2, c, Align::Left);
+    let clicked = over && ui.pressed && !ui.consumed;
+    if clicked {
+        ui.consumed = true;
+    }
+    let pressed = clicked || (is_key_pressed(KeyCode::Escape) && !ui.typing());
+    if pressed {
+        ui.sounds.push(Sfx::UiBack);
+    }
+    pressed
+}
+
+/// Bottom-right slanted "NEXT ↵" style action button.
+pub fn next_button(ui: &mut Ui, g: &Gfx, label: &str, color: Color) -> bool {
+    let w = draw::measure(g, F::Hero, label, 34.0, 0.02) + 84.0;
+    let r = Rect::new(g.vw - w - 40.0, g.vh - 82.0, w, 52.0);
+    let over = ui.hover(r);
+    let key = id("next_button");
+    if over {
+        ui.hot = key;
+    }
+    let h = ui.anim(key, over, 14.0);
+    let pulse = 0.5 + 0.5 * (ui.time * 4.0).sin();
+    let rr = Rect::new(r.x - h * 6.0, r.y, r.w + h * 6.0, r.h);
+    draw::skew(rr, 16.0, mix(color, WHITE, 0.15 * h));
+    draw::skew_line(Rect::new(rr.x - 5.0, rr.y - 5.0, rr.w + 10.0, rr.h + 10.0), 16.0, 1.5, alpha(color, 0.35 + 0.35 * pulse));
+    draw::text_t(g, F::Hero, label, rr.x + rr.w / 2.0 - 12.0, rr.y + rr.h / 2.0, 34.0, 0.02, WHITE, Align::Center);
+    // Return-key glyph.
+    let gx = rr.x + rr.w - 38.0;
+    let gy = rr.y + rr.h / 2.0;
+    draw_line(gx + 10.0, gy - 10.0, gx + 10.0, gy + 2.0, 4.0, WHITE);
+    draw_line(gx + 12.0, gy + 2.0, gx - 6.0, gy + 2.0, 4.0, WHITE);
+    draw::poly(&[vec2(gx - 12.0, gy + 2.0), vec2(gx - 3.0, gy - 6.0), vec2(gx - 3.0, gy + 10.0)], WHITE);
+    let clicked = over && ui.pressed && !ui.consumed;
+    if clicked {
+        ui.consumed = true;
+    }
+    let go = clicked || ((is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter)) && !ui.typing());
+    if go {
+        ui.sounds.push(Sfx::UiSelect);
+    }
+    go
+}
+
+/// Row of key hints along the bottom: [(keys, label)].
+pub fn hint_bar(g: &Gfx, x_right: f32, y: f32, hints: &[(&str, &str)]) {
+    let mut x = x_right;
+    for (keys, label) in hints.iter().rev() {
+        let mut parts: Vec<&str> = keys.split(' ').collect();
+        parts.reverse();
+        for k in parts {
+            let w = draw::measure(g, F::UiBold, k, 14.0, 0.04) + 14.0 * 1.1;
+            x -= w;
+            draw::keycap(g, x, y, k, 14.0, alpha(TEXT, 0.8));
+            x -= 6.0;
+        }
+        let lw = draw::measure(g, F::UiSemi, label, 17.0, 0.04);
+        x -= lw + 6.0;
+        draw::text_t(g, F::UiSemi, label, x, y, 17.0, 0.04, TEXT_DIM, Align::Left);
+        x -= 34.0;
+    }
+}

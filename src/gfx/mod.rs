@@ -1,0 +1,638 @@
+//! Rendering pipeline: virtual-resolution scene target, bloom chain and
+//! a final post-processing composite.
+
+pub mod cover;
+pub mod draw;
+pub mod shaders;
+pub mod stage;
+pub mod world3d;
+
+use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation};
+use macroquad::prelude::*;
+
+/// Virtual height: all layout is done in a 1080-tall coordinate space.
+pub const VH: f32 = 1080.0;
+
+pub struct Fonts {
+    /// Kanit Black Italic: logo, judgements, big numbers, buttons.
+    pub hero: Font,
+    /// Kanit ExtraBold Italic.
+    pub hero_b: Font,
+    /// Kanit SemiBold Italic: subtitles.
+    pub sub: Font,
+    pub ui: Font,
+    pub ui_semi: Font,
+    pub ui_bold: Font,
+    pub ui_italic: Font,
+    pub mono: Font,
+    /// Y2K / urban display faces for visualizer lyrics (all SIL OFL / Apache).
+    pub display: Vec<Font>,
+    /// Arabic (Noto Sans Arabic, incl. presentation forms for reshaped text).
+    pub arabic: Font,
+    /// Gothic / blackletter faces for the gothic visualizer (SIL OFL), order fixed:
+    /// Maguntia, Cook Bold, Pirata One, Grenze Gotisch, New Rocker, Cinzel, Cormorant It., IM Fell It.
+    pub gothic: Vec<Font>,
+}
+
+impl Fonts {
+    fn load() -> Fonts {
+        let f = |b: &[u8]| {
+            let mut font = load_ttf_font_from_bytes(b).expect("embedded font");
+            font.set_filter(FilterMode::Linear);
+            font
+        };
+        Fonts {
+            hero: f(include_bytes!("../../assets/fonts/Kanit-BlackItalic.ttf")),
+            hero_b: f(include_bytes!("../../assets/fonts/Kanit-ExtraBoldItalic.ttf")),
+            sub: f(include_bytes!("../../assets/fonts/Kanit-SemiBoldItalic.ttf")),
+            ui: f(include_bytes!("../../assets/fonts/ChakraPetch-Medium.ttf")),
+            ui_semi: f(include_bytes!("../../assets/fonts/ChakraPetch-SemiBold.ttf")),
+            ui_bold: f(include_bytes!("../../assets/fonts/ChakraPetch-Bold.ttf")),
+            ui_italic: f(include_bytes!("../../assets/fonts/ChakraPetch-BoldItalic.ttf")),
+            mono: f(include_bytes!("../../assets/fonts/ShareTechMono-Regular.ttf")),
+            display: vec![
+                f(include_bytes!("../../assets/fonts/display/Audiowide-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/BowlbyOneSC-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/Bungee-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/BungeeShade-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/FasterOne-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/KronaOne-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/MajorMonoDisplay-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/Monoton-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/PermanentMarker-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/PirataOne-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/PressStart2P-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/Righteous-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/RubikGlitch-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/RubikMonoOne-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/RubikSprayPaint-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/RubikWetPaint-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/SedgwickAveDisplay-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/Shrikhand-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/Silkscreen-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/UnifrakturMaguntia-Book.ttf")),
+                f(include_bytes!("../../assets/fonts/display/VT323-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/display/ZenDots-Regular.ttf")),
+            ],
+            arabic: f(include_bytes!("../../assets/fonts/display/NotoSansArabic.ttf")),
+            gothic: vec![
+                f(include_bytes!("../../assets/fonts/gothic/UnifrakturMaguntia-Book.ttf")),
+                f(include_bytes!("../../assets/fonts/gothic/UnifrakturCook-Bold.ttf")),
+                f(include_bytes!("../../assets/fonts/gothic/PirataOne-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/gothic/GrenzeGotisch.ttf")),
+                f(include_bytes!("../../assets/fonts/gothic/NewRocker-Regular.ttf")),
+                f(include_bytes!("../../assets/fonts/gothic/Cinzel.ttf")),
+                f(include_bytes!("../../assets/fonts/gothic/Cormorant-Italic.ttf")),
+                f(include_bytes!("../../assets/fonts/gothic/IMFeENit28P.ttf")),
+            ],
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct PostFx {
+    pub chroma: f32,
+    pub vignette: f32,
+    pub grain: f32,
+    pub bloom: f32,
+    pub threshold: f32,
+    pub glitch: f32,
+    pub desat: f32,
+    pub flash: Color,
+    /// Shockwave ripples: (uv x, uv y, radius in screen heights, strength).
+    pub ripples: [Vec4; 2],
+    /// Zoom blur: (centre uv x, centre uv y, strength).
+    pub zoom: Vec3,
+    /// Impact frame 0..1.
+    pub impact: f32,
+    /// Multiplicative colour wash (rgb, amount).
+    pub tint: Vec4,
+    /// Glass lens: (uv x, uv y, radius in screen heights, strength).
+    pub lens: Vec4,
+}
+
+impl Default for PostFx {
+    fn default() -> Self {
+        PostFx {
+            chroma: 0.0,
+            vignette: 0.42,
+            grain: 0.012,
+            bloom: 0.45,
+            threshold: 0.68,
+            glitch: 0.0,
+            desat: 0.0,
+            flash: Color::new(1.0, 1.0, 1.0, 0.0),
+            ripples: [Vec4::ZERO; 2],
+            zoom: Vec3::ZERO,
+            impact: 0.0,
+            tint: Vec4::ZERO,
+            lens: Vec4::ZERO,
+        }
+    }
+}
+
+struct Targets {
+    w: u32,
+    h: u32,
+    msaa: i32,
+    scene: RenderTarget,
+    bright: RenderTarget,
+    qa: RenderTarget,
+    qb: RenderTarget,
+    ea: RenderTarget,
+    eb: RenderTarget,
+}
+
+pub fn make_rt(w: u32, h: u32) -> RenderTarget {
+    let rt = render_target(w.max(1), h.max(1));
+    rt.texture.set_filter(FilterMode::Linear);
+    rt
+}
+
+impl Targets {
+    fn new(w: u32, h: u32, msaa: i32) -> Targets {
+        Targets {
+            w,
+            h,
+            msaa,
+            // The world layer is multisampled (resolved automatically at the end of each pass).
+            scene: render_target_ex(w.max(1), h.max(1), RenderTargetParams { sample_count: msaa.max(1), depth: true }),
+            bright: make_rt(w / 2, h / 2),
+            qa: make_rt(w / 4, h / 4),
+            qb: make_rt(w / 4, h / 4),
+            ea: make_rt(w / 8, h / 8),
+            eb: make_rt(w / 8, h / 8),
+        }
+    }
+}
+
+pub struct Gfx {
+    pub vw: f32,
+    pub vh: f32,
+    /// Pixels per virtual unit of the target currently being drawn.
+    pub scale: f32,
+    /// Physical framebuffer size.
+    pub fb_w: f32,
+    pub fb_h: f32,
+    /// True while drawing the crisp UI layer straight to the screen.
+    pub ui_pass: bool,
+    /// Max height of the bloomed world layer (perf cap); UI is always native.
+    pub world_cap: f32,
+    /// MSAA samples for the world layer.
+    pub msaa: i32,
+    /// FXAA on the world layer (in the final composite).
+    pub fxaa: bool,
+    targets: Targets,
+    pub mat_add: Material,
+    mat_bright: Material,
+    mat_blur: Material,
+    mat_post: Material,
+    pub mat_text_grad: Material,
+    pub mat_dark: Material,
+    /// YUV -> RGB for background videos.
+    pub mat_video: Material,
+    pub tex_glow: Texture2D,
+    pub tex_white: Texture2D,
+    pub fonts: Fonts,
+    pub post: PostFx,
+    pub bloom_enabled: bool,
+    pub time: f32,
+    /// Offset applied to the scene camera (screen shake).
+    pub shake: Vec2,
+    /// World camera zoom (1 = none) and roll in degrees.
+    pub cam_zoom: f32,
+    pub cam_rot: f32,
+    /// Shaded sphere body (tint with colour) and its specular highlight.
+    pub tex_sphere: Texture2D,
+    pub tex_spec: Texture2D,
+    /// Gameplay 3D renderer and the LED "stadium screen" target.
+    pub world: world3d::World3D,
+    pub wall_rt: RenderTarget,
+    /// Video export: everything renders into this fixed-size target instead of the window.
+    pub capture: Option<RenderTarget>,
+    /// Portrait (9:16) capture: virtual space 1080 wide and taller.
+    pub portrait: bool,
+}
+
+fn mat(frag: &str, uniforms: &[(&str, UniformType)], textures: &[&str], additive: bool) -> Material {
+    let pipeline = if additive {
+        PipelineParams {
+            color_blend: Some(BlendState::new(
+                Equation::Add,
+                BlendFactor::Value(BlendValue::SourceAlpha),
+                BlendFactor::One,
+            )),
+            ..Default::default()
+        }
+    } else {
+        PipelineParams {
+            color_blend: Some(BlendState::new(
+                Equation::Add,
+                BlendFactor::Value(BlendValue::SourceAlpha),
+                BlendFactor::OneMinusValue(BlendValue::SourceAlpha),
+            )),
+            ..Default::default()
+        }
+    };
+    load_material(
+        ShaderSource::Glsl { vertex: shaders::VERTEX, fragment: &shaders::frag(frag) },
+        MaterialParams {
+            pipeline_params: pipeline,
+            uniforms: uniforms.iter().map(|(n, t)| UniformDesc::new(n, *t)).collect(),
+            textures: textures.iter().map(|s| s.to_string()).collect(),
+        },
+    )
+    .unwrap_or_else(|e| panic!("shader compile failed: {e:?}"))
+}
+
+fn glow_texture(size: u16) -> Texture2D {
+    let mut img = Image::gen_image_color(size, size, Color::new(1.0, 1.0, 1.0, 0.0));
+    let c = (size as f32 - 1.0) / 2.0;
+    for y in 0..size {
+        for x in 0..size {
+            let dx = (x as f32 - c) / c;
+            let dy = (y as f32 - c) / c;
+            let r = (dx * dx + dy * dy).sqrt();
+            let a = (1.0 - r).max(0.0);
+            let a = a * a * (0.4 + 0.6 * a);
+            img.set_pixel(x as u32, y as u32, Color::new(1.0, 1.0, 1.0, a));
+        }
+    }
+    let t = Texture2D::from_image(&img);
+    t.set_filter(FilterMode::Linear);
+    t
+}
+
+/// Procedural lit sphere: body (grey shading + rim) or just the specular hotspot.
+fn sphere_texture(size: u16, spec_only: bool) -> Texture2D {
+    let mut img = Image::gen_image_color(size, size, Color::new(1.0, 1.0, 1.0, 0.0));
+    let c = (size as f32 - 1.0) / 2.0;
+    let l = vec3(-0.45, -0.6, 0.66).normalize();
+    for y in 0..size {
+        for x in 0..size {
+            let px = (x as f32 - c) / c;
+            let py = (y as f32 - c) / c;
+            let r2 = px * px + py * py;
+            if r2 > 1.0 {
+                continue;
+            }
+            let edge = ((1.0 - r2.sqrt()) * c * 0.9).clamp(0.0, 1.0); // AA
+            let n = vec3(px, py, (1.0 - r2).sqrt());
+            let diff = n.dot(l).max(0.0);
+            let h = (l + vec3(0.0, 0.0, 1.0)).normalize();
+            let spec = n.dot(h).max(0.0).powf(38.0);
+            let rim = (1.0 - n.z).powf(2.5);
+            let col = if spec_only {
+                Color::new(1.0, 1.0, 1.0, (spec * 1.2 + rim * 0.25).min(1.0) * edge)
+            } else {
+                let v = (0.28 + 0.62 * diff + 0.55 * rim).min(1.0);
+                Color::new(v, v, v, edge)
+            };
+            img.set_pixel(x as u32, y as u32, col);
+        }
+    }
+    let t = Texture2D::from_image(&img);
+    t.set_filter(FilterMode::Linear);
+    t
+}
+
+/// Camera that maps a (w x h, y-down) space onto a render target.
+pub fn rt_cam(rt: &RenderTarget, w: f32, h: f32) -> Camera2D {
+    Camera2D {
+        target: vec2(w / 2.0, h / 2.0),
+        zoom: vec2(2.0 / w, 2.0 / h),
+        render_target: Some(rt.clone()),
+        ..Default::default()
+    }
+}
+
+/// Camera mapping the unit square onto a render target (for full-screen passes).
+fn unit_cam(rt: &RenderTarget) -> Camera2D {
+    Camera2D {
+        target: vec2(0.5, 0.5),
+        zoom: vec2(2.0, 2.0),
+        render_target: Some(rt.clone()),
+        ..Default::default()
+    }
+}
+
+fn blit(tex: &Texture2D) {
+    draw_texture_ex(tex, 0.0, 0.0, WHITE, DrawTextureParams { dest_size: Some(vec2(1.0, 1.0)), ..Default::default() });
+}
+
+impl Gfx {
+    pub fn new() -> Gfx {
+        let (pw, ph) = Self::physical_size();
+        let world_cap = 1080.0;
+        let (w, h) = Self::world_size(pw, ph, world_cap);
+        let msaa = 1;
+        let targets = Targets::new(w, h, msaa);
+        let f1 = UniformType::Float1;
+        let f4 = UniformType::Float4;
+        let f2 = UniformType::Float2;
+        let mat_add = mat(shaders::ADD, &[], &[], true);
+        let mat_bright = mat(shaders::BRIGHT, &[("threshold", f1)], &[], false);
+        let mat_blur = mat(shaders::BLUR, &[("dir", f2)], &[], false);
+        let mat_post = mat(
+            shaders::POST,
+            &[
+                ("time", f1),
+                ("chroma", f1),
+                ("vignette", f1),
+                ("grain", f1),
+                ("bloom_amt", f1),
+                ("glitch", f1),
+                ("desat", f1),
+                ("flash", f4),
+                ("resolution", f2),
+                ("fxaa", f1),
+                ("ripple0", f4),
+                ("ripple1", f4),
+                ("zoomblur", UniformType::Float3),
+                ("impact", f1),
+                ("tint", f4),
+                ("lens", f4),
+            ],
+            &["bloom1", "bloom2"],
+            false,
+        );
+        let mat_text_grad = mat(
+            shaders::TEXT_GRAD,
+            &[("c_top", f4), ("c_bot", f4), ("yrange", f2), ("xrange", f2), ("rainbow", f1)],
+            &[],
+            false,
+        );
+        let mat_dark = mat(shaders::DARK, &[("l0", f4), ("l1", f4), ("amount", f1)], &[], false);
+        let mat_video = mat(crate::video::SHADER, &[("dim", f1), ("tint", f4), ("bt709", f1)], &["tex_u", "tex_v"], false);
+        let tex_white = Texture2D::from_rgba8(1, 1, &[255, 255, 255, 255]);
+        let mut g = Gfx {
+            vw: VH * 16.0 / 9.0,
+            vh: VH,
+            scale: 1.0,
+            fb_w: pw as f32,
+            fb_h: ph as f32,
+            ui_pass: false,
+            world_cap,
+            msaa,
+            fxaa: true,
+            targets,
+            mat_add,
+            mat_bright,
+            mat_blur,
+            mat_post,
+            mat_text_grad,
+            mat_dark,
+            mat_video,
+            tex_glow: glow_texture(96),
+            tex_white,
+            fonts: Fonts::load(),
+            post: PostFx::default(),
+            bloom_enabled: true,
+            time: 0.0,
+            shake: Vec2::ZERO,
+            cam_zoom: 1.0,
+            cam_rot: 0.0,
+            tex_sphere: sphere_texture(128, false),
+            tex_spec: sphere_texture(128, true),
+            world: world3d::World3D::new(),
+            wall_rt: make_rt(1024, 408),
+            capture: None,
+            portrait: false,
+        };
+        g.update_dims();
+        g
+    }
+
+    fn physical_size() -> (u32, u32) {
+        let dpi = screen_dpi_scale();
+        ((screen_width() * dpi).round().max(64.0) as u32, (screen_height() * dpi).round().max(64.0) as u32)
+    }
+
+    fn world_size(pw: u32, ph: u32, cap: f32) -> (u32, u32) {
+        let k = (cap / ph as f32).min(1.0);
+        (((pw as f32) * k).round() as u32, ((ph as f32) * k).round() as u32)
+    }
+
+    fn update_dims(&mut self) {
+        let (w, h) = (self.fb_w, self.fb_h);
+        if self.portrait {
+            // 9:16 capture: 1080 wide, taller virtual screen
+            self.vw = VH;
+            self.vh = VH * h / w;
+        } else {
+            self.vh = VH;
+            self.vw = (VH * w / h).max(VH * 1.25);
+        }
+        self.scale = self.targets.h as f32 / self.vh;
+    }
+
+    /// Convert window (logical) mouse coordinates to virtual coordinates.
+    pub fn mouse(&self) -> Vec2 {
+        let (mx, my) = mouse_position();
+        vec2(mx / screen_width() * self.vw, my / screen_height() * self.vh)
+    }
+
+    fn scene_cam(&self) -> Camera2D {
+        let mut c = rt_cam(&self.targets.scene, self.vw, self.vh);
+        c.target -= self.shake;
+        c.zoom *= self.cam_zoom;
+        c.rotation = self.cam_rot;
+        c
+    }
+
+    /// Render pass of the scene target (for 3D cameras).
+    pub fn scene_pass(&self) -> Option<macroquad::texture::RenderPass> {
+        Some(self.targets.scene.render_pass.clone())
+    }
+
+    /// Size of the scene target in pixels.
+    pub fn scene_size(&self) -> (f32, f32) {
+        (self.targets.w as f32, self.targets.h as f32)
+    }
+
+    /// Where a world-layer point ends up on screen (approx., ignores roll).
+    pub fn world_to_ui(&self, p: Vec2) -> Vec2 {
+        let c = vec2(self.vw / 2.0, self.vh / 2.0);
+        c + (p + self.shake - c) * self.cam_zoom
+    }
+
+    fn phys(&self) -> (u32, u32) {
+        match &self.capture {
+            Some(c) => (c.texture.width() as u32, c.texture.height() as u32),
+            None => Self::physical_size(),
+        }
+    }
+
+    pub fn begin_scene(&mut self, time: f32) {
+        self.time = time;
+        let (pw, ph) = self.phys();
+        self.fb_w = pw as f32;
+        self.fb_h = ph as f32;
+        let (w, h) = Self::world_size(pw, ph, self.world_cap);
+        if w != self.targets.w || h != self.targets.h || self.msaa != self.targets.msaa {
+            self.targets = Targets::new(w, h, self.msaa);
+        }
+        self.update_dims();
+        self.ui_pass = false;
+        self.scale = self.targets.h as f32 / self.vh;
+        set_camera(&self.scene_cam());
+        clear_background(BLACK);
+    }
+
+    /// Switch to the crisp UI layer: drawn straight to the screen at native resolution.
+    pub fn begin_ui(&mut self) {
+        gl_use_default_material();
+        self.ui_pass = true;
+        self.scale = self.fb_h / self.vh;
+        set_camera(&self.ui_cam());
+    }
+
+    fn ui_cam(&self) -> Camera2D {
+        Camera2D {
+            target: vec2(self.vw / 2.0, self.vh / 2.0),
+            zoom: vec2(2.0 / self.vw, 2.0 / self.vh),
+            render_target: self.capture.clone(),
+            ..Default::default()
+        }
+    }
+
+    /// Re-activate the current pass camera (after rendering into an offscreen target).
+    pub fn resume_scene(&self) {
+        if self.ui_pass {
+            set_camera(&self.ui_cam());
+        } else {
+            set_camera(&self.scene_cam());
+        }
+    }
+
+    /// Temporarily disable shake (for HUD layers that should stay put).
+    pub fn set_shake_enabled(&self, on: bool) {
+        let mut c = rt_cam(&self.targets.scene, self.vw, self.vh);
+        if on {
+            c.target -= self.shake;
+        }
+        set_camera(&c);
+    }
+
+    pub fn end_scene(&mut self) {
+        gl_use_default_material();
+        let t = &self.targets;
+        let bloom_on = self.bloom_enabled && self.post.bloom > 0.0;
+        if bloom_on {
+            set_camera(&unit_cam(&t.bright));
+            gl_use_material(&self.mat_bright);
+            self.mat_bright.set_uniform("threshold", self.post.threshold);
+            blit(&t.scene.texture);
+
+            gl_use_material(&self.mat_blur);
+            let pass = |src: &RenderTarget, dst: &RenderTarget, horizontal: bool, m: &Material| {
+                set_camera(&unit_cam(dst));
+                let (sw, sh) = (src.texture.width(), src.texture.height());
+                let d = if horizontal { vec2(1.0 / sw, 0.0) } else { vec2(0.0, 1.0 / sh) };
+                m.set_uniform("dir", d);
+                blit(&src.texture);
+            };
+            pass(&t.bright, &t.qa, true, &self.mat_blur);
+            pass(&t.qa, &t.qb, false, &self.mat_blur);
+            pass(&t.qb, &t.ea, true, &self.mat_blur);
+            pass(&t.ea, &t.eb, false, &self.mat_blur);
+            pass(&t.eb, &t.ea, true, &self.mat_blur);
+            pass(&t.ea, &t.eb, false, &self.mat_blur);
+        }
+
+        if let Some(cap) = &self.capture {
+            let (w, h) = (cap.texture.width(), cap.texture.height());
+            set_camera(&Camera2D { target: vec2(w / 2.0, h / 2.0), zoom: vec2(2.0 / w, 2.0 / h), render_target: Some(cap.clone()), ..Default::default() });
+        } else {
+            set_default_camera();
+        }
+        clear_background(BLACK);
+        let m = &self.mat_post;
+        gl_use_material(m);
+        m.set_uniform("time", self.time);
+        m.set_uniform("chroma", self.post.chroma);
+        m.set_uniform("vignette", self.post.vignette);
+        m.set_uniform("grain", self.post.grain);
+        m.set_uniform("bloom_amt", if bloom_on { self.post.bloom } else { 0.0 });
+        m.set_uniform("glitch", self.post.glitch);
+        m.set_uniform("desat", self.post.desat);
+        let f = self.post.flash;
+        m.set_uniform("flash", vec4(f.r, f.g, f.b, f.a));
+        m.set_uniform("resolution", vec2(t.w as f32, t.h as f32));
+        m.set_uniform("fxaa", if self.fxaa { 1.0f32 } else { 0.0 });
+        m.set_uniform("ripple0", self.post.ripples[0]);
+        m.set_uniform("ripple1", self.post.ripples[1]);
+        m.set_uniform("zoomblur", self.post.zoom);
+        m.set_uniform("impact", self.post.impact);
+        m.set_uniform("tint", self.post.tint);
+        m.set_uniform("lens", self.post.lens);
+        m.set_texture("bloom1", t.qb.texture.clone());
+        m.set_texture("bloom2", t.eb.texture.clone());
+        let dest = match &self.capture {
+            Some(c) => vec2(c.texture.width(), c.texture.height()),
+            None => vec2(screen_width(), screen_height()),
+        };
+        draw_texture_ex(&t.scene.texture, 0.0, 0.0, WHITE, DrawTextureParams { dest_size: Some(dest), ..Default::default() });
+        gl_use_default_material();
+    }
+
+    pub fn additive(&self, on: bool) {
+        if on {
+            gl_use_material(&self.mat_add);
+        } else {
+            gl_use_default_material();
+        }
+    }
+
+    /// Post-pass uv (0..1, y down) of a world-layer point.
+    pub fn world_uv(&self, p: Vec2) -> Vec2 {
+        let s = self.world_to_ui(p);
+        vec2(s.x / self.vw, s.y / self.vh)
+    }
+
+    /// gl_FragCoord position of a world-layer point (includes shake and camera zoom).
+    pub fn world_frag(&self, p: Vec2) -> Vec2 {
+        self.world_to_ui(p) * self.scale
+    }
+
+    /// Darken the world layer except around up to two lights: (world pos, radius, intensity).
+    pub fn darkness(&self, amount: f32, lights: [Option<(Vec2, f32, f32)>; 2]) {
+        let m = &self.mat_dark;
+        gl_use_material(m);
+        let to_u = |l: Option<(Vec2, f32, f32)>| match l {
+            Some((p, r, i)) => {
+                let f = self.world_frag(p);
+                vec4(f.x, f.y, r * self.cam_zoom * self.scale, i)
+            }
+            None => vec4(0.0, 0.0, 0.0, 0.0),
+        };
+        m.set_uniform("l0", to_u(lights[0]));
+        m.set_uniform("l1", to_u(lights[1]));
+        m.set_uniform("amount", amount);
+        draw_rectangle(-400.0, -400.0, self.vw + 800.0, self.vh + 800.0, WHITE);
+        gl_use_default_material();
+    }
+
+    /// Pixel y (gl_FragCoord space) of a virtual y in the current pass.
+    pub fn frag_y(&self, vy: f32) -> f32 {
+        if self.ui_pass && self.capture.is_some() {
+            vy * self.scale
+        } else if self.ui_pass {
+            (self.vh - vy) * self.scale
+        } else {
+            (vy + self.shake.y) * self.scale
+        }
+    }
+    pub fn frag_x(&self, vx: f32) -> f32 {
+        if self.ui_pass {
+            vx * self.scale
+        } else {
+            (vx + self.shake.x) * self.scale
+        }
+    }
+
+    /// Save the current back buffer as PNG (debug / QA).
+    pub fn screenshot(&self, path: &str) {
+        get_screen_data().export_png(path);
+    }
+}

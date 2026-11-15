@@ -1,0 +1,1119 @@
+//! Song Builder: import audio, then chart it on a scrolling timeline.
+
+use std::sync::Arc;
+
+use crate::app::{Ctx, Scene};
+use crate::audio::MusicOpts;
+use crate::chart::{generate, rate_notes, Chart, Difficulty, Note, NoteKind};
+use crate::gfx::draw::{self, Align, F};
+use crate::gfx::Gfx;
+use crate::sfx::Sfx;
+use crate::song::{load_async, LoadHandle, LoadedSong, SongEntry};
+use crate::ui::theme::*;
+use crate::ui::{self, hint_bar};
+use crate::util::*;
+use macroquad::prelude::*;
+
+use super::game::{Game, Launch, Mods};
+
+const KINDS: [(NoteKind, &str); 9] = [
+    (NoteKind::Tap, "TAP"),
+    (NoteKind::Smash, "SMASH"),
+    (NoteKind::Chain, "CHAIN"),
+    (NoteKind::Spike, "SPIKE"),
+    (NoteKind::Slide, "SLIDE"),
+    (NoteKind::Curve, "CURVE"),
+    (NoteKind::Prism, "PRISM"),
+    (NoteKind::Comet, "COMET"),
+    (NoteKind::Eclipse, "ECLIPSE"),
+];
+const SNAPS: [u32; 6] = [1, 2, 3, 4, 6, 8];
+
+fn kind_color(k: NoteKind, acc: Color, acc2: Color) -> Color {
+    match k {
+        NoteKind::Tap => brighten(acc, 0.25),
+        NoteKind::Smash => Color::new(1.0, 0.24, 0.52, 1.0),
+        NoteKind::Chain => brighten(acc, 0.55),
+        NoteKind::Spike => Color::new(1.0, 0.16, 0.2, 1.0),
+        NoteKind::Slide => brighten(acc2, 0.2),
+        NoteKind::Curve => brighten(acc2, 0.35),
+        NoteKind::Prism => Color::new(0.92, 0.95, 1.0, 1.0),
+        NoteKind::Comet => Color::new(1.0, 0.62, 0.22, 1.0),
+        NoteKind::Eclipse => Color::new(1.0, 0.93, 0.76, 1.0),
+    }
+}
+
+// ====================================================================== hub
+
+pub struct EditorHub {
+    sel: usize,
+    diff: usize,
+    loading: Option<(LoadHandle, String, usize)>,
+    open: bool,
+    back: bool,
+    import: bool,
+    folder: bool,
+    scroll: f32,
+    msg: Option<(String, f32)>,
+    video_pick: bool,
+    video_clear: bool,
+}
+
+pub fn debug_editor(ctx: &mut Ctx) -> Box<dyn Scene> {
+    let e = ctx.lib.find("rezadead-pretend").cloned().or_else(|| ctx.lib.songs.first().cloned()).expect("songs");
+    let (buf, _) = crate::audio::decode_file(&e.audio_path()).expect("decode");
+    let a = crate::analysis::analyze(&buf, &|_| {});
+    let song = Arc::new(LoadedSong { id: e.id.clone(), buffer: Arc::new(buf), analysis: Arc::new(a) });
+    let mut ed = Editor::new(ctx, e, Difficulty::Hard, song);
+    ed.cursor = 30.0;
+    Box::new(ed)
+}
+
+impl EditorHub {
+    pub fn new(ctx: &mut Ctx) -> EditorHub {
+        let sel = ctx.settings.last_song.as_ref().and_then(|id| ctx.lib.songs.iter().position(|s| &s.id == id)).unwrap_or(0);
+        EditorHub { sel, diff: ctx.settings.last_difficulty.min(3), loading: None, open: false, back: false, import: false, folder: false, scroll: sel as f32, msg: None, video_pick: false, video_clear: false }
+    }
+}
+
+impl Scene for EditorHub {
+    fn name(&self) -> &'static str {
+        "builder"
+    }
+
+    fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
+        super::title::ensure_menu_music(ctx);
+        if let Some((h, id, d)) = &mut self.loading {
+            let (id, d) = (id.clone(), *d);
+            if let Some(r) = h.poll().cloned() {
+                self.loading = None;
+                if let (Ok(s), Some(e)) = (r, ctx.lib.find(&id).cloned()) {
+                    ctx.put_cache(s.clone());
+                    ctx.stop_preview(0.3);
+                    return Some(Box::new(Editor::new(ctx, e, Difficulty::from_index(d), s)));
+                }
+            }
+            return None;
+        }
+        let n = ctx.lib.songs.len();
+        if n > 0 {
+            if is_key_pressed(KeyCode::Down) && self.sel + 1 < n {
+                self.sel += 1;
+                ctx.play(Sfx::UiScroll);
+            }
+            if is_key_pressed(KeyCode::Up) && self.sel > 0 {
+                self.sel -= 1;
+                ctx.play(Sfx::UiScroll);
+            }
+            self.sel = self.sel.min(n - 1);
+        }
+        if is_key_pressed(KeyCode::Right) {
+            self.diff = (self.diff + 1).min(3);
+            ctx.play(Sfx::UiToggle);
+        }
+        if is_key_pressed(KeyCode::Left) {
+            self.diff = self.diff.saturating_sub(1);
+            ctx.play(Sfx::UiToggle);
+        }
+        if let Some(e) = ctx.lib.songs.get(self.sel).cloned() {
+            ctx.preview(&e);
+        }
+        if std::mem::take(&mut self.import) {
+            let picked = rfd::FileDialog::new().add_filter("Audio", &["mp3", "ogg", "wav", "flac"]).set_title("Import a song into Toki").pick_file();
+            if let Some(p) = picked {
+                match ctx.lib.import_external(&p) {
+                    Ok(()) => self.msg = Some(("IMPORTING… IT WILL APPEAR IN THE LIST".into(), 3.0)),
+                    Err(e) => self.msg = Some((format!("IMPORT FAILED: {e}"), 4.0)),
+                }
+            }
+        }
+        if std::mem::take(&mut self.video_pick) {
+            if let Some(e) = ctx.lib.songs.get(self.sel).cloned() {
+                let picked = rfd::FileDialog::new().add_filter("Video (H.264 MP4)", &crate::video::EXTS).set_title("Background video for this song").pick_file();
+                if let Some(p) = picked {
+                    self.msg = Some(match crate::video::probe(&p) {
+                        Ok((w, h, _)) => {
+                            for x in crate::video::EXTS {
+                                let _ = std::fs::remove_file(e.dir.join(format!("video.{x}")));
+                            }
+                            let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("mp4").to_lowercase();
+                            match std::fs::copy(&p, e.dir.join(format!("video.{ext}"))) {
+                                Ok(_) => (format!("VIDEO SET ({w}×{h}) — PLAYS BEHIND THIS SONG"), 4.0),
+                                Err(err) => (format!("COPY FAILED: {err}"), 4.0),
+                            }
+                        }
+                        Err(err) => (format!("CAN'T PLAY THAT FILE: {}", err.to_uppercase()), 5.0),
+                    });
+                }
+            }
+        }
+        if std::mem::take(&mut self.video_clear) {
+            if let Some(e) = ctx.lib.songs.get(self.sel) {
+                if let Some(v) = crate::video::find_in(&e.dir) {
+                    let _ = std::fs::remove_file(v);
+                    self.msg = Some(("VIDEO REMOVED".into(), 2.5));
+                }
+            }
+        }
+        if std::mem::take(&mut self.folder) {
+            let _ = std::process::Command::new("open").arg(&ctx.lib.import_root).spawn();
+        }
+        if let Some((_, t)) = &mut self.msg {
+            *t -= ctx.dt;
+            if *t <= 0.0 {
+                self.msg = None;
+            }
+        }
+        if (std::mem::take(&mut self.open) || is_key_pressed(KeyCode::Enter)) && n > 0 {
+            let e = ctx.lib.songs[self.sel].clone();
+            ctx.settings.last_song = Some(e.id.clone());
+            ctx.settings.last_difficulty = self.diff;
+            if let Some(s) = ctx.cached(&e.id) {
+                ctx.stop_preview(0.3);
+                return Some(Box::new(Editor::new(ctx, e, Difficulty::from_index(self.diff), s)));
+            }
+            self.loading = Some((load_async(&e), e.id.clone(), self.diff));
+        }
+        if std::mem::take(&mut self.back) {
+            return Some(Box::new(super::title::Title::with_selection(ctx, 2)));
+        }
+        None
+    }
+
+    fn draw(&mut self, ctx: &mut Ctx) {
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let acc = ctx.stage.accent;
+        super::screen_title(ctx, 120.0, 150.0, "SONG BUILDER", "IMPORT · CHART · TEST");
+        self.scroll = damp(self.scroll, self.sel as f32, 12.0, ctx.dt);
+        let songs = ctx.lib.songs.clone();
+        let covers: Vec<Option<Texture2D>> = songs.iter().map(|e| ctx.cover(e)).collect();
+        let g = &ctx.gfx;
+        // Song list.
+        let lx = 120.0;
+        let lw = 760.0;
+        let top = 260.0;
+        let bottom = vh - 140.0;
+        let row = 84.0;
+        draw::chamfer(Rect::new(lx - 20.0, top - 20.0, lw + 40.0, bottom - top + 40.0), 20.0, alpha(hex(0x0d0a1e), 0.82));
+        for (i, e) in songs.iter().enumerate() {
+            let y = (top + bottom) / 2.0 + (i as f32 - self.scroll) * row;
+            if y < top + 20.0 || y > bottom - 20.0 {
+                continue;
+            }
+            let r = Rect::new(lx, y - row / 2.0 + 6.0, lw, row - 12.0);
+            let sel = i == self.sel;
+            if r.contains(ctx.ui.mouse) && ctx.ui.pressed && !ctx.ui.consumed {
+                ctx.ui.consumed = true;
+                if sel {
+                    self.open = true;
+                } else {
+                    self.sel = i;
+                    ctx.ui.sounds.push(Sfx::UiScroll);
+                }
+            }
+            if sel {
+                draw::skew_grad(r, 0.0, alpha(e.accent(), 0.85), alpha(e.accent(), 0.05));
+            }
+            if let Some(c) = &covers[i] {
+                draw_texture_ex(c, r.x + 6.0, r.y + 4.0, WHITE, DrawTextureParams { dest_size: Some(vec2(r.h - 8.0, r.h - 8.0)), ..Default::default() });
+            }
+            let t = draw::fit(g, F::UiBold, &e.meta.title.to_uppercase(), 26.0, 0.04, lw - 260.0);
+            draw::text_t(g, F::UiBold, &t, r.x + r.h + 16.0, r.y + r.h * 0.38, 26.0, 0.04, if sel { WHITE } else { TEXT }, Align::Left);
+            draw::text_t(g, F::Ui, &e.meta.artist, r.x + r.h + 16.0, r.y + r.h * 0.74, 15.0, 0.04, if sel { WHITE } else { TEXT_DIM }, Align::Left);
+            for d in 0..4 {
+                let has = e.charts[d].is_some();
+                let hand = e.authors[d].is_some();
+                let p = vec2(r.x + r.w - 120.0 + d as f32 * 26.0, r.y + r.h / 2.0);
+                let col = Difficulty::from_index(d).color();
+                if hand {
+                    draw::diamond(p, 8.0, col);
+                } else if has {
+                    draw::diamond_line(p, 7.0, 2.0, alpha(col, 0.8));
+                }
+            }
+        }
+        draw::text_t(g, F::Ui, "FILLED DIAMOND = HAND-MADE CHART   ·   OUTLINE = AUTO-GENERATED", lx, bottom + 38.0, 14.0, 0.06, TEXT_DIM, Align::Left);
+
+        // Right column: actions.
+        let rx = lx + lw + 80.0;
+        let mut y = top;
+        draw::text_t(g, F::UiBold, "DIFFICULTY", rx, y, 15.0, 0.4, TEXT_DIM, Align::Left);
+        y += 30.0;
+        for d in 0..4 {
+            let r = Rect::new(rx + d as f32 * 132.0, y, 120.0, 60.0);
+            let dd = Difficulty::from_index(d);
+            let on = d == self.diff;
+            if r.contains(ctx.ui.mouse) && ctx.ui.pressed && !ctx.ui.consumed {
+                ctx.ui.consumed = true;
+                self.diff = d;
+                ctx.ui.sounds.push(Sfx::UiToggle);
+            }
+            draw::chamfer(r, 10.0, if on { dd.color() } else { alpha(hex(0x0d0a1e), 0.85) });
+            draw::chamfer_line(r, 10.0, 1.5, alpha(dd.color(), 0.8));
+            draw::text_t(g, F::HeroB, dd.name(), r.x + r.w / 2.0, r.y + r.h / 2.0, 18.0, 0.04, if on { BG0 } else { dd.color() }, Align::Center);
+        }
+        y += 110.0;
+        let open = ctx.ui.button(g, "edit", Rect::new(rx, y, 520.0, 64.0), "EDIT CHART", true);
+        let import = ctx.ui.button(g, "import", Rect::new(rx, y + 90.0, 520.0, 58.0), "IMPORT AUDIO FILE…", false);
+        let folder = ctx.ui.button(g, "folder", Rect::new(rx, y + 168.0, 520.0, 58.0), "OPEN SONGS FOLDER", false);
+        self.open |= open;
+        self.import |= import;
+        self.folder |= folder;
+        let has_video = ctx.lib.songs.get(self.sel).map(|e| crate::video::find_in(&e.dir).is_some()).unwrap_or(false);
+        let vw_ = if has_video { 380.0 } else { 520.0 };
+        self.video_pick |= ctx.ui.button(g, "video", Rect::new(rx, y + 246.0, vw_, 58.0), if has_video { "CHANGE VIDEO…" } else { "SET BACKGROUND VIDEO…" }, false);
+        if has_video {
+            self.video_clear |= ctx.ui.button(g, "vclear", Rect::new(rx + 392.0, y + 246.0, 128.0, 58.0), "REMOVE", false);
+        }
+        let y = y + 78.0;
+        let tips = [
+            "Drop mp3 / ogg / wav / flac files into the songs folder:",
+            "Toki detects tempo + beat grid and builds all four",
+            "difficulties automatically. Then refine them here.",
+        ];
+        for (i, t) in tips.iter().enumerate() {
+            draw::text_t(g, F::Ui, t, rx, y + 280.0 + i as f32 * 26.0, 17.0, 0.02, TEXT_DIM, Align::Left);
+        }
+        if let Some((m, _)) = &self.msg {
+            draw::text_t(g, F::UiBold, m, rx, y + 380.0, 16.0, 0.12, acc, Align::Left);
+        }
+        if self.loading.is_some() {
+            draw::text_t(g, F::Hero, "LOADING…", rx, y + 430.0, 34.0, 0.02, WHITE, Align::Left);
+        }
+        super::import_status(ctx);
+        if ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
+            self.back = true;
+        }
+        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("↑ ↓", "SONG"), ("← →", "DIFFICULTY"), ("ENTER", "EDIT")]);
+    }
+}
+
+// ====================================================================== editor
+
+#[derive(Clone)]
+pub struct Editor {
+    entry: SongEntry,
+    diff: Difficulty,
+    song: Arc<LoadedSong>,
+    notes: Vec<Note>,
+    undo: Vec<Vec<Note>>,
+    redo: Vec<Vec<Note>>,
+    sel: Vec<usize>,
+    clip: Vec<Note>,
+    cursor: f64,
+    zoom: f32,
+    snap: usize,
+    kind: usize,
+    x_snap: usize,
+    speed_i: usize,
+    playing: bool,
+    metronome: bool,
+    hits: bool,
+    bpm_text: String,
+    off_text: String,
+    taps: Vec<f64>,
+    dirty: bool,
+    drag: Option<Drag>,
+    status: Option<(String, f32)>,
+    confirm_gen: f32,
+    back: bool,
+    test: bool,
+    gen: bool,
+    save: bool,
+    last_sched: f64,
+}
+
+#[derive(Clone)]
+enum Drag {
+    Move { start: Vec2, orig: Vec<(usize, Note)> },
+    Slide { idx: usize },
+}
+
+impl Editor {
+    pub fn new(ctx: &mut Ctx, entry: SongEntry, diff: Difficulty, song: Arc<LoadedSong>) -> Editor {
+        let notes = entry.load_chart(diff).map(|c| c.notes).unwrap_or_default();
+        ctx.stage.set_colors(entry.accent(), entry.accent2());
+        Editor {
+            bpm_text: format!("{:.2}", entry.meta.bpm),
+            off_text: format!("{:.3}", entry.meta.offset),
+            entry,
+            diff,
+            song,
+            notes,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            sel: Vec::new(),
+            clip: Vec::new(),
+            cursor: 0.0,
+            zoom: 340.0,
+            snap: 3,
+            kind: 0,
+            x_snap: 1,
+            speed_i: 2,
+            playing: false,
+            metronome: false,
+            hits: true,
+            taps: Vec::new(),
+            dirty: false,
+            drag: None,
+            status: None,
+            confirm_gen: 0.0,
+            back: false,
+            test: false,
+            gen: false,
+            save: false,
+            last_sched: -1.0,
+        }
+    }
+
+    fn beat(&self) -> f64 {
+        60.0 / self.entry.meta.bpm.max(30.0)
+    }
+    fn step(&self) -> f64 {
+        self.beat() / SNAPS[self.snap] as f64
+    }
+    fn snap_t(&self, t: f64) -> f64 {
+        let o = self.entry.meta.offset;
+        let s = self.step();
+        o + ((t - o) / s).round() * s
+    }
+    fn snap_x(&self, x: f32) -> f32 {
+        let q = [0.0f32, 0.1, 0.25][self.x_snap];
+        let x = x.clamp(-0.9, 0.9);
+        if q > 0.0 {
+            (x / q).round() * q
+        } else {
+            x
+        }
+    }
+    fn speed(&self) -> f64 {
+        [0.5, 0.75, 1.0][self.speed_i]
+    }
+    fn push_undo(&mut self) {
+        self.undo.push(self.notes.clone());
+        if self.undo.len() > 120 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.dirty = true;
+    }
+    fn sort(&mut self) {
+        let sel: Vec<Note> = self.sel.iter().filter_map(|&i| self.notes.get(i).copied()).collect();
+        self.notes.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap());
+        self.sel = sel.iter().filter_map(|n| self.notes.iter().position(|m| m == n)).collect();
+    }
+    fn say(&mut self, s: &str) {
+        self.status = Some((s.to_string(), 2.2));
+    }
+
+    // Geometry --------------------------------------------------------
+    fn lane(&self, g: &Gfx) -> (f32, f32, f32) {
+        let x0 = g.vw * 0.26;
+        let x1 = g.vw * 0.68;
+        ((x0 + x1) / 2.0, (x1 - x0) / 2.0 * 0.92, g.vh - 170.0)
+    }
+    fn to_screen(&self, g: &Gfx, t: f64, x: f32) -> Vec2 {
+        let (mid, half, jy) = self.lane(g);
+        vec2(mid + x * half, jy - ((t - self.cursor) as f32) * self.zoom)
+    }
+    fn from_screen(&self, g: &Gfx, p: Vec2) -> (f64, f32) {
+        let (mid, half, jy) = self.lane(g);
+        (self.cursor + ((jy - p.y) / self.zoom) as f64, (p.x - mid) / half)
+    }
+    fn hit_test(&self, g: &Gfx, p: Vec2) -> Option<usize> {
+        let mut best: Option<(usize, f32)> = None;
+        for (i, n) in self.notes.iter().enumerate() {
+            let s = self.to_screen(g, n.t, n.x);
+            let d = (s - p).length();
+            if d < 16.0 && best.map(|b| d < b.1).unwrap_or(true) {
+                best = Some((i, d));
+            }
+        }
+        best.map(|b| b.0)
+    }
+
+    fn stop(&mut self, ctx: &mut Ctx) {
+        if self.playing {
+            ctx.audio.stop_music(0.08);
+            self.playing = false;
+        }
+    }
+
+    fn play(&mut self, ctx: &mut Ctx) {
+        ctx.audio.play_music(self.song.buffer.clone(), self.cursor.max(0.0), MusicOpts { volume: 1.0, fade_in: 0.02, loop_region: None, rate: self.speed() });
+        ctx.audio.set_lowpass(22000.0, 0.0);
+        self.playing = true;
+        self.last_sched = self.cursor;
+    }
+
+    fn save_now(&mut self, ctx: &mut Ctx) {
+        let mut c = Chart { difficulty: self.diff, level: 1, auto: false, notes: self.notes.clone(), captions: Vec::new(), end: None, author: "Custom".into() };
+        if let Some(old) = self.entry.load_chart(self.diff) {
+            c.captions = old.captions;
+            c.end = old.end;
+            if !old.author.is_empty() && old.author != "Custom" {
+                c.author = old.author;
+            }
+        }
+        c.sort();
+        c.compute_level();
+        let ok = c.save(&self.entry.chart_path(self.diff)).is_ok() && self.entry.save_meta().is_ok();
+        if let Some(e) = ctx.lib.find_mut(&self.entry.id) {
+            e.meta = self.entry.meta.clone();
+            e.refresh_charts();
+        }
+        self.dirty = false;
+        self.say(if ok { "SAVED" } else { "SAVE FAILED" });
+        ctx.play(if ok { Sfx::UiSelect } else { Sfx::UiError });
+    }
+
+    fn snapshot_for_test(&self) -> Editor {
+        let mut e = self.clone();
+        e.playing = false;
+        e.drag = None;
+        e
+    }
+}
+
+impl Scene for Editor {
+    fn name(&self) -> &'static str {
+        "editor"
+    }
+
+    fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
+        let dt = ctx.dt;
+        if let Some((_, t)) = &mut self.status {
+            *t -= dt;
+            if *t <= 0.0 {
+                self.status = None;
+            }
+        }
+        self.confirm_gen = (self.confirm_gen - dt).max(0.0);
+        let cmd = is_key_down(KeyCode::LeftSuper) || is_key_down(KeyCode::RightSuper) || is_key_down(KeyCode::LeftControl);
+        let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+        let typing = ctx.ui.typing();
+
+        // Transport.
+        if self.playing {
+            if let Some(t) = ctx.audio.music_time() {
+                self.cursor = t;
+            } else {
+                self.cursor += dt as f64 * self.speed();
+            }
+            // Schedule metronome + hit ticks a little ahead (sample accurate).
+            let ahead = self.cursor + 0.25;
+            if self.metronome {
+                let o = self.entry.meta.offset;
+                let b = self.beat();
+                let mut k = ((self.last_sched - o) / b).floor() as i64 + 1;
+                loop {
+                    let bt = o + k as f64 * b;
+                    if bt > ahead {
+                        break;
+                    }
+                    if bt > self.last_sched {
+                        let s = if k.rem_euclid(4) == 0 { Sfx::MetroAccent } else { Sfx::Metro };
+                        ctx.sfx.play_at(&mut ctx.audio, s, 0.8, bt);
+                    }
+                    k += 1;
+                }
+            }
+            if self.hits {
+                for n in &self.notes {
+                    if n.t > self.last_sched && n.t <= ahead && n.kind != NoteKind::Spike {
+                        let s = if n.kind == NoteKind::Chain { Sfx::HitSoft } else { Sfx::Hit };
+                        ctx.sfx.play_at(&mut ctx.audio, s, 0.8, n.t);
+                    }
+                }
+            }
+            self.last_sched = self.last_sched.max(ahead);
+            if self.cursor >= self.song.buffer.duration() {
+                self.stop(ctx);
+            }
+        }
+        if !typing {
+            if is_key_pressed(KeyCode::Space) {
+                if self.playing {
+                    self.stop(ctx);
+                    self.cursor = self.snap_t(self.cursor);
+                } else {
+                    self.play(ctx);
+                }
+            }
+            // Wheel: scroll (snapped) or zoom.
+            let w = ctx.ui.wheel;
+            if w != 0.0 && ctx.ui.mouse.x < ctx.gfx.vw * 0.74 {
+                if cmd {
+                    self.zoom = (self.zoom * if w > 0.0 { 1.12 } else { 1.0 / 1.12 }).clamp(80.0, 1400.0);
+                } else if !self.playing {
+                    let dir = if w > 0.0 { 1.0 } else { -1.0 };
+                    self.cursor = (self.snap_t(self.cursor) + dir * self.step()).max(0.0);
+                }
+            }
+            if !self.playing {
+                if is_key_pressed(KeyCode::Up) && !shift && self.sel.is_empty() {
+                    self.cursor = self.snap_t(self.cursor) + self.step();
+                }
+                if is_key_pressed(KeyCode::Down) && !shift && self.sel.is_empty() {
+                    self.cursor = (self.snap_t(self.cursor) - self.step()).max(0.0);
+                }
+            }
+            let keys = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
+            for (i, key) in keys.iter().enumerate() {
+                if is_key_pressed(*key) {
+                    self.kind = i;
+                    ctx.play(Sfx::UiToggle);
+                }
+            }
+            if is_key_pressed(KeyCode::G) && !cmd {
+                self.snap = (self.snap + 1) % SNAPS.len();
+            }
+            if is_key_pressed(KeyCode::M) {
+                self.metronome = !self.metronome;
+            }
+            // Selection edits.
+            if !self.sel.is_empty() {
+                let dx = if is_key_pressed(KeyCode::Right) { 1.0 } else if is_key_pressed(KeyCode::Left) { -1.0 } else { 0.0 };
+                let dtq = if shift && is_key_pressed(KeyCode::Up) { 1.0 } else if shift && is_key_pressed(KeyCode::Down) { -1.0 } else { 0.0 };
+                if dx != 0.0 || dtq != 0.0 {
+                    self.push_undo();
+                    let step = self.step();
+                    for &i in &self.sel {
+                        let n = &mut self.notes[i];
+                        n.x = (n.x + dx * if shift { 0.2 } else { 0.05 }).clamp(-0.9, 0.9);
+                        n.t = (n.t + dtq * step).max(0.0);
+                        if let Some(et) = n.end_t.as_mut() {
+                            *et += dtq * step;
+                        }
+                    }
+                    self.sort();
+                }
+                if is_key_pressed(KeyCode::H) {
+                    self.push_undo();
+                    for &i in &self.sel {
+                        let n = &mut self.notes[i];
+                        n.x = -n.x;
+                        n.end_x = n.end_x.map(|v| -v);
+                    }
+                }
+                if is_key_pressed(KeyCode::Delete) || is_key_pressed(KeyCode::Backspace) {
+                    self.push_undo();
+                    let mut sel = self.sel.clone();
+                    sel.sort_unstable_by(|a, b| b.cmp(a));
+                    for i in sel {
+                        if i < self.notes.len() {
+                            self.notes.remove(i);
+                        }
+                    }
+                    self.sel.clear();
+                    ctx.play(Sfx::Remove);
+                }
+                if is_key_pressed(KeyCode::T) {
+                    self.push_undo();
+                    let k = KINDS[self.kind].0;
+                    for &i in &self.sel {
+                        self.notes[i].kind = k;
+                        if k != NoteKind::Slide {
+                            self.notes[i].end_t = None;
+                            self.notes[i].end_x = None;
+                        }
+                    }
+                }
+            }
+            if cmd && is_key_pressed(KeyCode::A) {
+                self.sel = (0..self.notes.len()).collect();
+            }
+            if is_key_pressed(KeyCode::Escape) && !self.sel.is_empty() {
+                self.sel.clear();
+            } else if is_key_pressed(KeyCode::Escape) {
+                self.back = true;
+            }
+            if cmd && is_key_pressed(KeyCode::C) && !self.sel.is_empty() {
+                let t0 = self.sel.iter().map(|&i| self.notes[i].t).fold(f64::MAX, f64::min);
+                self.clip = self.sel.iter().map(|&i| {
+                    let mut n = self.notes[i];
+                    n.t -= t0;
+                    n.end_t = n.end_t.map(|v| v - t0);
+                    n
+                }).collect();
+                self.say("COPIED");
+            }
+            if cmd && is_key_pressed(KeyCode::V) && !self.clip.is_empty() {
+                self.push_undo();
+                let base = self.snap_t(self.cursor);
+                let pasted: Vec<Note> = self.clip.iter().map(|n| {
+                    let mut m = *n;
+                    m.t += base;
+                    m.end_t = m.end_t.map(|v| v + base);
+                    m
+                }).collect();
+                self.notes.extend(pasted.iter().copied());
+                self.notes.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap());
+                self.sel = pasted.iter().filter_map(|p| self.notes.iter().position(|n| n == p)).collect();
+                ctx.play(Sfx::Place);
+            }
+            if cmd && is_key_pressed(KeyCode::Z) {
+                if shift {
+                    if let Some(n) = self.redo.pop() {
+                        self.undo.push(std::mem::replace(&mut self.notes, n));
+                        self.sel.clear();
+                    }
+                } else if let Some(n) = self.undo.pop() {
+                    self.redo.push(std::mem::replace(&mut self.notes, n));
+                    self.sel.clear();
+                }
+            }
+            if cmd && is_key_pressed(KeyCode::S) {
+                self.save = true;
+            }
+            if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Tab) {
+                self.test = true;
+            }
+            if is_key_pressed(KeyCode::B) {
+                // Tap tempo.
+                let now = get_time();
+                self.taps.retain(|t| now - t < 3.0);
+                self.taps.push(now);
+                if self.taps.len() >= 4 {
+                    let span = self.taps.last().unwrap() - self.taps[0];
+                    let bpm = 60.0 * (self.taps.len() - 1) as f64 / span;
+                    self.bpm_text = format!("{:.1}", bpm);
+                    self.say(&format!("TAP TEMPO {:.1} BPM - PRESS ENTER IN THE BPM FIELD TO APPLY", bpm));
+                }
+            }
+        }
+
+        if std::mem::take(&mut self.save) {
+            self.save_now(ctx);
+        }
+        if std::mem::take(&mut self.gen) {
+            if self.confirm_gen > 0.0 || self.notes.is_empty() {
+                self.push_undo();
+                let c = generate(&self.song.analysis, self.entry.meta.bpm, self.entry.meta.offset, self.diff, &self.entry.id);
+                self.notes = c.notes;
+                self.sel.clear();
+                self.confirm_gen = 0.0;
+                self.say("GENERATED - CMD+Z TO UNDO");
+            } else {
+                self.confirm_gen = 2.0;
+                self.say("CLICK AGAIN TO REPLACE THIS CHART");
+            }
+        }
+        if std::mem::take(&mut self.test) {
+            self.stop(ctx);
+            let chart = Chart { difficulty: self.diff, level: rate_notes(&self.notes, self.diff), auto: false, notes: self.notes.clone(), captions: Vec::new(), end: None, author: String::new() };
+            let start = (self.cursor - 2.0).max(0.0);
+            let back = self.snapshot_for_test();
+            return Some(Box::new(Game::new(
+                ctx,
+                Launch { entry: self.entry.clone(), diff: self.diff, chart, song: self.song.clone(), mods: Mods { no_fail: true, ..Default::default() }, start_at: start, return_to: Some(Box::new(back)), tutorial: false },
+            )));
+        }
+        if std::mem::take(&mut self.back) {
+            self.stop(ctx);
+            if self.dirty {
+                self.save_now(ctx);
+            }
+            return Some(Box::new(EditorHub::new(ctx)));
+        }
+        None
+    }
+
+    fn draw_bg(&mut self, ctx: &mut Ctx) {
+        let look = super::menu_look(ctx, 2);
+        ctx.stage.draw(&ctx.gfx, &StageDim::dim(look));
+    }
+
+    fn draw(&mut self, ctx: &mut Ctx) {
+        let acc = self.entry.accent();
+        let acc2 = self.entry.accent2();
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let (mid, half, jy) = self.lane(&ctx.gfx);
+        let lane = Rect::new(mid - half / 0.92, 96.0, half / 0.92 * 2.0, vh - 96.0);
+
+        // ------------------------------------------------ mouse in the lane
+        let m = ctx.ui.mouse;
+        let in_lane = lane.contains(m) && m.y < vh - 60.0 && !ctx.ui.typing();
+        if in_lane && ctx.ui.pressed && !ctx.ui.consumed {
+            ctx.ui.consumed = true;
+            let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+            if let Some(i) = self.hit_test(&ctx.gfx, m) {
+                if shift {
+                    if let Some(p) = self.sel.iter().position(|&s| s == i) {
+                        self.sel.remove(p);
+                    } else {
+                        self.sel.push(i);
+                    }
+                } else if !self.sel.contains(&i) {
+                    self.sel = vec![i];
+                }
+                self.push_undo();
+                self.drag = Some(Drag::Move { start: m, orig: self.sel.iter().map(|&k| (k, self.notes[k])).collect() });
+            } else {
+                let (t, x) = self.from_screen(&ctx.gfx, m);
+                let t = self.snap_t(t).max(0.0);
+                let x = self.snap_x(x);
+                let kind = KINDS[self.kind].0;
+                self.push_undo();
+                let mut n = Note::new(t, x, kind);
+                if kind == NoteKind::Slide {
+                    n.end_t = Some(t + self.beat());
+                    n.end_x = Some(x);
+                }
+                self.notes.push(n);
+                self.notes.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap());
+                let idx = self.notes.iter().position(|q| *q == n).unwrap_or(0);
+                self.sel = vec![idx];
+                if kind == NoteKind::Slide {
+                    self.drag = Some(Drag::Slide { idx });
+                }
+                ctx.ui.sounds.push(Sfx::Place);
+            }
+        }
+        if in_lane && ctx.ui.rpressed {
+            if let Some(i) = self.hit_test(&ctx.gfx, m) {
+                self.push_undo();
+                self.notes.remove(i);
+                self.sel.clear();
+                ctx.ui.sounds.push(Sfx::Remove);
+            }
+        }
+        if let Some(d) = self.drag.clone() {
+            if ctx.ui.down {
+                match d {
+                    Drag::Move { start, orig } => {
+                        let dt = ((start.y - m.y) / self.zoom) as f64;
+                        let dx = (m.x - start.x) / half;
+                        let step = self.step();
+                        let dtq = (dt / step).round() * step;
+                        for (i, n0) in &orig {
+                            if let Some(n) = self.notes.get_mut(*i) {
+                                n.t = (n0.t + dtq).max(0.0);
+                                n.x = (n0.x + dx).clamp(-0.9, 0.9);
+                                n.end_t = n0.end_t.map(|v| v + dtq);
+                                n.end_x = n0.end_x.map(|v| (v + dx).clamp(-0.9, 0.9));
+                            }
+                        }
+                    }
+                    Drag::Slide { idx } => {
+                        let (t, x) = self.from_screen(&ctx.gfx, m);
+                        let x = self.snap_x(x);
+                        let snapped = self.snap_t(t);
+                        let step = self.step();
+                        if let Some(n) = self.notes.get_mut(idx) {
+                            n.end_t = Some(snapped.max(n.t + step));
+                            n.end_x = Some(x);
+                        }
+                    }
+                }
+            } else {
+                self.drag = None;
+                self.sort();
+            }
+        }
+
+        let g = &ctx.gfx;
+        // ------------------------------------------------ lane + grid
+        draw_rectangle(lane.x, lane.y, lane.w, lane.h, alpha(hex(0x07060f), 0.86));
+        let t_top = self.cursor + ((jy - lane.y) / self.zoom) as f64;
+        let t_bot = self.cursor - ((vh - jy) / self.zoom) as f64;
+        // Waveform strip on the left of the lane.
+        let a = &self.song.analysis;
+        let wx = lane.x - 130.0;
+        draw_rectangle(wx, lane.y, 120.0, lane.h, alpha(hex(0x07060f), 0.7));
+        let mut y = lane.y;
+        while y < vh {
+            let t0 = self.cursor + ((jy - y) / self.zoom) as f64;
+            let t1 = self.cursor + ((jy - y - 3.0) / self.zoom) as f64;
+            let p = a.peak_range(t1.max(0.0), t0.max(0.0));
+            let w = p * 110.0;
+            draw_rectangle(wx + 60.0 - w / 2.0, y, w, 2.0, alpha(acc, 0.65));
+            y += 3.0;
+        }
+        // Grid.
+        let o = self.entry.meta.offset;
+        let step = self.step();
+        let k0 = ((t_bot - o) / step).floor() as i64;
+        let k1 = ((t_top - o) / step).ceil() as i64;
+        let per_beat = SNAPS[self.snap] as i64;
+        for k in k0..=k1 {
+            let t = o + k as f64 * step;
+            let y = self.to_screen(g, t, 0.0).y;
+            if y < lane.y || y > vh {
+                continue;
+            }
+            let is_beat = k.rem_euclid(per_beat) == 0;
+            let beat_i = k.div_euclid(per_beat);
+            let is_bar = is_beat && beat_i.rem_euclid(4) == 0;
+            let (th, al) = if is_bar { (2.5, 0.6) } else if is_beat { (1.5, 0.3) } else { (1.0, 0.1) };
+            draw_line(lane.x, y, lane.x + lane.w, y, th, alpha(if is_bar { acc } else { WHITE }, al));
+            if is_bar {
+                draw::text_t(g, F::Mono, &format!("{}", beat_i / 4), lane.x - 146.0, y, 14.0, 0.0, alpha(acc, 0.8), Align::Right);
+            }
+        }
+        for k in -4..=4 {
+            let x = mid + k as f32 * 0.25 * half;
+            draw_line(x, lane.y, x, vh, 1.0, alpha(WHITE, if k == 0 { 0.12 } else { 0.05 }));
+        }
+        // Judgement line (cursor).
+        draw_line(lane.x - 140.0, jy, lane.x + lane.w, jy, 3.0, alpha(WHITE, 0.9));
+        draw::text_t(g, F::Mono, &fmt_time(self.cursor), lane.x + lane.w + 10.0, jy, 16.0, 0.0, WHITE, Align::Left);
+
+        // ------------------------------------------------ notes
+        // Movement path.
+        let mut prev: Option<Vec2> = None;
+        for n in &self.notes {
+            if n.t < t_bot - 1.0 || n.t > t_top + 1.0 || n.kind == NoteKind::Spike {
+                continue;
+            }
+            let p = self.to_screen(g, n.t, n.x);
+            if let Some(q) = prev {
+                draw_line(q.x, q.y, p.x, p.y, 1.5, alpha(WHITE, 0.15));
+            }
+            prev = Some(match (n.end_t, n.end_x) {
+                (Some(et), Some(ex)) => self.to_screen(g, et, ex),
+                _ => p,
+            });
+        }
+        for (i, n) in self.notes.iter().enumerate() {
+            if n.t < t_bot - 2.0 || n.end().max(n.t) < t_bot - 0.1 || n.t > t_top + 0.1 {
+                continue;
+            }
+            let p = self.to_screen(g, n.t, n.x);
+            let col = kind_color(n.kind, acc, acc2);
+            let selected = self.sel.contains(&i);
+            if let (Some(et), Some(_)) = (n.end_t, n.end_x) {
+                let steps = 16;
+                let mut pts = Vec::new();
+                for s in 0..=steps {
+                    let tt = n.t + (et - n.t) * s as f64 / steps as f64;
+                    pts.push(self.to_screen(g, tt, n.slide_x(tt)));
+                }
+                let ws = vec![10.0; pts.len()];
+                let cs = vec![alpha(col, 0.35); pts.len()];
+                draw::ribbon(&pts, &ws, &cs);
+                let e = *pts.last().unwrap();
+                draw::ring(e, 8.0, 2.5, col, 20);
+            }
+            let r = match n.kind {
+                NoteKind::Chain => 6.0,
+                NoteKind::Smash => 13.0,
+                _ => 11.0,
+            };
+            if selected {
+                draw::ring(p, r + 7.0, 2.5, WHITE, 24);
+            }
+            match n.kind {
+                NoteKind::Smash => draw::diamond(p, r + 2.0, col),
+                NoteKind::Spike => {
+                    draw::disc(p, r, hex(0x22060c), 20);
+                    draw_line(p.x - r, p.y - r, p.x + r, p.y + r, 3.0, col);
+                    draw_line(p.x - r, p.y + r, p.x + r, p.y - r, 3.0, col);
+                }
+                NoteKind::Curve => {
+                    draw::disc(p, r, col, 20);
+                    draw::arc(p, r + 4.0, 2.0, -1.2, 1.2, WHITE, 12);
+                }
+                NoteKind::Prism => {
+                    let pts: Vec<Vec2> = (0..6).map(|k| p + Vec2::from_angle(k as f32 * std::f32::consts::TAU / 6.0) * (r + 2.0)).collect();
+                    draw::poly(&pts, col);
+                    for k in 0..6 {
+                        let (a, b) = (pts[k], pts[(k + 1) % 6]);
+                        draw_line(a.x, a.y, b.x, b.y, 2.0, hsv(k as f32 / 6.0, 0.7, 1.0));
+                    }
+                }
+                NoteKind::Comet => {
+                    draw::disc(p, r + 1.0, col, 20);
+                    draw_triangle(p + vec2(-r * 0.7, -r * 0.7), p + vec2(r * 0.7, -r * 0.7), p + vec2(0.0, -r * 3.2), alpha(col, 0.6));
+                }
+                NoteKind::Eclipse => {
+                    draw::disc(p, r + 4.0, col, 24);
+                    draw::disc(p, r, hex(0x040208), 24);
+                }
+                _ => draw::disc(p, r, col, 20),
+            }
+        }
+        // Ghost preview of the next placement.
+        if in_lane && self.drag.is_none() && self.hit_test(g, m).is_none() {
+            let (t, x) = self.from_screen(g, m);
+            let gp = self.to_screen(g, self.snap_t(t), self.snap_x(x));
+            draw::ring(gp, 11.0, 2.0, alpha(kind_color(KINDS[self.kind].0, acc, acc2), 0.7), 20);
+        }
+
+        // ------------------------------------------------ top bar
+        draw_rectangle(0.0, 0.0, vw, 88.0, alpha(hex(0x0b0918), 0.95));
+        draw_rectangle(0.0, 88.0, vw, 2.0, alpha(acc, 0.6));
+        let title = draw::fit(g, F::Hero, &self.entry.meta.title.to_uppercase(), 30.0, 0.0, 420.0);
+        draw::text_t(g, F::Hero, &title, 200.0, 34.0, 30.0, 0.0, WHITE, Align::Left);
+        draw::text_t(g, F::UiBold, &self.entry.meta.artist.to_uppercase(), 202.0, 64.0, 14.0, 0.2, TEXT_DIM, Align::Left);
+        let mut diff_click = None;
+        for d in 0..4 {
+            let dd = Difficulty::from_index(d);
+            let r = Rect::new(660.0 + d as f32 * 118.0, 22.0, 108.0, 44.0);
+            let on = dd == self.diff;
+            if r.contains(m) && ctx.ui.pressed && !ctx.ui.consumed && !on {
+                ctx.ui.consumed = true;
+                diff_click = Some(dd);
+            }
+            draw::skew(r, 10.0, if on { dd.color() } else { alpha(hex(0x16122e), 1.0) });
+            draw::text_t(g, F::HeroB, dd.name(), r.x + r.w / 2.0 + 5.0, r.y + 22.0, 16.0, 0.04, if on { BG0 } else { dd.color() }, Align::Center);
+        }
+        // BPM + offset fields.
+        let bx = 1160.0;
+        let bpm_commit = ctx.ui.text_field(g, "bpm", Rect::new(bx, 34.0, 130.0, 44.0), "BPM", &mut self.bpm_text, true);
+        let off_commit = ctx.ui.text_field(g, "off", Rect::new(bx + 150.0, 34.0, 140.0, 44.0), "OFFSET (S)", &mut self.off_text, true);
+        if bpm_commit {
+            if let Ok(v) = self.bpm_text.trim().parse::<f64>() {
+                if (30.0..=400.0).contains(&v) {
+                    self.entry.meta.bpm = v;
+                    self.dirty = true;
+                }
+            }
+            self.bpm_text = format!("{:.2}", self.entry.meta.bpm);
+        }
+        if off_commit {
+            if let Ok(v) = self.off_text.trim().parse::<f64>() {
+                self.entry.meta.offset = v.max(0.0);
+                self.dirty = true;
+            }
+            self.off_text = format!("{:.3}", self.entry.meta.offset);
+        }
+
+        // ------------------------------------------------ right panel
+        let px = lane.x + lane.w + 120.0;
+        let pw = vw - px - 40.0;
+        let mut y = 130.0;
+        draw::chamfer(Rect::new(px - 20.0, y - 20.0, pw + 40.0, vh - y - 60.0), 18.0, alpha(hex(0x0d0a1e), 0.86));
+        ui::header(g, px, y, pw, "NOTE TYPE", acc);
+        y += 26.0;
+        let mut kind_click = None;
+        for (i, (k, name)) in KINDS.iter().enumerate() {
+            let col = kind_color(*k, acc, acc2);
+            let r = Rect::new(px + (i % 2) as f32 * (pw / 2.0 + 4.0), y + (i / 2) as f32 * 52.0, pw / 2.0 - 4.0, 44.0);
+            if r.contains(m) && ctx.ui.pressed && !ctx.ui.consumed {
+                ctx.ui.consumed = true;
+                kind_click = Some(i);
+            }
+            let on = i == self.kind;
+            draw::chamfer(r, 8.0, if on { alpha(col, 0.9) } else { alpha(hex(0x16122e), 1.0) });
+            draw::text_t(g, F::UiBold, &format!("{}  {}", i + 1, name), r.x + 14.0, r.y + 22.0, 16.0, 0.1, if on { BG0 } else { col }, Align::Left);
+        }
+        y += 5.0 * 52.0 + 24.0;
+        ui::header(g, px, y, pw, "GRID", acc);
+        y += 18.0;
+        let snap_names = ["1/1", "1/2", "1/3", "1/4", "1/6", "1/8"];
+        let mut snap = self.snap;
+        ctx.ui.cycle(g, "snap", Rect::new(px, y, pw, 48.0), "SNAP  (G)", &snap_names, &mut snap);
+        self.snap = snap;
+        y += 58.0;
+        let mut xs = self.x_snap;
+        ctx.ui.cycle(g, "xsnap", Rect::new(px, y, pw, 48.0), "X GRID", &["FREE", "0.1", "0.25"], &mut xs);
+        self.x_snap = xs;
+        y += 58.0;
+        let mut sp = self.speed_i;
+        if ctx.ui.cycle(g, "speed", Rect::new(px, y, pw, 48.0), "SPEED", &["50%", "75%", "100%"], &mut sp) {
+            self.speed_i = sp;
+            if self.playing {
+                ctx.audio.set_music_rate(self.speed(), 0.05);
+            }
+        }
+        y += 58.0;
+        ctx.ui.toggle(g, "metro", Rect::new(px, y, pw, 48.0), "METRONOME (M)", &mut self.metronome);
+        y += 58.0;
+        ctx.ui.toggle(g, "ehits", Rect::new(px, y, pw, 48.0), "HIT SOUNDS", &mut self.hits);
+        y += 70.0;
+        let bw = pw / 2.0 - 6.0;
+        if ctx.ui.button(g, "gen", Rect::new(px, y, bw, 50.0), if self.confirm_gen > 0.0 { "SURE?" } else { "AUTO-GEN" }, false) {
+            self.gen = true;
+        }
+        if ctx.ui.button(g, "save", Rect::new(px + bw + 12.0, y, bw, 50.0), if self.dirty { "SAVE *" } else { "SAVE" }, false) {
+            self.save = true;
+        }
+        y += 66.0;
+        if ctx.ui.button(g, "test", Rect::new(px, y, pw, 56.0), "TEST FROM HERE", true) {
+            self.test = true;
+        }
+        y += 80.0;
+        // Stats.
+        let lvl = rate_notes(&self.notes, self.diff);
+        let dur = self.song.buffer.duration().max(1.0);
+        draw::text_t(g, F::UiBold, &format!("{} NOTES   ·   {:.2} NPS   ·   LV.{}", self.notes.len(), self.notes.len() as f64 / dur, lvl), px, y, 15.0, 0.1, TEXT, Align::Left);
+
+        // ------------------------------------------------ bottom scrubber
+        let sb = Rect::new(lane.x - 130.0, vh - 46.0, lane.w + 130.0, 20.0);
+        draw_rectangle(sb.x, sb.y, sb.w, sb.h, alpha(hex(0x0d0a1e), 0.95));
+        let bins = 120;
+        let mut dens = vec![0u32; bins];
+        for n in &self.notes {
+            let b = ((n.t / dur) * bins as f64) as usize;
+            if b < bins {
+                dens[b] += 1;
+            }
+        }
+        let maxd = *dens.iter().max().unwrap_or(&1).max(&1) as f32;
+        for (i, d) in dens.iter().enumerate() {
+            let h = *d as f32 / maxd * sb.h;
+            draw_rectangle(sb.x + i as f32 * sb.w / bins as f32, sb.y + sb.h - h, sb.w / bins as f32 - 1.0, h, alpha(acc, 0.6));
+        }
+        let cx = sb.x + (self.cursor / dur) as f32 * sb.w;
+        draw_rectangle(cx - 1.5, sb.y - 4.0, 3.0, sb.h + 8.0, WHITE);
+        if sb.contains(m) && ctx.ui.down && self.drag.is_none() {
+            let k = ((m.x - sb.x) / sb.w).clamp(0.0, 1.0) as f64;
+            self.cursor = k * dur;
+            if self.playing {
+                self.play(ctx);
+            }
+        }
+
+        // ------------------------------------------------ status + help
+        let g = &ctx.gfx;
+        if let Some((s, t)) = &self.status {
+            let a = t.min(1.0);
+            let w = draw::measure(g, F::UiBold, s, 16.0, 0.14) + 40.0;
+            let r = Rect::new(mid - w / 2.0, 110.0, w, 40.0);
+            draw::chamfer(r, 8.0, alpha(hex(0x0d0a1e), 0.95 * a));
+            draw::chamfer_line(r, 8.0, 1.5, alpha(acc, a));
+            draw::text_t(g, F::UiBold, s, mid, 130.0, 16.0, 0.14, alpha(WHITE, a), Align::Center);
+        }
+        let help = [
+            "CLICK place · DRAG move · RIGHT-CLICK delete",
+            "SPACE play · WHEEL scroll · CMD+WHEEL zoom",
+            "1-6 type · T retype · H mirror · ← → nudge",
+            "CMD+Z undo · CMD+C/V copy/paste · B tap tempo",
+            "ENTER test · CMD+S save · ESC back",
+        ];
+        for (i, h) in help.iter().enumerate() {
+            draw::text_t(g, F::Ui, h, px, vh - 200.0 + i as f32 * 24.0, 14.0, 0.04, TEXT_DIM, Align::Left);
+        }
+        if ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
+            self.back = true;
+        }
+
+        // Deferred clicks.
+        if let Some(i) = kind_click {
+            self.kind = i;
+            ctx.ui.sounds.push(Sfx::UiToggle);
+        }
+        if let Some(d) = diff_click {
+            if self.dirty {
+                self.save_now(ctx);
+            }
+            self.diff = d;
+            self.notes = self.entry.load_chart(d).map(|c| c.notes).unwrap_or_default();
+            self.undo.clear();
+            self.redo.clear();
+            self.sel.clear();
+            self.dirty = false;
+            ctx.ui.sounds.push(Sfx::UiToggle);
+        }
+    }
+}
+
+/// Dimmed stage look so the editing surface stays calm.
+struct StageDim;
+impl StageDim {
+    fn dim(mut l: crate::gfx::stage::StageLook) -> crate::gfx::stage::StageLook {
+        l.lights *= 0.5;
+        l
+    }
+}
