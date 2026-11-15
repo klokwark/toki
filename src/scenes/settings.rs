@@ -8,21 +8,29 @@ use crate::ui::{self, hint_bar};
 use crate::util::*;
 use macroquad::prelude::*;
 
-const TABS: [&str; 4] = ["AUDIO", "GAMEPLAY", "VIDEO", "BACKDROP"];
+const TABS: [&str; 6] = ["AUDIO", "GAMEPLAY", "VIDEO", "BACKDROP", "ACCOUNT", "UPDATES"];
 
 pub struct SettingsScene {
     tab: usize,
-    tab_anim: [f32; 4],
+    tab_anim: [f32; 6],
     t: f32,
     back: bool,
     calibrate: bool,
     pick_video: bool,
     video_msg: Option<String>,
+    logout: bool,
+    login: bool,
+    check_updates: bool,
+    install_update: bool,
 }
 
 impl SettingsScene {
     pub fn new(_ctx: &mut Ctx) -> SettingsScene {
-        SettingsScene { tab: 0, tab_anim: [1.0, 0.0, 0.0, 0.0], t: 0.0, back: false, calibrate: false, pick_video: false, video_msg: None }
+        // QA: TOKI_SETTINGS_TAB=5 opens UPDATES.
+        let tab = std::env::var("TOKI_SETTINGS_TAB").ok().and_then(|v| v.parse::<usize>().ok()).filter(|t| *t < TABS.len()).unwrap_or(0);
+        let mut tab_anim = [0.0; 6];
+        tab_anim[tab] = 1.0;
+        SettingsScene { tab, tab_anim, t: 0.0, back: false, calibrate: false, pick_video: false, video_msg: None, logout: false, login: false, check_updates: false, install_update: false }
     }
 }
 
@@ -64,9 +72,27 @@ impl Scene for SettingsScene {
             ctx.settings.save();
             return Some(Box::new(super::calibrate::Calibrate::new(ctx)));
         }
+        if std::mem::take(&mut self.check_updates) {
+            let now = ctx.time as f64;
+            ctx.updater.check_now(&ctx.settings, true, now);
+        }
+        if std::mem::take(&mut self.install_update) {
+            ctx.updater.start_download();
+        }
+        super::finish_update(ctx);
+        if std::mem::take(&mut self.logout) {
+            // POST /api/game/logout (errors ignored) + forget the saved token, then log in again.
+            ctx.account.logout();
+            ctx.settings.save();
+            return Some(Box::new(super::login::Login::new(ctx)));
+        }
+        if std::mem::take(&mut self.login) {
+            ctx.settings.save();
+            return Some(Box::new(super::login::Login::new(ctx)));
+        }
         if std::mem::take(&mut self.back) {
             ctx.settings.save();
-            return Some(Box::new(super::title::Title::with_selection(ctx, 3)));
+            return Some(Box::new(super::title::Title::with_selection(ctx, 4)));
         }
         None
     }
@@ -172,6 +198,8 @@ impl Scene for SettingsScene {
                     draw::text_t(g, F::UiBold, m, px + 4.0, y + 120.0, 16.0, 0.1, acc, Align::Left);
                 }
             }
+            4 => self.draw_account(ctx, px, pw, y),
+            5 => changed |= self.draw_updates(ctx, px, pw, y),
             _ => {
                 let s = &mut ctx.settings;
                 let ui_ = &mut ctx.ui;
@@ -207,5 +235,134 @@ impl Scene for SettingsScene {
             self.back = true;
         }
         hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("Q E", "TAB"), ("ESC", "SAVE & BACK")]);
+    }
+}
+
+impl SettingsScene {
+    /// ACCOUNT tab: who is logged in, online / offline, LOG OUT.
+    fn draw_account(&mut self, ctx: &mut Ctx, px: f32, pw: f32, y: f32) {
+        use crate::online::Status;
+        let acc = ctx.stage.accent;
+        let st = ctx.account.status;
+        let name = match st {
+            Status::Online => ctx.account.user.as_ref().map(|u| u.username.clone()),
+            Status::Offline => ctx.settings.account_name.clone(),
+            _ => None,
+        };
+        let g = &ctx.gfx;
+        draw::text_t(g, F::UiBold, "PLAYER", px + 4.0, y + 14.0, 15.0, 0.3, TEXT_DIM, Align::Left);
+        let shown = name.clone().unwrap_or_else(|| "NOT LOGGED IN".into());
+        let shown = draw::fit(g, F::HeroB, &shown, 52.0, 0.0, pw - 260.0);
+        draw::text_t(g, F::HeroB, &shown, px + 2.0, y + 62.0, 52.0, 0.0, WHITE, Align::Left);
+        let (chip, col) = match st {
+            Status::Online => ("ONLINE", MINT),
+            Status::Offline => ("OFFLINE", AMBER),
+            Status::Checking | Status::Idle => ("CHECKING", TEXT_DIM),
+            Status::LoggedOut => ("LOGGED OUT", CORAL),
+        };
+        let cw = draw::measure(g, F::UiBold, chip, 15.0, 0.22) + 30.0;
+        let cr = Rect::new(px + pw - cw, y + 30.0, cw, 36.0);
+        draw::chamfer(cr, 7.0, alpha(col, 0.16));
+        draw::chamfer_line(cr, 7.0, 1.5, col);
+        draw::text_t(g, F::UiBold, chip, cr.x + cw / 2.0, cr.y + 18.0, 15.0, 0.22, col, Align::Center);
+
+        let mut ly = y + 120.0;
+        if let Some(code) = ctx.account.user.as_ref().and_then(|u| u.friend_code.clone()) {
+            draw::text_t(g, F::UiBold, "FRIEND CODE", px + 4.0, ly, 15.0, 0.3, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::Mono, &code, px + 190.0, ly, 22.0, 0.0, TEXT, Align::Left);
+            ly += 44.0;
+        }
+        let host = crate::online::api::host_label();
+        match st {
+            Status::Online => {
+                draw::text_t(g, F::Ui, &format!("Connected to {host}. The same login works on the website."), px + 4.0, ly, 16.0, 0.02, TEXT_DIM, Align::Left);
+            }
+            Status::Offline => {
+                draw::text_t(g, F::Ui, &format!("Can't reach {host} right now - you're playing offline; online features are paused."), px + 4.0, ly, 16.0, 0.02, TEXT_DIM, Align::Left);
+                draw::text_t(g, F::Ui, "Toki keeps trying in the background.", px + 4.0, ly + 26.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+            }
+            _ => {}
+        }
+        let by = y + 250.0;
+        let checking = ctx.account.checking();
+        match st {
+            Status::Online | Status::Offline => {
+                if ctx.ui.button(&ctx.gfx, "logout", Rect::new(px, by, 300.0, 64.0), "LOG OUT", false) {
+                    self.logout = true;
+                }
+                if st == Status::Offline {
+                    let label = if checking { "CHECKING…" } else { "RECONNECT" };
+                    if ctx.ui.button_ex(&ctx.gfx, "reconnect", Rect::new(px + 320.0, by, 300.0, 64.0), label, true, !checking) {
+                        ctx.account.start_check();
+                    }
+                }
+                let g = &ctx.gfx;
+                draw::text_t(g, F::Ui, &format!("Logging out ends this session on {host}. Scores and settings stay on this computer."), px + 4.0, by + 100.0, 15.0, 0.02, TEXT_FAINT, Align::Left);
+            }
+            Status::LoggedOut => {
+                if ctx.ui.button(&ctx.gfx, "relogin", Rect::new(px, by, 300.0, 64.0), "LOG IN", true) {
+                    self.login = true;
+                }
+            }
+            _ => {}
+        }
+        let _ = acc;
+    }
+}
+
+impl SettingsScene {
+    /// UPDATES tab: version, check now, auto-check, beta channel.
+    fn draw_updates(&mut self, ctx: &mut Ctx, px: f32, pw: f32, y: f32) -> bool {
+        use crate::update::State;
+        let mut changed = false;
+        let acc = ctx.stage.accent;
+        {
+            let g = &ctx.gfx;
+            draw::text_t(g, F::UiBold, "VERSION", px + 4.0, y + 14.0, 15.0, 0.3, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::HeroB, &format!("TOKI {}", crate::update::current_version()), px + 2.0, y + 56.0, 44.0, 0.0, WHITE, Align::Left);
+        }
+        let status = match &ctx.updater.state {
+            State::Idle => (String::new(), TEXT_DIM),
+            State::Checking => ("checking…".to_string(), TEXT_DIM),
+            State::UpToDate => ("you have the newest version".to_string(), MINT),
+            State::Available(r) => (format!("v{} is available", r.version), AMBER),
+            State::Downloading(r) => {
+                let k = ctx.updater.done.load(std::sync::atomic::Ordering::Relaxed) as f64 / r.asset.size.max(1) as f64;
+                (format!("downloading v{} · {:.0}%", r.version, k * 100.0), acc)
+            }
+            State::Ready(r, _) => (format!("installing v{}…", r.version), acc),
+            State::Failed(e) => (e.clone(), CORAL),
+        };
+        let g = &ctx.gfx;
+        let st = draw::fit(g, F::UiBold, &status.0, 16.0, 0.04, pw - 4.0);
+        draw::text_t(g, F::UiBold, &st, px + 4.0, y + 100.0, 16.0, 0.04, status.1, Align::Left);
+        let mut ry = y + 130.0;
+        let busy = ctx.updater.busy();
+        let available = matches!(ctx.updater.state, State::Available(_));
+        if available {
+            if ctx.ui.button(&ctx.gfx, "upd_install", Rect::new(px, ry, 340.0, 60.0), "UPDATE NOW", true) {
+                self.install_update = true;
+            }
+        } else if ctx.ui.button_ex(&ctx.gfx, "upd_check", Rect::new(px, ry, 340.0, 60.0), if busy { "CHECKING…" } else { "CHECK FOR UPDATES" }, true, !busy) {
+            self.check_updates = true;
+        }
+        ry += 90.0;
+        let s = &mut ctx.settings;
+        changed |= ctx.ui.toggle(&ctx.gfx, "upd_auto", Rect::new(px, ry, pw, 64.0), "CHECK AUTOMATICALLY", &mut s.update_auto_check);
+        ry += 80.0;
+        changed |= ctx.ui.toggle(&ctx.gfx, "upd_beta", Rect::new(px, ry, pw, 64.0), "BETA UPDATES", &mut s.update_beta);
+        ry += 92.0;
+        let g = &ctx.gfx;
+        let lines = [
+            "Updates come from the official Toki releases and are checked before installing",
+            "(size, checksum and the release signature). Betas may be unstable.",
+        ];
+        for (i, l) in lines.iter().enumerate() {
+            draw::text_t(g, F::Ui, l, px + 4.0, ry + i as f32 * 24.0, 15.0, 0.02, TEXT_DIM, Align::Left);
+        }
+        if changed {
+            ctx.settings.save();
+        }
+        changed
     }
 }

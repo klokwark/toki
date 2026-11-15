@@ -103,6 +103,12 @@ pub struct Ctx {
     pub frame: u64,
     /// Video export: fixed 60 fps steps, offline audio.
     pub recording: bool,
+    /// tokigame.com session.
+    pub account: crate::online::Account,
+    /// Online features: catalog, leaderboards, score queue, images.
+    pub online: crate::online::Online,
+    /// Game updates from GitHub Releases.
+    pub updater: crate::update::Updater,
 }
 
 impl Ctx {
@@ -145,6 +151,9 @@ impl Ctx {
             fps_avg: 60.0,
             frame: 0,
             recording: false,
+            account: crate::online::Account::new(),
+            online: crate::online::Online::new(),
+            updater: crate::update::Updater::new(),
         };
         ctx.apply_settings();
         ctx
@@ -181,6 +190,15 @@ impl Ctx {
             // New songs imported: their covers will be generated on demand.
         }
         self.update_music();
+        self.online.poll(&mut self.account, self.time as f64);
+        if self.account.poll(self.time as f64) {
+            // Remember the player name for offline mode (the token itself lives in the keychain).
+            let name = self.account.user.as_ref().map(|u| u.username.clone());
+            if name.is_some() && name != self.settings.account_name {
+                self.settings.account_name = name;
+                self.settings.save();
+            }
+        }
         let energy = self.beat().energy;
         self.stage.update(self.dt, energy);
         self.fx.update(self.dt);
@@ -427,6 +445,8 @@ impl Ctx {
             return;
         }
         self.sfx.muted = false;
+        // Text fields of the old scene must not keep swallowing keys (Esc, Tab) in the new one.
+        self.ui.focus = 0;
         self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: self.stage.accent };
         self.play_v(Sfx::Glitch, 0.6);
     }

@@ -8,9 +8,10 @@ use crate::ui::{self, hint_bar};
 use crate::util::*;
 use macroquad::prelude::*;
 
-const MODES: [(&str, &str); 5] = [
+const MODES: [(&str, &str); 6] = [
     ("PLAY", "Pick a track and rally to the beat"),
     ("TUTORIAL", "Learn the moves on \"pretend\""),
+    ("FRIENDS", "Friends, their scores, profiles"),
     ("BUILDER", "Import songs and craft your own charts"),
     ("SETTINGS", "Audio, latency, visuals, controls"),
     ("CREDITS", "The people and the music"),
@@ -18,7 +19,7 @@ const MODES: [(&str, &str); 5] = [
 
 pub struct Title {
     sel: usize,
-    anim: [f32; 5],
+    anim: [f32; 6],
     intro: f32,
     quit_confirm: bool,
     quit_t: f32,
@@ -26,12 +27,32 @@ pub struct Title {
     quit_cancel: bool,
     /// Set by the NEXT widget during draw, consumed next update.
     next_clicked: bool,
+    /// First launch: "play the tutorial?" prompt.
+    tut: Option<TutPrompt>,
+    /// Short message under the panels (seconds left).
+    flash: Option<(String, f32)>,
+    /// Update banner click from the last draw.
+    update_click: Option<u8>,
+}
+
+struct TutPrompt {
+    t: f32,
+    /// Said yes, the tutorial song is still downloading.
+    waiting: bool,
+    /// Clicked in draw, handled next update: Some(true) = yes.
+    click: Option<bool>,
 }
 
 impl Title {
     pub fn new(ctx: &mut Ctx) -> Title {
         ensure_menu_music(ctx);
-        Title { sel: 0, anim: [0.0; 5], intro: 0.0, quit_confirm: false, quit_t: 0.0, quit_now: false, quit_cancel: false, next_clicked: false }
+        // First launch: offer the tutorial once (players with scores have clearly played before).
+        if ctx.settings.first_run && !ctx.scores.records.is_empty() {
+            ctx.settings.first_run = false;
+            ctx.settings.save();
+        }
+        let tut = (ctx.settings.first_run && !ctx.recording).then(|| TutPrompt { t: 0.0, waiting: false, click: None });
+        Title { sel: 0, anim: [0.0; 6], intro: 0.0, quit_confirm: false, quit_t: 0.0, quit_now: false, quit_cancel: false, next_clicked: false, tut, flash: None, update_click: None }
     }
     pub fn with_selection(ctx: &mut Ctx, sel: usize) -> Title {
         let mut t = Title::new(ctx);
@@ -65,17 +86,17 @@ pub fn ensure_menu_music(ctx: &mut Ctx) {
     }
 }
 
-fn panel_rects(ctx: &Ctx, anim: &[f32; 5]) -> [Rect; 5] {
+fn panel_rects(ctx: &Ctx, anim: &[f32; 6]) -> [Rect; 6] {
     let g = &ctx.gfx;
-    let base_w = 190.0;
+    let base_w = 165.0;
     let extra = 220.0;
     let gap = 22.0;
-    let total: f32 = anim.iter().map(|a| base_w + extra * a).sum::<f32>() + gap * 4.0;
+    let total: f32 = anim.iter().map(|a| base_w + extra * a).sum::<f32>() + gap * 5.0;
     let mut x = g.vw / 2.0 - total / 2.0 + 60.0;
     let y = 330.0;
     let h = 520.0;
-    let mut out = [Rect::new(0.0, 0.0, 0.0, 0.0); 5];
-    for i in 0..5 {
+    let mut out = [Rect::new(0.0, 0.0, 0.0, 0.0); 6];
+    for i in 0..6 {
         let w = base_w + extra * anim[i];
         out[i] = Rect::new(x, y, w, h);
         x += w + gap;
@@ -91,8 +112,29 @@ impl Scene for Title {
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.intro = (self.intro + ctx.dt * 1.4).min(1.0);
         ensure_menu_music(ctx);
-        for i in 0..5 {
+        if let Some((_, t)) = &mut self.flash {
+            *t -= ctx.dt;
+            if *t <= 0.0 {
+                self.flash = None;
+            }
+        }
+        for i in 0..6 {
             self.anim[i] = damp(self.anim[i], if i == self.sel { 1.0 } else { 0.0 }, 12.0, ctx.dt);
+        }
+        if let Some(c) = self.update_click.take() {
+            super::update_banner_click(ctx, c);
+        }
+        super::finish_update(ctx);
+        if ctx.quit {
+            return None;
+        }
+        // The prompt eats this frame's keys (Esc = "not now" must not also open QUIT GAME?).
+        let had_prompt = self.tut.is_some();
+        if let Some(next) = self.update_tutorial_prompt(ctx) {
+            return Some(next);
+        }
+        if had_prompt {
+            return None;
         }
         if self.quit_confirm {
             self.quit_t += ctx.dt;
@@ -107,11 +149,11 @@ impl Scene for Title {
         }
         let mut choose = false;
         if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
-            self.sel = (self.sel + 1) % 5;
+            self.sel = (self.sel + 1) % 6;
             ctx.play(Sfx::UiScroll);
         }
         if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
-            self.sel = (self.sel + 4) % 5;
+            self.sel = (self.sel + 5) % 6;
             ctx.play(Sfx::UiScroll);
         }
         let rects = panel_rects(ctx, &self.anim);
@@ -142,19 +184,16 @@ impl Scene for Title {
         if choose {
             return match self.sel {
                 0 => Some(Box::new(super::select::Select::new(ctx)) as Box<dyn Scene>),
-                1 => match super::game::LoadThenPlay::tutorial(ctx) {
-                    Some(l) => {
-                        ctx.audio.set_lowpass(350.0, 0.45);
-                        ctx.audio.set_music_gain(0.0, 0.6);
-                        Some(Box::new(l))
-                    }
+                1 => match start_tutorial(ctx) {
+                    Some(l) => Some(l),
                     None => {
                         ctx.play(Sfx::UiError);
                         None
                     }
                 },
-                2 => Some(Box::new(super::editor::EditorHub::new(ctx))),
-                3 => Some(Box::new(super::settings::SettingsScene::new(ctx))),
+                2 => Some(Box::new(super::friends::Friends::new(ctx))),
+                3 => Some(Box::new(super::editor::EditorHub::new(ctx))),
+                4 => Some(Box::new(super::settings::SettingsScene::new(ctx))),
                 _ => Some(Box::new(super::credits::Credits::new(ctx))),
             };
         }
@@ -199,8 +238,8 @@ impl Scene for Title {
         let skew = 90.0;
 
         // Panels.
-        let icons = ["play", "learn", "build", "gear", "star"];
-        for i in 0..5 {
+        let icons = ["play", "learn", "friends", "build", "gear", "star"];
+        for i in 0..6 {
             let r = rects[i];
             let a = self.anim[i];
             let appear = ease_out_cubic(clamp01(self.intro * 2.2 - i as f32 * 0.18));
@@ -242,14 +281,25 @@ impl Scene for Title {
         crate::logo::draw_logo(g, 0, vec2(330.0 - (1.0 - lk) * 120.0, 168.0), 0.42, 1.0, ctx.time, beat.pulse, acc, acc2);
 
         // Footer.
-        super::now_playing(ctx, 40.0, ctx.gfx.vh - 70.0);
+        super::now_playing(ctx, 40.0, ctx.gfx.vh - 92.0);
+        account_line(ctx, 40.0, ctx.gfx.vh - 30.0);
         let g = &ctx.gfx;
         hint_bar(g, g.vw - 330.0, g.vh - 56.0, &[("← →", "SELECT"), ("ESC", "QUIT")]);
         super::import_status(ctx);
-        draw::text_t(&ctx.gfx, F::Ui, "v0.1", ctx.gfx.vw - 40.0, 30.0, 14.0, 0.2, TEXT_FAINT, Align::Right);
-        if ui::next_button(&mut ctx.ui, &ctx.gfx, "NEXT", ctx.stage.accent) && !self.quit_confirm {
+        draw::text_t(&ctx.gfx, F::Ui, &format!("v{}", crate::update::current_version()), ctx.gfx.vw - 40.0, 30.0, 14.0, 0.2, TEXT_FAINT, Align::Right);
+        if self.tut.is_none() && !self.quit_confirm {
+            if let Some(c) = super::update_banner(ctx) {
+                self.update_click = Some(c);
+            }
+        }
+        if ui::next_button(&mut ctx.ui, &ctx.gfx, "NEXT", ctx.stage.accent) && !self.quit_confirm && self.tut.is_none() {
             self.next_clicked = true;
         }
+        if let Some((m, t)) = &self.flash {
+            let g = &ctx.gfx;
+            draw::text_t(g, F::UiBold, m, g.vw / 2.0, 300.0, 15.0, 0.2, alpha(AMBER, clamp01(*t / 0.4)), Align::Center);
+        }
+        self.draw_tutorial_prompt(ctx);
 
         if self.quit_confirm {
             let g = &ctx.gfx;
@@ -294,6 +344,140 @@ impl Scene for Title {
     }
 }
 
+/// The tutorial (loads "pretend" with its tutorial chart), or None if that song isn't here yet.
+fn start_tutorial(ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
+    let l = super::game::LoadThenPlay::tutorial(ctx)?;
+    ctx.audio.set_lowpass(350.0, 0.45);
+    ctx.audio.set_music_gain(0.0, 0.6);
+    Some(Box::new(l))
+}
+
+/// Bottom-left "logged in as <name>" (+ an OFFLINE badge when tokigame.com can't be reached).
+pub fn account_line(ctx: &Ctx, x: f32, y: f32) {
+    use crate::online::Status;
+    let g = &ctx.gfx;
+    let (name, offline) = match ctx.account.status {
+        Status::Online => (ctx.account.user.as_ref().map(|u| u.username.clone()), false),
+        Status::Offline => (ctx.settings.account_name.clone(), true),
+        _ => return,
+    };
+    let mut x = x;
+    if let Some(n) = name {
+        let lead = "logged in as";
+        draw::text_t(g, F::UiSemi, lead, x, y, 14.0, 0.04, TEXT_DIM, Align::Left);
+        x += draw::measure(g, F::UiSemi, lead, 14.0, 0.04) + 8.0;
+        let n = draw::fit(g, F::UiBold, &n, 15.0, 0.04, 360.0);
+        draw::text_t(g, F::UiBold, &n, x, y, 15.0, 0.04, TEXT, Align::Left);
+        x += draw::measure(g, F::UiBold, &n, 15.0, 0.04) + 14.0;
+    }
+    if offline {
+        let w = draw::measure(g, F::UiBold, "OFFLINE", 12.0, 0.2) + 20.0;
+        let r = Rect::new(x, y - 12.0, w, 24.0);
+        draw::chamfer(r, 5.0, alpha(AMBER, 0.16));
+        draw::chamfer_line(r, 5.0, 1.2, AMBER);
+        draw::text_t(g, F::UiBold, "OFFLINE", r.x + w / 2.0, y, 12.0, 0.2, AMBER, Align::Center);
+    }
+}
+
+impl Title {
+    fn update_tutorial_prompt(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
+        let tut = self.tut.as_mut()?;
+        tut.t += ctx.dt;
+        let click = tut.click.take();
+        if tut.waiting {
+            // Said yes before the song finished downloading: start as soon as it's here.
+            if let Some(s) = start_tutorial(ctx) {
+                self.tut = None;
+                return Some(s);
+            }
+            if is_key_pressed(KeyCode::Escape) || click == Some(false) || !ctx.lib.download.active() {
+                if !ctx.lib.download.active() {
+                    ctx.play(Sfx::UiError);
+                    self.flash = Some(("THE TUTORIAL SONG COULDN'T BE DOWNLOADED - TRY TUTORIAL AGAIN LATER".into(), 5.0));
+                }
+                self.tut = None;
+                self.sel = 1;
+            }
+            return None;
+        }
+        let yes = click == Some(true) || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Y);
+        let no = click == Some(false) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::N);
+        if !(yes || no) {
+            return None;
+        }
+        ctx.settings.first_run = false;
+        ctx.settings.save();
+        if no {
+            ctx.play(Sfx::UiBack);
+            self.tut = None;
+            self.sel = 1;
+            return None;
+        }
+        if let Some(s) = start_tutorial(ctx) {
+            self.tut = None;
+            return Some(s);
+        }
+        if ctx.lib.download.active() {
+            ctx.play(Sfx::UiSelect);
+            tut.waiting = true;
+            tut.t = 0.0;
+        } else {
+            ctx.play(Sfx::UiError);
+            self.flash = Some(("THE TUTORIAL SONG ISN'T DOWNLOADED YET - TRY TUTORIAL AGAIN LATER".into(), 5.0));
+            self.tut = None;
+            self.sel = 1;
+        }
+        None
+    }
+
+    fn draw_tutorial_prompt(&mut self, ctx: &mut Ctx) {
+        let Some(tut) = self.tut.as_mut() else { return };
+        let acc = ctx.stage.accent;
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let k = ease_out_expo(clamp01(tut.t / 0.35));
+        let g = &ctx.gfx;
+        draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.8 * k));
+        let cy = vh / 2.0 - 40.0;
+        let band_h = 250.0;
+        let off = (1.0 - k) * vw;
+        draw::poly(
+            &[vec2(-off, cy - band_h / 2.0 + 40.0), vec2(vw - off, cy - band_h / 2.0 - 40.0), vec2(vw - off, cy + band_h / 2.0 - 40.0), vec2(-off, cy + band_h / 2.0 + 40.0)],
+            alpha(scale_rgb(acc, 0.85), 0.95),
+        );
+        draw::hatch(Rect::new(0.0, cy - 170.0, vw, 340.0), 16.0, 1.0, alpha(WHITE, 0.04 * k));
+        if tut.waiting {
+            draw::text_stroke(g, F::Hero, "GETTING THE TUTORIAL", vw / 2.0, cy - 30.0, 84.0, 0.0, WHITE, scale_rgb(acc, 0.35), 4.0, Align::Center);
+            let dl = &ctx.lib.download;
+            let bar = Rect::new(vw / 2.0 - 300.0, cy + 40.0, 600.0, 10.0);
+            draw::skew(bar, 6.0, alpha(WHITE, 0.25));
+            draw::skew(Rect::new(bar.x, bar.y, bar.w * dl.fraction(), bar.h), 6.0, WHITE);
+            let line = format!("{}  ·  {}", dl.headline(), dl.bytes_line().to_uppercase());
+            draw::text_t(g, F::UiBold, &line, vw / 2.0, cy + 78.0, 15.0, 0.16, alpha(WHITE, 0.9), Align::Center);
+            draw::text_t(g, F::UiSemi, "It starts by itself as soon as the song is here.", vw / 2.0, cy + 108.0, 17.0, 0.02, alpha(WHITE, 0.8), Align::Center);
+        } else {
+            draw::text_stroke(g, F::Hero, "FIRST TIME HERE?", vw / 2.0, cy - 40.0, 96.0, 0.0, WHITE, scale_rgb(acc, 0.35), 4.0, Align::Center);
+            draw::text_t(g, F::UiSemi, "Learn the moves in a short tutorial on \"pretend\" (under 2 minutes).", vw / 2.0, cy + 34.0, 21.0, 0.02, alpha(WHITE, 0.9), Align::Center);
+            draw::text_t(g, F::UiSemi, "You can always find it again under TUTORIAL.", vw / 2.0, cy + 66.0, 17.0, 0.02, alpha(WHITE, 0.7), Align::Center);
+        }
+        let labels: &[(&str, &str, bool)] = if tut.waiting { &[("ESC", "CANCEL", false)] } else { &[("ENTER", "PLAY TUTORIAL", true), ("ESC", "NOT NOW", false)] };
+        let w = 400.0;
+        let total = labels.len() as f32 * w + (labels.len() as f32 - 1.0) * 40.0;
+        for (i, (key, label, yes)) in labels.iter().enumerate() {
+            let r = Rect::new(vw / 2.0 - total / 2.0 + i as f32 * (w + 40.0), cy + 180.0, w, 70.0);
+            let over = r.contains(ctx.ui.mouse);
+            if over && ctx.ui.pressed && !ctx.ui.consumed {
+                ctx.ui.consumed = true;
+                tut.click = Some(*yes);
+            }
+            let fill = if *yes { if over { WHITE } else { alpha(WHITE, 0.9) } } else if over { alpha(WHITE, 0.3) } else { alpha(WHITE, 0.15) };
+            draw::skew(r, 18.0, alpha(fill, k));
+            let tc = if *yes { scale_rgb(acc, 0.45) } else { WHITE };
+            let kw = draw::keycap(g, r.x + 40.0, r.y + r.h / 2.0, key, 15.0, alpha(tc, k));
+            draw::text_t(g, F::Hero, label, r.x + 60.0 + kw, r.y + r.h / 2.0, 32.0, 0.02, alpha(tc, k), Align::Left);
+        }
+    }
+}
+
 /// Simple vector icons for the mode panels.
 pub fn draw_icon(kind: &str, c: Vec2, s: f32, col: Color, acc: Color) {
     match kind {
@@ -313,6 +497,14 @@ pub fn draw_icon(kind: &str, c: Vec2, s: f32, col: Color, acc: Color) {
             draw::ring(c, s * 0.5, 3.0, col, 40);
             draw::poly(&[c + vec2(-s * 0.12, -s * 0.22), c + vec2(s * 0.22, 0.0), c + vec2(-s * 0.12, s * 0.22)], col);
             draw::sparkle(c + vec2(s * 0.5, -s * 0.5), s * 0.2, 0.0, alpha(acc, col.a));
+        }
+        "friends" => {
+            for (dx, r, a) in [(-s * 0.22, s * 0.2, 1.0f32), (s * 0.24, s * 0.16, 0.7)] {
+                let hc = c + vec2(dx, -s * 0.22);
+                draw::ring(hc, r, 3.0, alpha(col, col.a * a), 28);
+                draw::arc(hc + vec2(0.0, r * 2.9), r * 1.7, 3.0, std::f32::consts::PI * 1.15, std::f32::consts::PI * 1.85, alpha(col, col.a * a), 20);
+            }
+            draw::sparkle(c + vec2(s * 0.55, -s * 0.55), s * 0.16, 0.0, alpha(acc, col.a));
         }
         "gear" => {
             let n = 8;

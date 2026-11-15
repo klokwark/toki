@@ -44,7 +44,11 @@ cargo run --release
 - **Linux:** `sudo apt install libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libxkbcommon-dev libgtk-3-dev libdbus-1-dev`
 - **Windows:** builds out of the box with the MSVC toolchain.
 
-Pushing a tag like `v0.1.0` runs `.github/workflows/release.yml`, which builds Windows, Linux and macOS (universal) packages and attaches them to a GitHub Release.
+Pushing a tag like `v0.1.0` (must match `Cargo.toml`) runs `.github/workflows/release.yml`: a signed + notarized macOS app (DMG + zip), a signed Windows installer and a signed `latest.json` for the in-game updater, published as a GitHub Release. Secrets and steps: [RELEASING.md](RELEASING.md).
+
+### Online (tokigame.com)
+
+Players log in with their tokigame.com account (they register on the website). Scores upload after each run (queued offline), song select shows global / friends leaderboards and a PLAYER MAPS tab, the FRIENDS screen has requests, a feed and profiles, and the Song Builder can publish maps. Testing against a local server: `TOKI_API_URL=http://localhost:3000` (songs: `TOKI_SONGS_URL`, `TOKI_NO_DOWNLOAD=1` skips the song sync). The session token lives in the macOS Keychain / Windows Credential Manager.
 
 ## Songs
 
@@ -101,6 +105,8 @@ src/
   song.rs        library, import, previews, lyrics
   synth.rs sfx.rs  sound design
   gfx/           render pipeline, stage, drawing, covers
-  scenes/        boot, title, select, game, results, settings, calibrate, credits, editor
+  online/        tokigame.com API, session + token store, scores queue, friends, publishing
+  update.rs      in-game updater (GitHub Releases, verified downloads)
+  scenes/        boot, login, title, select, game, results, friends, settings, calibrate, credits, editor
 website/         coming-soon page (Cloudflare Pages)
 ```

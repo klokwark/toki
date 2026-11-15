@@ -13,9 +13,25 @@ use crate::util::*;
 use macroquad::prelude::*;
 
 use super::game::{Extra, Game, Judge, Launch, ResultData};
+use crate::online::net::{poll, Job};
+use crate::online::scores::{self, Outcome};
+use crate::online::types::{thousands, ScoreSubmit};
+
+/// What happened to this run on tokigame.com.
+enum Upload {
+    /// Not sent (AUTO / NO FAIL / tutorial / QA): the reason, if worth showing.
+    Skipped(Option<&'static str>),
+    /// A song that only exists on this computer.
+    LocalSong,
+    Sending,
+    Done(Outcome),
+}
 
 pub struct Results {
     d: ResultData,
+    upload: Upload,
+    upload_job: Option<Job<(Outcome, usize)>>,
+    upload_t: f32,
     t: f32,
     shown: f64,
     stamped: bool,
@@ -38,7 +54,7 @@ pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
             (i as f32 / 300.0, if r < 0.8 { Judge::Perfect } else if r < 0.93 { Judge::Great } else if r < 0.98 { Judge::Good } else { Judge::Miss })
         })
         .collect();
-    let mut r = Results::new(
+    let mut r = Results::build(
         ctx,
         ResultData {
             entry: e,
@@ -60,6 +76,7 @@ pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
             tutorial: false,
             extra: Extra { chain_hit: 40, chain_total: 42, dodge_ok: 5, dodge_total: 6, slide_ok: 3, slide_total: 4 },
         },
+        false,
     );
     r.t = 4.0;
     Box::new(r)
@@ -67,9 +84,44 @@ pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
 
 impl Results {
     pub fn new(ctx: &mut Ctx, d: ResultData) -> Results {
+        Results::build(ctx, d, true)
+    }
+
+    fn build(ctx: &mut Ctx, d: ResultData, may_upload: bool) -> Results {
         let e = d.entry.clone();
         ctx.preview(&e);
-        Results { d, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0 }
+        let (upload, upload_job) = Self::start_upload(ctx, &d, may_upload);
+        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0 }
+    }
+
+    /// AUTO and NO FAIL runs are never uploaded (MIRROR is fine); failed runs are, unranked.
+    fn start_upload(ctx: &mut Ctx, d: &ResultData, may_upload: bool) -> (Upload, Option<Job<(Outcome, usize)>>) {
+        if !may_upload || d.tutorial || d.mods.bot || ctx.recording {
+            return (Upload::Skipped(None), None);
+        }
+        if d.mods.auto {
+            return (Upload::Skipped(Some("AUTO RUNS AREN'T UPLOADED")), None);
+        }
+        if d.mods.no_fail {
+            return (Upload::Skipped(Some("NO FAIL RUNS AREN'T UPLOADED")), None);
+        }
+        if !d.entry.player && ctx.online.studio_known(&d.entry.id) == Some(false) {
+            return (Upload::LocalSong, None);
+        }
+        let entry = ScoreSubmit {
+            song: d.entry.id.clone(),
+            difficulty: crate::online::hub::diff_key(d.diff).to_string(),
+            score: d.score,
+            accuracy: ((d.accuracy as f64) * 10000.0).round() / 100.0,
+            max_combo: d.max_combo,
+            perfect: d.counts[0],
+            great: d.counts[1],
+            good: d.counts[2],
+            miss: d.counts[3],
+            failed: d.failed,
+        };
+        // Offline or logged out: no token, the score goes straight into the queue.
+        (Upload::Sending, Some(scores::submit_async(entry, ctx.account.token().cloned())))
     }
 }
 
@@ -82,6 +134,29 @@ impl Scene for Results {
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.t += ctx.dt;
+        self.upload_t += ctx.dt;
+        {
+            match poll(&mut self.upload_job) {
+                Some((out, left)) => {
+                    ctx.online.after_upload(left);
+                    match &out {
+                        Outcome::Uploaded(r) => {
+                            let diff = crate::online::hub::diff_key(self.d.diff);
+                            if r.new_best {
+                                ctx.online.note_best(&self.d.entry.id, diff, self.d.score, self.d.accuracy as f64 * 100.0, &r.grade);
+                            } else {
+                                ctx.online.invalidate_boards(&self.d.entry.id);
+                            }
+                        }
+                        Outcome::NeedsLogin => ctx.account.on_unauthorized(),
+                        _ => {}
+                    }
+                    self.upload = Upload::Done(out);
+                    self.upload_t = 0.0;
+                }
+                None => {}
+            }
+        }
         let k = ease_out_cubic(clamp01((self.t - 0.45) / 1.5)) as f64;
         self.shown = self.d.score as f64 * k;
         // Recorded whooshes: panels sweeping in, then a heavy one whose peak is the grade stamp.
@@ -204,7 +279,8 @@ impl Scene for Results {
                 None => "FIRST CLEAR".to_string(),
             };
             draw::text_t(g, F::UiBold, &line, r.x + 42.0, r.y + 166.0, 18.0, 0.12, alpha(TEXT, 0.85), Align::Left);
-            if self.d.new_best && !self.d.mods.auto && t > STAMP_T {
+            let online_best = matches!(&self.upload, Upload::Done(Outcome::Uploaded(r)) if r.new_best);
+            if (self.d.new_best || online_best) && !self.d.mods.auto && t > STAMP_T {
                 let k = ease_out_back(clamp01((t - STAMP_T) / 0.3));
                 let tag = Rect::new(r.x + r.w - 230.0, r.y - 22.0, 200.0 * k, 52.0);
                 draw::skew(tag, 14.0, FUCHSIA);
@@ -311,6 +387,7 @@ impl Scene for Results {
             g.additive(false);
             draw::text_fancy(g, F::Hero, &self.d.grade, gcen.x - 8.0, gcen.y - 6.0, 250.0 * s, 0.0, alpha(WHITE, a), alpha(gc, a), alpha(scale_rgb(gc, 0.25), a), 0.0, Align::Center);
             draw::text_t(g, F::UiBold, "RANK", gcen.x, gcen.y + 262.0, 18.0, 0.7, alpha(TEXT, a), Align::Center);
+            self.draw_upload(g, gcen.x, gcen.y + 318.0, a);
         }
 
         // ---- timeline (full width under the stats)
@@ -353,6 +430,47 @@ impl Scene for Results {
             }
         } else {
             draw::text_t(g, F::UiSemi, "SPACE / CLICK  SMASH   ·   SHIFT  DASH   ·   ESC  PAUSE", vw / 2.0, vh - 40.0, 16.0, 0.16, TEXT_DIM, Align::Center);
+        }
+    }
+}
+
+impl Results {
+    /// Under the grade: "#12 WORLDWIDE ↑ from #40", or what happened to the upload.
+    fn draw_upload(&self, g: &crate::gfx::Gfx, x: f32, y: f32, a: f32) {
+        let k = a * clamp01(self.upload_t / 0.3);
+        match &self.upload {
+            Upload::Skipped(Some(why)) => draw::text_t(g, F::UiBold, why, x, y, 15.0, 0.2, alpha(TEXT_DIM, a), Align::Center),
+            Upload::Skipped(None) => {}
+            Upload::LocalSong => draw::text_t(g, F::UiBold, "LOCAL SONG  ·  NOT ON TOKIGAME.COM", x, y, 15.0, 0.2, alpha(TEXT_DIM, a), Align::Center),
+            Upload::Sending => {
+                let dots = ".".repeat(1 + (self.t * 3.0) as usize % 3);
+                draw::text_t(g, F::UiBold, &format!("UPLOADING SCORE{dots}"), x, y, 15.0, 0.24, alpha(TEXT_DIM, a), Align::Center);
+            }
+            Upload::Done(Outcome::Uploaded(r)) => match r.rank {
+                Some(rank) => {
+                    let main = format!("#{}  WORLDWIDE", thousands(rank));
+                    draw::text_fancy(g, F::Hero, &main, x, y + 4.0, 40.0, 0.02, alpha(WHITE, k), alpha(brighten(AMBER, 0.2), k), alpha(BG0, 0.0), 0.0, Align::Center);
+                    match r.previous_rank {
+                        Some(p) if p > rank => {
+                            draw::text_t(g, F::UiBold, &format!("↑ FROM #{}", thousands(p)), x, y + 44.0, 16.0, 0.2, alpha(MINT, k), Align::Center);
+                        }
+                        None if r.new_best => draw::text_t(g, F::UiBold, "FIRST CLEAR ON TOKIGAME.COM", x, y + 44.0, 14.0, 0.2, alpha(MINT, k), Align::Center),
+                        _ => {}
+                    }
+                }
+                None if self.d.failed => draw::text_t(g, F::UiBold, "RUN SAVED  ·  FAILED RUNS AREN'T RANKED", x, y, 15.0, 0.2, alpha(TEXT_DIM, k), Align::Center),
+                None => draw::text_t(g, F::UiBold, "SCORE SAVED ON TOKIGAME.COM", x, y, 15.0, 0.2, alpha(MINT, k), Align::Center),
+            },
+            Upload::Done(Outcome::Queued(_)) => {
+                draw::text_t(g, F::UiBold, "OFFLINE  ·  SCORE SAVED, UPLOADS WHEN YOU'RE BACK ONLINE", x, y, 15.0, 0.16, alpha(AMBER, k), Align::Center);
+            }
+            Upload::Done(Outcome::NeedsLogin) => {
+                draw::text_t(g, F::UiBold, "LOG IN AGAIN TO UPLOAD  ·  YOUR SCORE IS SAVED", x, y, 15.0, 0.16, alpha(CORAL, k), Align::Center);
+            }
+            Upload::Done(Outcome::Dropped(m)) => {
+                let m = draw::fit(g, F::UiBold, &format!("NOT UPLOADED: {}", m.to_uppercase()), 15.0, 0.16, 640.0);
+                draw::text_t(g, F::UiBold, &m, x, y, 15.0, 0.16, alpha(TEXT_DIM, k), Align::Center);
+            }
         }
     }
 }

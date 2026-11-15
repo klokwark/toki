@@ -1,5 +1,10 @@
 //! Boot / loading sequence: the intro song kicks in, lights sweep, the logo
 //! assembles on the beat while covers and previews load for real.
+//!
+//! On a fresh install there is no music yet: the screen shows the song download (what is
+//! being fetched, how much is left) until the intro and tutorial songs are in; the rest keeps
+//! downloading in the background. Leaving waits for the tokigame.com session check, then goes
+//! to the title (logged in / offline) or the login screen.
 
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -8,80 +13,101 @@ use crate::app::{Ctx, Scene};
 use crate::gfx::draw::{self, Align, F};
 use crate::gfx::stage::StageLook;
 use crate::logo;
+use crate::online::Status;
 use crate::sfx::Sfx;
-use crate::song::{Preview, SongEntry};
+use crate::song::{DlPhase, Preview, SongEntry, INTRO_SONG};
 use crate::ui::theme::*;
 use crate::util::*;
 use macroquad::prelude::*;
-
-pub const INTRO_SONG: &str = "tonytonychopper999-feel-the-rush";
 
 pub struct Boot {
     t: f32,
     intro: Option<SongEntry>,
     clip: Option<Receiver<Result<Preview, String>>>,
     music_t: Option<f32>,
-    covers_total: usize,
+    /// No intro music (no songs, or the clip failed to decode): the logo assembles on its own.
+    silent_t: Option<f32>,
+    lib_rev: u64,
     ready_t: Option<f32>,
     streaks: Vec<(f32, f32, f32, f32)>,
     last_beat: i64,
     leaving: bool,
+    /// A key was pressed but the account check is still running.
+    waiting_auth: bool,
+    /// The library was empty when the game started (fresh install).
+    first_launch: bool,
     rng: Rng,
 }
 
 impl Boot {
     pub fn new(ctx: &mut Ctx) -> Boot {
-        let intro = ctx.lib.find(INTRO_SONG).cloned().or_else(|| ctx.lib.songs.first().cloned());
-        let clip = intro.as_ref().map(|e| {
-            let (tx, rx) = channel();
-            let path = e.audio_path();
-            let id = e.id.clone();
-            std::thread::spawn(move || {
-                let r = crate::audio::decode_segment(&path, 0.0, 50.0).map(|(buf, start)| {
-                    let a = crate::analysis::analyze(&buf, &|_| {});
-                    Preview { id, buffer: Arc::new(buf), analysis: Arc::new(a), start }
-                });
-                let _ = tx.send(r);
-            });
-            rx
-        });
-        if let Some(e) = &intro {
-            ctx.stage.snap_colors(e.accent(), e.accent2());
-        }
-        // Queue every cover; Ctx generates/loads one per frame.
-        let songs = ctx.lib.songs.clone();
-        for e in &songs {
-            ctx.cover(e);
-        }
+        ctx.account.start_check();
         if let Some(last) = ctx.settings.last_song.clone().and_then(|id| ctx.lib.find(&id).cloned()) {
             ctx.prefetch(&last);
         }
         Boot {
             t: 0.0,
-            intro,
-            clip,
+            intro: None,
+            clip: None,
             music_t: None,
-            covers_total: songs.len(),
+            silent_t: None,
+            lib_rev: u64::MAX,
             ready_t: None,
             streaks: Vec::new(),
             last_beat: -1,
             leaving: false,
+            waiting_auth: false,
+            first_launch: ctx.lib.songs.is_empty(),
             rng: Rng::new(99),
         }
+    }
+
+    /// Start decoding the intro clip once its song is on disk.
+    fn pick_intro(&mut self, ctx: &mut Ctx) {
+        if self.intro.is_some() || self.clip.is_some() || self.silent_t.is_some() || ctx.lib.download_blocking() {
+            return;
+        }
+        let Some(e) = ctx.lib.find(INTRO_SONG).cloned().or_else(|| ctx.lib.songs.first().cloned()) else {
+            self.silent_t = Some(self.t);
+            return;
+        };
+        let (tx, rx) = channel();
+        let path = e.audio_path();
+        let id = e.id.clone();
+        std::thread::spawn(move || {
+            let r = crate::audio::decode_segment(&path, 0.0, 50.0).map(|(buf, start)| {
+                let a = crate::analysis::analyze(&buf, &|_| {});
+                Preview { id, buffer: Arc::new(buf), analysis: Arc::new(a), start }
+            });
+            let _ = tx.send(r);
+        });
+        ctx.stage.snap_colors(e.accent(), e.accent2());
+        self.clip = Some(rx);
+        self.intro = Some(e);
     }
 
     fn covers_done(&self, ctx: &Ctx) -> usize {
         ctx.lib.songs.iter().filter(|e| ctx.covers_get(&e.id).is_some()).count()
     }
 
+    /// The download owns the progress bar while the boot waits for it.
+    fn download_shown(&self, ctx: &Ctx) -> bool {
+        ctx.lib.download_blocking() || (self.intro.is_none() && matches!(ctx.lib.download.phase, DlPhase::Failed(_)))
+    }
+
     fn progress(&self, ctx: &Ctx) -> (f32, String) {
-        let covers = if self.covers_total == 0 { 1.0 } else { self.covers_done(ctx) as f32 / self.covers_total as f32 };
-        let music = if self.music_t.is_some() || self.intro.is_none() { 1.0 } else { 0.0 };
+        let dl = &ctx.lib.download;
+        if self.download_shown(ctx) {
+            return (dl.fraction(), dl.headline());
+        }
+        let total = ctx.lib.songs.len();
+        let covers = if total == 0 { 1.0 } else { self.covers_done(ctx) as f32 / total as f32 };
+        let music = if self.music_t.is_some() || self.silent_t.is_some() { 1.0 } else { 0.0 };
         let p = (covers * 0.75 + music * 0.25).min(1.0);
         let label = if music < 1.0 {
             "WARMING UP THE SPEAKERS".to_string()
         } else if covers < 1.0 {
-            format!("LOADING COVERS  {}/{}", self.covers_done(ctx), self.covers_total)
+            format!("LOADING COVERS  {}/{}", self.covers_done(ctx), total)
         } else {
             "READY".to_string()
         };
@@ -90,12 +116,13 @@ impl Boot {
 
     /// Logo assembly progress, locked to the music's beats once it plays.
     fn logo_k(&self, ctx: &Ctx) -> f32 {
-        match self.music_t {
-            Some(mt) => {
+        match (self.music_t, self.silent_t) {
+            (Some(mt), _) => {
                 let beat = 60.0 / ctx.music.bpm.max(60.0) as f32;
                 clamp01((self.t - mt) / (beat * 6.0))
             }
-            None => clamp01(self.t / 6.0) * 0.2,
+            (None, Some(st)) => 0.2 + 0.8 * clamp01((self.t - st) / 1.4),
+            _ => clamp01(self.t / 6.0) * 0.2,
         }
     }
 }
@@ -111,12 +138,28 @@ impl Scene for Boot {
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.t += ctx.dt;
+        // Covers for every song, including ones that just finished downloading.
+        if ctx.lib.revision != self.lib_rev {
+            self.lib_rev = ctx.lib.revision;
+            let songs = ctx.lib.songs.clone();
+            for e in &songs {
+                ctx.cover(e);
+            }
+        }
+        self.pick_intro(ctx);
         if let Some(rx) = &self.clip {
             if let Ok(res) = rx.try_recv() {
                 self.clip = None;
-                if let (Ok(p), Some(e)) = (res, self.intro.clone()) {
-                    ctx.start_intro_music(&e, Arc::new(p));
-                    self.music_t = Some(self.t);
+                match (res, self.intro.clone()) {
+                    (Ok(p), Some(e)) => {
+                        ctx.start_intro_music(&e, Arc::new(p));
+                        self.music_t = Some(self.t);
+                    }
+                    (Err(err), _) => {
+                        eprintln!("[boot] intro music: {err}");
+                        self.silent_t = Some(self.t);
+                    }
+                    _ => {}
                 }
             }
         }
@@ -142,8 +185,27 @@ impl Scene for Boot {
         }
         self.streaks.retain(|s| s.1 - s.3 < vw + 100.0);
 
+        let failed = matches!(ctx.lib.download.phase, DlPhase::Failed(_));
+        if failed && !self.leaving && is_key_pressed(KeyCode::R) {
+            ctx.play(Sfx::UiSelect);
+            ctx.lib.start_download();
+            if self.intro.is_none() {
+                self.silent_t = None;
+                self.ready_t = None;
+            }
+            return None;
+        }
+
         let (p, _) = self.progress(ctx);
-        if p >= 1.0 && self.ready_t.is_none() && self.logo_k(ctx) >= 1.0 {
+        let logo_done = self.logo_k(ctx) >= 1.0;
+        if self.download_shown(ctx) {
+            // Waiting for the download; after a failure the player may go on without it.
+            if !failed {
+                self.ready_t = None;
+            } else if logo_done && self.ready_t.is_none() {
+                self.ready_t = Some(self.t);
+            }
+        } else if p >= 1.0 && self.ready_t.is_none() && logo_done {
             self.ready_t = Some(self.t);
         }
         if let Some(rt) = self.ready_t {
@@ -152,8 +214,16 @@ impl Scene for Boot {
                 self.leaving = true;
                 ctx.play(Sfx::UiSelect);
                 ctx.fx.ring(vec2(ctx.gfx.vw / 2.0, ctx.gfx.vh * 0.42), 40.0, ctx.gfx.vw, 0.8, WHITE, 12.0);
-                return Some(Box::new(super::title::Title::new(ctx)));
             }
+        }
+        if self.leaving {
+            match ctx.account.status {
+                Status::Online | Status::Offline => return Some(Box::new(super::title::Title::new(ctx))),
+                Status::LoggedOut => return Some(Box::new(super::login::Login::new(ctx))),
+                Status::Idle => ctx.account.start_check(),
+                Status::Checking => {}
+            }
+            self.waiting_auth = true;
         }
         None
     }
@@ -192,20 +262,65 @@ impl Scene for Boot {
 
         // Progress bar.
         let (p, label) = self.progress(ctx);
+        let dl = &ctx.lib.download;
+        let failed = matches!(&dl.phase, DlPhase::Failed(_));
         let bar = Rect::new(vw / 2.0 - 300.0, vh - 150.0, 600.0, 10.0);
         let fade = if self.ready_t.is_some() { 0.0 } else { 1.0 };
+        let shown = self.download_shown(ctx);
         draw::skew(bar, 6.0, alpha(WHITE, 0.12 * fade));
-        draw::skew(Rect::new(bar.x, bar.y, bar.w * p, bar.h), 6.0, alpha(acc, fade));
-        draw::text_t(g, F::UiBold, &label, bar.x, bar.y - 22.0, 15.0, 0.34, alpha(TEXT_DIM, fade), Align::Left);
+        draw::skew(Rect::new(bar.x, bar.y, bar.w * p, bar.h), 6.0, alpha(if failed && shown { CORAL } else { acc }, fade));
+        draw::text_t(g, F::UiBold, &label, bar.x, bar.y - 22.0, 15.0, 0.34, alpha(if failed && shown { CORAL } else { TEXT_DIM }, fade), Align::Left);
         draw::text_t(g, F::Mono, &format!("{:>3.0}%", p * 100.0), bar.x + bar.w, bar.y - 22.0, 16.0, 0.0, alpha(TEXT, fade), Align::Right);
+
+        // What the download is doing right now.
+        if shown && !failed {
+            let y = bar.y + 36.0;
+            match dl.phase {
+                DlPhase::Checking => {
+                    draw::text_t(g, F::UiSemi, &format!("Asking {} which songs are new", crate::online::api::host_label()), bar.x, y, 16.0, 0.02, TEXT_DIM, Align::Left);
+                }
+                _ => {
+                    let what = if dl.file.is_empty() { dl.current.clone() } else { format!("{}  ·  {}", dl.current, dl.file) };
+                    let what = draw::fit(g, F::UiSemi, &what, 16.0, 0.02, bar.w);
+                    draw::text_t(g, F::UiSemi, &what, bar.x, y, 16.0, 0.02, TEXT, Align::Left);
+                    draw::text_t(g, F::Mono, &dl.bytes_line(), bar.x, y + 26.0, 15.0, 0.0, TEXT_DIM, Align::Left);
+                }
+            }
+            let note = if self.first_launch {
+                "FIRST LAUNCH: GETTING THE MUSIC  ·  THIS ONLY HAPPENS ONCE"
+            } else {
+                "GETTING THE NEW SONGS  ·  THE REST LOADS WHILE YOU PLAY"
+            };
+            draw::text_t(g, F::UiBold, note, vw / 2.0, vh - 46.0, 14.0, 0.24, alpha(acc, 0.85), Align::Center);
+        }
+        if failed {
+            if let DlPhase::Failed(err) = &dl.phase {
+                let y = if self.ready_t.is_some() { vh - 96.0 } else { bar.y + 36.0 };
+                let msg = draw::fit(g, F::UiSemi, &format!("Song download failed: {err}"), 16.0, 0.02, 900.0);
+                draw::text_t(g, F::UiSemi, &msg, vw / 2.0, y, 16.0, 0.02, CORAL, Align::Center);
+                let label = if ctx.lib.songs.is_empty() { "CONTINUE WITHOUT SONGS" } else { "CONTINUE" };
+                let w1 = draw::keycap(g, -4000.0, 0.0, "R", 14.0, WHITE) + 10.0 + draw::measure(g, F::UiSemi, "RETRY", 15.0, 0.16);
+                let w2 = draw::keycap(g, -4000.0, 0.0, "ANY KEY", 14.0, WHITE) + 10.0 + draw::measure(g, F::UiSemi, label, 15.0, 0.16);
+                let x0 = vw / 2.0 - (w1 + 40.0 + w2) / 2.0;
+                crate::ui::key_hint(g, x0, y + 34.0, "R", "RETRY", false);
+                crate::ui::key_hint(g, x0 + w1 + 40.0, y + 34.0, "ANY KEY", label, false);
+            }
+        }
 
         if let Some(rt) = self.ready_t {
             let a = clamp01((self.t - rt) / 0.4) * (0.55 + 0.45 * (ctx.time * 4.0).sin());
-            draw::text_fancy(g, F::Hero, "PRESS ANY KEY", vw / 2.0, vh - 150.0, 44.0, 0.04, alpha(WHITE, a), alpha(brighten(acc, 0.3), a), alpha(scale_rgb(acc, 0.3), a), 0.0, Align::Center);
+            let (text, size) = if self.waiting_auth { ("CONNECTING…", 40.0) } else { ("PRESS ANY KEY", 44.0) };
+            draw::text_fancy(g, F::Hero, text, vw / 2.0, vh - 150.0, size, 0.04, alpha(WHITE, a), alpha(brighten(acc, 0.3), a), alpha(scale_rgb(acc, 0.3), a), 0.0, Align::Center);
+            if dl.active() && !failed {
+                let line = format!("{}  ·  {}  ·  KEEPS GOING IN THE BACKGROUND", dl.headline(), dl.bytes_line().to_uppercase());
+                draw::text_t(g, F::UiBold, &line, vw / 2.0, vh - 104.0, 13.0, 0.2, alpha(TEXT_DIM, clamp01((self.t - rt) / 0.4)), Align::Center);
+            }
         }
-        if let Some(e) = &self.intro {
-            let line = format!("MUSIC  {} - {}  ·  Music provided by NoCopyrightSounds", e.meta.artist, e.meta.title);
-            draw::text_t(g, F::UiSemi, &line, vw / 2.0, vh - 46.0, 15.0, 0.08, alpha(TEXT_DIM, clamp01(self.t - 1.0)), Align::Center);
+        if !shown && !failed {
+            if let Some(e) = &self.intro {
+                let line = format!("MUSIC  {} - {}  ·  Music provided by NoCopyrightSounds", e.meta.artist, e.meta.title);
+                draw::text_t(g, F::UiSemi, &line, vw / 2.0, vh - 46.0, 15.0, 0.08, alpha(TEXT_DIM, clamp01(self.t - 1.0)), Align::Center);
+            }
         }
     }
 }

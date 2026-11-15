@@ -7,6 +7,7 @@ use crate::gfx::draw::{self, Align, F};
 use crate::gfx::Gfx;
 use crate::sfx::Sfx;
 use crate::util::*;
+use macroquad::miniquad;
 use macroquad::prelude::*;
 
 pub mod theme {
@@ -50,6 +51,36 @@ pub struct Ui {
     /// Set by widgets this frame when they consumed the click.
     pub consumed: bool,
     caret_t: f32,
+    /// Backspace auto-repeat timer.
+    bs_t: f32,
+}
+
+/// Options for [`Ui::text_field_ex`].
+pub struct FieldOpts<'a> {
+    pub numeric: bool,
+    /// Draw diamonds instead of the characters (passwords).
+    pub masked: bool,
+    pub max_chars: usize,
+    /// Faint text shown while empty and unfocused.
+    pub placeholder: &'a str,
+    pub enabled: bool,
+    /// Tab / Enter / Esc and clicks elsewhere don't unfocus: the scene handles them.
+    pub scene_keys: bool,
+}
+
+impl Default for FieldOpts<'_> {
+    fn default() -> Self {
+        FieldOpts { numeric: false, masked: false, max_chars: 80, placeholder: "", enabled: true, scene_keys: false }
+    }
+}
+
+/// Typed / pasted characters a text field takes: no control characters, no macOS private-use
+/// key codes (arrow keys arrive as U+F700..), digits only for numeric fields.
+fn accept_char(c: char, numeric: bool) -> bool {
+    if c.is_control() || ('\u{F700}'..='\u{F8FF}').contains(&c) {
+        return false;
+    }
+    !numeric || c.is_ascii_digit() || c == '.' || c == '-'
 }
 
 pub fn id(s: &str) -> u64 {
@@ -79,6 +110,7 @@ impl Ui {
             accent: CYAN,
             consumed: false,
             caret_t: 0.0,
+            bs_t: 0.0,
         }
     }
 
@@ -314,55 +346,130 @@ impl Ui {
 
     /// Single-line text field. Returns true when the value was committed (Enter / blur).
     pub fn text_field(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, value: &mut String, numeric: bool) -> bool {
+        self.text_field_ex(g, key, r, label, value, &FieldOpts { numeric, ..FieldOpts::default() })
+    }
+
+    /// Text field with options: masking, length cap, placeholder, disabled state, and
+    /// `scene_keys` (Tab / Enter / Esc are left to the scene, e.g. the login form).
+    /// Paste with Cmd+V / Ctrl+V; hold Backspace to repeat. Returns true when committed.
+    pub fn text_field_ex(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, value: &mut String, o: &FieldOpts) -> bool {
         let id = id(key);
-        let (over, clicked) = self.interact(id, r);
+        let (over, clicked) = if o.enabled { self.interact(id, r) } else { (false, false) };
         let mut committed = false;
         if clicked {
+            if self.focus != id {
+                self.caret_t = 0.0;
+            }
             self.focus = id;
-            self.caret_t = 0.0;
-        } else if self.pressed && !over && self.focus == id {
+        } else if self.pressed && !over && self.focus == id && !o.scene_keys {
             self.focus = 0;
             committed = true;
         }
-        let focused = self.focus == id;
+        let focused = self.focus == id && o.enabled;
         let h = self.anim(id, over || focused, 14.0);
         if focused {
-            for &c in &self.chars.clone() {
-                if c == '\r' || c == '\n' {
-                    continue;
-                }
-                if c.is_control() {
-                    continue;
-                }
-                if numeric && !(c.is_ascii_digit() || c == '.' || c == '-') {
-                    continue;
-                }
-                if value.chars().count() < 80 {
-                    value.push(c);
+            let before = value.chars().count();
+            // Cmd (mac) / Ctrl (Windows) shortcuts never type their letter. Ctrl+Alt is AltGr
+            // on Windows keyboards ('@' on a German layout), so that still types.
+            // "Pressed" too: a quick Ctrl+V can press and release Ctrl within one frame.
+            let held = |a: KeyCode, b: KeyCode| is_key_down(a) || is_key_down(b) || is_key_pressed(a) || is_key_pressed(b);
+            let cmd = held(KeyCode::LeftSuper, KeyCode::RightSuper);
+            let ctrl = held(KeyCode::LeftControl, KeyCode::RightControl);
+            let alt = held(KeyCode::LeftAlt, KeyCode::RightAlt);
+            let shortcut = cmd || (ctrl && !alt);
+            if !shortcut {
+                for &c in &self.chars.clone() {
+                    if accept_char(c, o.numeric) && value.chars().count() < o.max_chars {
+                        value.push(c);
+                    }
                 }
             }
+            if shortcut && is_key_pressed(KeyCode::V) {
+                if let Some(clip) = miniquad::window::clipboard_get() {
+                    for c in clip.chars() {
+                        if value.chars().count() >= o.max_chars {
+                            break;
+                        }
+                        if accept_char(c, o.numeric) {
+                            value.push(c);
+                        }
+                    }
+                }
+            }
+            // Backspace: one char per press, repeating while held. Cmd/Ctrl+Backspace clears.
             if is_key_pressed(KeyCode::Backspace) {
-                value.pop();
+                if shortcut {
+                    value.clear();
+                } else {
+                    value.pop();
+                }
+                self.bs_t = -0.45;
+            } else if is_key_down(KeyCode::Backspace) {
+                self.bs_t += self.dt;
+                while self.bs_t > 0.0 {
+                    value.pop();
+                    self.bs_t -= 0.035;
+                }
             }
-            if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Tab) {
-                self.focus = 0;
-                committed = true;
-                self.sounds.push(Sfx::UiToggle);
+            if value.chars().count() != before {
+                self.caret_t = 0.0;
             }
-            if is_key_pressed(KeyCode::Escape) {
-                self.focus = 0;
-                committed = true;
+            if !o.scene_keys {
+                if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Tab) {
+                    self.focus = 0;
+                    committed = true;
+                    self.sounds.push(Sfx::UiToggle);
+                }
+                if is_key_pressed(KeyCode::Escape) {
+                    self.focus = 0;
+                    committed = true;
+                }
             }
         }
+        let dim = if o.enabled { 1.0 } else { 0.45 };
         draw::chamfer(r, 6.0, alpha(mix(BG0, self.accent, 0.06 * h), 0.95));
-        draw::chamfer_line(r, 6.0, 1.0 + h, alpha(mix(LINE, self.accent, h), 1.0));
-        draw::text_t(g, F::Ui, label, r.x + 12.0, r.y - 12.0, 15.0, 0.18, TEXT_DIM, Align::Left);
-        let shown = draw::fit(g, F::UiSemi, value, r.h * 0.42, 0.0, r.w - 28.0);
-        draw::text_t(g, F::UiSemi, &shown, r.x + 14.0, r.y + r.h / 2.0, r.h * 0.42, 0.0, TEXT, Align::Left);
+        draw::chamfer_line(r, 6.0, 1.0 + h, alpha(mix(LINE, self.accent, h), dim));
+        if !label.is_empty() {
+            draw::text_t(g, F::Ui, label, r.x + 12.0, r.y - 12.0, 15.0, 0.18, alpha(if focused { TEXT } else { TEXT_DIM }, dim), Align::Left);
+        }
+        let size = r.h * 0.42;
+        let avail = r.w - 40.0;
+        let cy = r.y + r.h / 2.0;
+        let caret_x;
+        if value.is_empty() {
+            if !o.placeholder.is_empty() && !focused {
+                draw::text_t(g, F::UiSemi, o.placeholder, r.x + 14.0, cy, size, 0.0, alpha(TEXT_FAINT, dim), Align::Left);
+            }
+            caret_x = r.x + 16.0;
+        } else if o.masked {
+            // Diamonds instead of letters; the newest ones stay in view.
+            let step = (size * 0.78).max(10.0);
+            let n = value.chars().count();
+            let fit = ((avail / step) as usize).max(1);
+            let shown = n.min(fit);
+            for i in 0..shown {
+                draw::diamond(vec2(r.x + 14.0 + step * 0.5 + i as f32 * step, cy), size * 0.22, alpha(TEXT, dim));
+            }
+            caret_x = r.x + 14.0 + shown as f32 * step + 4.0;
+        } else {
+            // Long text: keep the end (where the caret is) visible.
+            let mut shown: String = value.clone();
+            if draw::measure(g, F::UiSemi, &shown, size, 0.0) > avail {
+                let chars: Vec<char> = value.chars().collect();
+                let mut start = 0;
+                while start < chars.len() {
+                    shown = format!("…{}", chars[start..].iter().collect::<String>());
+                    if draw::measure(g, F::UiSemi, &shown, size, 0.0) <= avail {
+                        break;
+                    }
+                    start += 1;
+                }
+            }
+            draw::text_t(g, F::UiSemi, &shown, r.x + 14.0, cy, size, 0.0, alpha(TEXT, dim), Align::Left);
+            caret_x = r.x + 16.0 + draw::measure(g, F::UiSemi, &shown, size, 0.0);
+        }
         if focused && (self.caret_t * 2.0) as i32 % 2 == 0 {
-            let w = draw::measure(g, F::UiSemi, &shown, r.h * 0.42, 0.0);
-            let x = r.x + 16.0 + w;
-            draw_line(x, r.y + r.h * 0.22, x, r.y + r.h * 0.78, 2.0, self.accent);
+            draw_line(caret_x, r.y + r.h * 0.22, caret_x, r.y + r.h * 0.78, 2.0, self.accent);
         }
         committed
     }

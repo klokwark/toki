@@ -1,6 +1,9 @@
 //! Toki - a one-paddle rhythm game.
 //! A game by Liliya (klokwark.com).
 
+// Windows release builds are a GUI app (no console window behind the game).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod analysis;
 mod app;
 mod audio;
@@ -9,6 +12,7 @@ mod fx;
 mod gfx;
 mod icon;
 mod logo;
+mod online;
 mod scenes;
 mod settings;
 mod sfx;
@@ -16,6 +20,7 @@ mod show;
 mod song;
 mod synth;
 mod ui;
+mod update;
 mod util;
 mod video;
 
@@ -311,6 +316,10 @@ fn headless_import() {
 
 fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
     let Some(s) = shot else { return Box::new(scenes::boot::Boot::new(ctx)) };
+    ctx.account.start_check();
+    if let Some(st) = update::qa_fake() {
+        ctx.updater.state = st;
+    }
     match s.scene.as_str() {
         "title" => Box::new(scenes::title::Title::new(ctx)),
         "select" => Box::new(scenes::select::Select::new(ctx)),
@@ -323,6 +332,8 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
         "calibrate" => Box::new(scenes::calibrate::Calibrate::new(ctx)),
         "boot" => Box::new(scenes::boot::Boot::new(ctx)),
         "logos" => Box::new(scenes::boot::LogoSheet),
+        "login" => Box::new(scenes::login::Login::new(ctx)),
+        "friends" => Box::new(scenes::friends::Friends::new(ctx)),
         _ => Box::new(scenes::boot::Boot::new(ctx)),
     }
 }
@@ -330,6 +341,7 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
 async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
     let mut cursor_shown = true;
     icon::set_dock_icon();
+    update::cleanup_old();
     let mut ctx = Ctx::new();
     let mut recorder = None;
     let mut scene = match &rec {
@@ -402,6 +414,19 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
 
         if let Some(next) = scene.update(&mut ctx) {
             ctx.go(next);
+        }
+        // Update checks / downloads (automatic checks only while on a menu, never in a song).
+        let menu = matches!(scene.name(), "title" | "select" | "settings" | "credits" | "friends" | "builder");
+        if shot.is_none() && rec.is_none() {
+            let now = ctx.time as f64;
+            ctx.updater.poll(&ctx.settings, now, menu);
+        }
+        // The server rejected the session (401): back to the login screen, but never in the
+        // middle of a song or the editor.
+        if ctx.account.kicked && !ctx.transition.active && matches!(scene.name(), "title" | "select" | "settings" | "credits" | "friends") {
+            ctx.account.kicked = false;
+            let login = Box::new(scenes::login::Login::new(&mut ctx));
+            ctx.go(login);
         }
         if let Some(n) = ctx.transition_step() {
             scene = n;

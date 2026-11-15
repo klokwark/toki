@@ -89,7 +89,7 @@ impl Scene for Credits {
         self.scroll = self.scroll.max(0.0);
         super::title::ensure_menu_music(ctx);
         if std::mem::take(&mut self.back) {
-            return Some(Box::new(super::title::Title::with_selection(ctx, 4)));
+            return Some(Box::new(super::title::Title::with_selection(ctx, 5)));
         }
         None
     }

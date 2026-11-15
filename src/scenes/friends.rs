@@ -1,0 +1,825 @@
+//! FRIENDS: friend list + requests (left), what friends played (right), add by player name or
+//! friend code with live search, and player profiles. Every request runs on a worker thread.
+
+use crate::app::{Ctx, Scene};
+use crate::gfx::draw::{self, Align, F};
+use crate::online::api::{self, ApiError, Token};
+use crate::online::net::{poll, spawn, Job};
+use crate::online::types::{self, ago, now_unix, song_title, thousands, AddFriend, FeedItem, ProfileResponse, UserRef};
+use crate::online::Status;
+use crate::sfx::Sfx;
+use crate::ui::theme::*;
+use crate::ui::{self, hint_bar, FieldOpts};
+use crate::util::*;
+use macroquad::miniquad;
+use macroquad::prelude::*;
+
+#[derive(Clone, PartialEq)]
+enum Click {
+    Accept(String),
+    Decline(String),
+    Cancel(String),
+    Open(String),
+    Add,
+    CopyCode,
+    Retry,
+    Remove(String),
+    ProfileClose,
+    ProfileWeb(String),
+    EditOpen,
+    EditSave,
+    EditCancel,
+}
+
+struct Edit {
+    display: String,
+    bio: String,
+    job: Option<Job<Result<(), ApiError>>>,
+}
+
+struct ProfileView {
+    name: String,
+    t: f32,
+    data: Option<Result<ProfileResponse, ApiError>>,
+    job: Option<Job<Result<ProfileResponse, ApiError>>>,
+    edit: Option<Edit>,
+}
+
+pub struct Friends {
+    t: f32,
+    data: Option<types::Friends>,
+    data_err: Option<ApiError>,
+    data_job: Option<Job<Result<types::Friends, ApiError>>>,
+    feed: Option<Vec<FeedItem>>,
+    feed_err: Option<ApiError>,
+    feed_job: Option<Job<Result<Vec<FeedItem>, ApiError>>>,
+    add_text: String,
+    add_job: Option<Job<Result<AddFriend, ApiError>>>,
+    search: Vec<UserRef>,
+    search_job: Option<Job<Result<Vec<UserRef>, ApiError>>>,
+    search_seen: String,
+    search_t: f32,
+    searched: String,
+    action_job: Option<Job<Result<String, ApiError>>>,
+    msg: Option<(String, Color, f32)>,
+    profile: Option<ProfileView>,
+    clicks: Vec<Click>,
+    scroll_l: f32,
+    scroll_r: f32,
+    back: bool,
+    copied: f32,
+    /// Esc already used this frame (closing the profile) — don't also leave the screen.
+    esc_eaten: bool,
+}
+
+const ADD_KEY: &str = "friends_add";
+
+fn looks_like_code(s: &str) -> bool {
+    let s = s.trim();
+    s.len() == 9 && s.as_bytes()[4] == b'-' && s.chars().enumerate().all(|(i, c)| i == 4 || c.is_ascii_alphanumeric())
+}
+
+impl Friends {
+    pub fn new(ctx: &mut Ctx) -> Friends {
+        let mut f = Friends {
+            t: 0.0,
+            data: None,
+            data_err: None,
+            data_job: None,
+            feed: None,
+            feed_err: None,
+            feed_job: None,
+            add_text: String::new(),
+            add_job: None,
+            search: Vec::new(),
+            search_job: None,
+            search_seen: String::new(),
+            search_t: 0.0,
+            searched: String::new(),
+            action_job: None,
+            msg: None,
+            profile: None,
+            clicks: Vec::new(),
+            scroll_l: 0.0,
+            scroll_r: 0.0,
+            back: false,
+            copied: 0.0,
+            esc_eaten: false,
+        };
+        f.reload(ctx);
+        f
+    }
+
+    fn token(ctx: &Ctx) -> Option<Token> {
+        ctx.account.token().cloned()
+    }
+
+    fn reload(&mut self, ctx: &Ctx) {
+        let Some(t) = Self::token(ctx) else { return };
+        if self.data_job.is_none() {
+            let t2 = t.clone();
+            self.data_job = Some(spawn(move || types::friends(&t2)));
+        }
+        if self.feed_job.is_none() {
+            self.feed_job = Some(spawn(move || types::feed(&t)));
+        }
+    }
+
+    fn open_profile(&mut self, ctx: &Ctx, name: &str) {
+        let t = Self::token(ctx);
+        let n = name.to_string();
+        self.profile = Some(ProfileView { name: name.to_string(), t: 0.0, data: None, job: Some(spawn(move || types::profile(&n, t.as_ref()))), edit: None });
+    }
+
+    fn reload_profile(&mut self, ctx: &Ctx) {
+        if let Some(p) = &mut self.profile {
+            let t = Self::token(ctx);
+            let n = p.name.clone();
+            p.job = Some(spawn(move || types::profile(&n, t.as_ref())));
+        }
+    }
+
+    fn say(&mut self, m: impl Into<String>, c: Color) {
+        self.msg = Some((m.into(), c, 5.0));
+    }
+
+    /// accept / decline / cancel / remove: one at a time, then refresh.
+    fn act(&mut self, ctx: &Ctx, what: Click) {
+        if self.action_job.is_some() {
+            return;
+        }
+        let Some(t) = Self::token(ctx) else { return };
+        self.action_job = Some(spawn(move || match what {
+            Click::Accept(id) => types::answer_friend(&id, true, &t).map(|_| "REQUEST ACCEPTED".to_string()),
+            Click::Decline(id) => types::answer_friend(&id, false, &t).map(|_| "REQUEST DECLINED".to_string()),
+            Click::Cancel(id) => types::remove_friend(&id, &t).map(|_| "REQUEST CANCELLED".to_string()),
+            Click::Remove(id) => types::remove_friend(&id, &t).map(|_| "FRIEND REMOVED".to_string()),
+            _ => Ok(String::new()),
+        }));
+    }
+
+    fn error_text(e: &ApiError) -> String {
+        match e.code() {
+            Some("not_found") => "NO PLAYER WITH THAT NAME OR CODE".into(),
+            Some("self") => "THAT'S YOUR OWN CODE!".into(),
+            Some("already_friends") => "YOU'RE ALREADY FRIENDS".into(),
+            Some("already_requested") => "REQUEST ALREADY SENT".into(),
+            _ => e.message().to_uppercase(),
+        }
+    }
+}
+
+impl Scene for Friends {
+    fn name(&self) -> &'static str {
+        "friends"
+    }
+
+    fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
+        self.t += ctx.dt;
+        self.esc_eaten = false;
+        self.copied = (self.copied - ctx.dt).max(0.0);
+        super::title::ensure_menu_music(ctx);
+        // Session came online after we opened (or reconnected): load now.
+        if ctx.account.status == Status::Online && self.data.is_none() && self.data_job.is_none() && self.data_err.is_none() {
+            self.reload(ctx);
+        }
+        if let Some((_, _, t)) = &mut self.msg {
+            *t -= ctx.dt;
+            if *t <= 0.0 {
+                self.msg = None;
+            }
+        }
+        // Finished requests.
+        if let Some(r) = poll(&mut self.data_job) {
+            match r {
+                Ok(d) => {
+                    self.data = Some(d);
+                    self.data_err = None;
+                }
+                Err(e) => {
+                    if e == ApiError::Unauthorized {
+                        ctx.account.on_unauthorized();
+                    }
+                    self.data_err = Some(e);
+                }
+            }
+        }
+        if let Some(r) = poll(&mut self.feed_job) {
+            match r {
+                Ok(f) => {
+                    self.feed = Some(f);
+                    self.feed_err = None;
+                }
+                Err(e) => self.feed_err = Some(e),
+            }
+        }
+        if let Some(r) = poll(&mut self.add_job) {
+            match r {
+                Ok(a) => {
+                    let who = a.username.to_uppercase();
+                    if a.status == "accepted" {
+                        self.say(format!("YOU AND {who} ARE FRIENDS NOW"), MINT);
+                    } else {
+                        self.say(format!("REQUEST SENT TO {who}"), MINT);
+                    }
+                    self.add_text.clear();
+                    self.search.clear();
+                    ctx.play(Sfx::UiSelect);
+                    self.reload(ctx);
+                    self.reload_profile(ctx);
+                }
+                Err(e) => {
+                    ctx.play(Sfx::UiError);
+                    let m = Self::error_text(&e);
+                    self.say(m, CORAL);
+                }
+            }
+        }
+        if let Some(r) = poll(&mut self.action_job) {
+            match r {
+                Ok(m) => {
+                    self.say(m, MINT);
+                    self.reload(ctx);
+                    self.reload_profile(ctx);
+                }
+                Err(e) => {
+                    ctx.play(Sfx::UiError);
+                    let m = Self::error_text(&e);
+                    self.say(m, CORAL);
+                }
+            }
+        }
+        if let Some(r) = poll(&mut self.search_job) {
+            self.search = r.unwrap_or_default();
+            let me = ctx.account.user.as_ref().map(|u| u.username.clone()).unwrap_or_default();
+            self.search.retain(|p| p.username != me);
+        }
+        if let Some(p) = &mut self.profile {
+            p.t += ctx.dt;
+            if let Some(r) = poll(&mut p.job) {
+                p.data = Some(r);
+            }
+            if let Some(e) = &mut p.edit {
+                if let Some(r) = poll(&mut e.job) {
+                    match r {
+                        Ok(()) => {
+                            p.edit = None;
+                            self.msg = Some(("PROFILE SAVED".into(), MINT, 4.0));
+                            self.reload_profile(ctx);
+                        }
+                        Err(err) => self.msg = Some((err.message().to_uppercase(), CORAL, 5.0)),
+                    }
+                }
+            }
+        }
+
+        // Search as you type (player names; friend codes go straight to ADD).
+        if self.add_text != self.search_seen {
+            self.search_seen = self.add_text.clone();
+            self.search_t = 0.0;
+        } else {
+            self.search_t += ctx.dt;
+        }
+        let q = self.search_seen.trim().to_string();
+        if self.search_t >= 0.3 && q != self.searched && self.search_job.is_none() {
+            self.searched = q.clone();
+            if q.chars().count() >= 2 && !looks_like_code(&q) {
+                let t = Self::token(ctx);
+                self.search_job = Some(spawn(move || types::search_players(&q, t.as_ref())));
+            } else {
+                self.search.clear();
+            }
+        }
+
+        // Clicks from the last draw.
+        for c in std::mem::take(&mut self.clicks) {
+            match c {
+                Click::Add => {
+                    let target = self.add_text.trim().to_string();
+                    if target.chars().count() < 2 {
+                        self.say("TYPE A PLAYER NAME OR A FRIEND CODE (ABCD-1234)", AMBER);
+                    } else if let (Some(t), None) = (Self::token(ctx), &self.add_job) {
+                        self.add_job = Some(spawn(move || types::add_friend(&target, &t)));
+                    }
+                }
+                Click::CopyCode => {
+                    if let Some(code) = ctx.account.user.as_ref().and_then(|u| u.friend_code.clone()) {
+                        miniquad::window::clipboard_set(&code);
+                        self.copied = 2.0;
+                    }
+                }
+                Click::Retry => {
+                    if ctx.account.status == Status::Offline {
+                        ctx.account.start_check();
+                    }
+                    self.reload(ctx);
+                }
+                Click::Open(name) => {
+                    ctx.ui.focus = 0;
+                    self.open_profile(ctx, &name);
+                }
+                Click::ProfileClose => self.profile = None,
+                Click::ProfileWeb(name) => crate::online::open_in_browser(format!("{}/u/{}", api::base_url(), api::enc(&name))),
+                Click::EditOpen => {
+                    if let Some(p) = &mut self.profile {
+                        let (d, b) = match &p.data {
+                            Some(Ok(r)) => (r.player.display_name.clone().unwrap_or_default(), r.player.bio.clone().unwrap_or_default()),
+                            _ => Default::default(),
+                        };
+                        p.edit = Some(Edit { display: d, bio: b, job: None });
+                    }
+                }
+                Click::EditCancel => {
+                    if let Some(p) = &mut self.profile {
+                        p.edit = None;
+                    }
+                }
+                Click::EditSave => {
+                    let t = Self::token(ctx);
+                    if let (Some(p), Some(t)) = (&mut self.profile, t) {
+                        if let Some(e) = &mut p.edit {
+                            if e.job.is_none() {
+                                let (d, b) = (e.display.clone(), e.bio.clone());
+                                e.job = Some(spawn(move || types::edit_profile(&d, &b, &t)));
+                            }
+                        }
+                    }
+                }
+                other => self.act(ctx, other),
+            }
+        }
+        // Keys.
+        let typing = ctx.ui.typing();
+        if typing && ctx.ui.focus == ui::id(ADD_KEY) && (is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter)) {
+            self.clicks.push(Click::Add);
+        }
+        if is_key_pressed(KeyCode::Escape) && !typing {
+            if let Some(p) = &mut self.profile {
+                if p.edit.is_some() {
+                    p.edit = None;
+                } else {
+                    self.profile = None;
+                }
+                self.esc_eaten = true;
+                ctx.play(Sfx::UiBack);
+            } else {
+                self.back = true;
+            }
+        }
+        if !typing && is_key_pressed(KeyCode::R) && self.profile.is_none() {
+            self.reload(ctx);
+        }
+        // Wheel scrolling per column.
+        if self.profile.is_none() && ctx.ui.wheel != 0.0 {
+            if ctx.ui.mouse.x < 780.0 {
+                self.scroll_l = (self.scroll_l - ctx.ui.wheel * 40.0).max(0.0);
+            } else {
+                self.scroll_r = (self.scroll_r - ctx.ui.wheel * 40.0).max(0.0);
+            }
+        }
+        if std::mem::take(&mut self.back) {
+            return Some(Box::new(super::title::Title::with_selection(ctx, 2)));
+        }
+        None
+    }
+
+    fn draw(&mut self, ctx: &mut Ctx) {
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let acc = ctx.stage.accent;
+        super::screen_title(ctx, 120.0, 150.0, "FRIENDS", "PLAY TOGETHER ON TOKIGAME.COM");
+        let blocked = self.profile.is_some();
+        if ctx.account.status != Status::Online {
+            let g = &ctx.gfx;
+            let (head, sub) = match ctx.account.status {
+                Status::Offline => ("YOU'RE OFFLINE", "Friends live on tokigame.com — Toki keeps trying to reconnect."),
+                _ => ("NOT LOGGED IN", "Log in to add friends and see what they play."),
+            };
+            draw::text_t(g, F::Hero, head, 124.0, 380.0, 56.0, 0.0, WHITE, Align::Left);
+            draw::text_t(g, F::UiSemi, sub, 126.0, 440.0, 20.0, 0.02, TEXT_DIM, Align::Left);
+            if ctx.account.status == Status::Offline && ctx.ui.button(&ctx.gfx, "fr_retry", Rect::new(124.0, 500.0, 280.0, 60.0), if ctx.account.checking() { "CHECKING…" } else { "RECONNECT" }, true) {
+                self.clicks.push(Click::Retry);
+            }
+        } else {
+            self.draw_left(ctx, blocked);
+            self.draw_feed(ctx, blocked);
+        }
+        if let Some((m, c, t)) = &self.msg {
+            let g = &ctx.gfx;
+            draw::text_t(g, F::UiBold, m, 124.0, 214.0, 15.0, 0.2, alpha(*c, clamp01(*t / 0.4)), Align::Left);
+        }
+        if self.profile.is_some() {
+            self.draw_profile(ctx);
+        }
+        if !blocked && !self.esc_eaten && ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
+            self.back = true;
+        }
+        let _ = acc;
+        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("ENTER", "ADD"), ("R", "REFRESH"), ("ESC", "BACK")]);
+    }
+}
+
+/// Avatar square: the image, or the first letter.
+fn avatar(g: &crate::gfx::Gfx, tex: Option<&Texture2D>, name: &str, x: f32, y: f32, s: f32, acc: Color) {
+    match tex {
+        Some(t) => draw_texture_ex(t, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(s, s)), ..Default::default() }),
+        None => {
+            draw::chamfer(Rect::new(x, y, s, s), s * 0.18, mix(BG2, acc, 0.35));
+            let init: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+            draw::text_t(g, F::HeroB, &init, x + s / 2.0, y + s / 2.0, s * 0.5, 0.0, WHITE, Align::Center);
+        }
+    }
+}
+
+impl Friends {
+    fn img(ctx: &mut Ctx, path: &Option<String>) -> Option<Texture2D> {
+        path.as_deref().and_then(|p| ctx.online.images.get(p))
+    }
+
+    fn draw_left(&mut self, ctx: &mut Ctx, blocked: bool) {
+        let acc = ctx.stage.accent;
+        let x = 120.0;
+        let w = 620.0;
+        // Friend code.
+        let code = ctx.account.user.as_ref().and_then(|u| u.friend_code.clone());
+        {
+            let g = &ctx.gfx;
+            draw::text_t(g, F::UiBold, "YOUR CODE", x + 4.0, 262.0, 14.0, 0.3, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::Mono, code.as_deref().unwrap_or("—"), x + 130.0, 262.0, 24.0, 0.0, WHITE, Align::Left);
+        }
+        if code.is_some() {
+            let label = if self.copied > 0.0 { "COPIED" } else { "COPY" };
+            if ctx.ui.chip(&ctx.gfx, "fr_copy", Rect::new(x + 300.0, 244.0, 110.0, 36.0), label, self.copied > 0.0, acc) && !blocked {
+                self.clicks.push(Click::CopyCode);
+            }
+        }
+        // Add friend + live search.
+        let fr = Rect::new(x, 330.0, w - 180.0, 54.0);
+        let busy = self.add_job.is_some();
+        ctx.ui.text_field_ex(
+            &ctx.gfx,
+            ADD_KEY,
+            fr,
+            "ADD FRIEND — PLAYER NAME OR FRIEND CODE",
+            &mut self.add_text,
+            &FieldOpts { max_chars: 40, placeholder: "vexa  or  ABCD-1234", enabled: !blocked && !busy, scene_keys: true, ..FieldOpts::default() },
+        );
+        if ctx.ui.button_ex(&ctx.gfx, "fr_add", Rect::new(x + w - 164.0, 330.0, 164.0, 54.0), if busy { "SENDING" } else { "ADD" }, true, !busy && !blocked) {
+            self.clicks.push(Click::Add);
+        }
+        let mut y = 410.0;
+        let typing_here = ctx.ui.focus == ui::id(ADD_KEY);
+        if typing_here && !self.search.is_empty() && !self.add_text.trim().is_empty() {
+            let results: Vec<UserRef> = self.search.iter().take(5).cloned().collect();
+            let texs: Vec<Option<Texture2D>> = results.iter().map(|p| Self::img(ctx, &p.image)).collect();
+            let g = &ctx.gfx;
+            let box_r = Rect::new(x, y - 14.0, w - 180.0, results.len() as f32 * 46.0 + 8.0);
+            draw::chamfer(box_r, 8.0, alpha(BG1, 0.97));
+            draw::chamfer_line(box_r, 8.0, 1.0, alpha(acc, 0.6));
+            for (i, p) in results.iter().enumerate() {
+                let r = Rect::new(x + 6.0, y - 10.0 + i as f32 * 46.0, w - 192.0, 42.0);
+                let over = r.contains(ctx.ui.mouse);
+                if over {
+                    draw::chamfer(r, 6.0, alpha(acc, 0.2));
+                    if ctx.ui.pressed && !ctx.ui.consumed && !blocked {
+                        ctx.ui.consumed = true;
+                        self.clicks.push(Click::Open(p.username.clone()));
+                    }
+                }
+                avatar(g, texs[i].as_ref(), &p.username, r.x + 6.0, r.y + 5.0, 32.0, acc);
+                draw::text_t(g, F::UiBold, &p.username, r.x + 50.0, r.y + 21.0, 17.0, 0.0, WHITE, Align::Left);
+                if let Some(d) = &p.display_name {
+                    let lw = draw::measure(g, F::UiBold, &p.username, 17.0, 0.0);
+                    draw::text_t(g, F::Ui, d, r.x + 62.0 + lw, r.y + 21.0, 15.0, 0.0, TEXT_DIM, Align::Left);
+                }
+                draw::text_t(g, F::UiBold, "PROFILE ›", r.x + r.w - 8.0, r.y + 21.0, 12.0, 0.2, TEXT_DIM, Align::Right);
+            }
+            return;
+        }
+
+        let Some(data) = self.data.clone() else {
+            let g = &ctx.gfx;
+            let m = match &self.data_err {
+                Some(e) => e.message().to_uppercase(),
+                None => "LOADING…".into(),
+            };
+            draw::text_t(g, F::UiBold, &m, x + 4.0, y + 10.0, 15.0, 0.2, TEXT_DIM, Align::Left);
+            return;
+        };
+        let top = y - 20.0;
+        let bottom = ctx.gfx.vh - 130.0;
+        y -= self.scroll_l;
+        // Requests.
+        if !data.incoming.is_empty() || !data.outgoing.is_empty() {
+            if y > top {
+                ui::header(&ctx.gfx, x, y, w, "REQUESTS", AMBER);
+            }
+            y += 30.0;
+            for r in &data.incoming {
+                if y > top && y < bottom {
+                    let tex = Self::img(ctx, &r.from.image);
+                    let g = &ctx.gfx;
+                    avatar(g, tex.as_ref(), &r.from.username, x, y, 40.0, acc);
+                    draw::text_t(g, F::UiBold, &r.from.username, x + 54.0, y + 12.0, 18.0, 0.0, WHITE, Align::Left);
+                    draw::text_t(g, F::Ui, &format!("wants to be friends · {}", ago(&r.created_at, now_unix())), x + 54.0, y + 32.0, 14.0, 0.0, TEXT_DIM, Align::Left);
+                    if ctx.ui.chip(&ctx.gfx, &format!("acc{}", r.id), Rect::new(x + w - 250.0, y + 2.0, 120.0, 36.0), "ACCEPT", false, MINT) && !blocked {
+                        self.clicks.push(Click::Accept(r.id.clone()));
+                    }
+                    if ctx.ui.chip(&ctx.gfx, &format!("dec{}", r.id), Rect::new(x + w - 120.0, y + 2.0, 120.0, 36.0), "DECLINE", false, CORAL) && !blocked {
+                        self.clicks.push(Click::Decline(r.id.clone()));
+                    }
+                }
+                y += 56.0;
+            }
+            for r in &data.outgoing {
+                if y > top && y < bottom {
+                    let tex = Self::img(ctx, &r.to.image);
+                    let g = &ctx.gfx;
+                    avatar(g, tex.as_ref(), &r.to.username, x, y, 40.0, acc);
+                    draw::text_t(g, F::UiBold, &r.to.username, x + 54.0, y + 12.0, 18.0, 0.0, TEXT, Align::Left);
+                    draw::text_t(g, F::Ui, &format!("request sent · {}", ago(&r.created_at, now_unix())), x + 54.0, y + 32.0, 14.0, 0.0, TEXT_DIM, Align::Left);
+                    if ctx.ui.chip(&ctx.gfx, &format!("can{}", r.id), Rect::new(x + w - 120.0, y + 2.0, 120.0, 36.0), "CANCEL", false, TEXT_DIM) && !blocked {
+                        self.clicks.push(Click::Cancel(r.id.clone()));
+                    }
+                }
+                y += 56.0;
+            }
+            y += 16.0;
+        }
+        // Friends.
+        if y > top {
+            ui::header(&ctx.gfx, x, y, w, &format!("FRIENDS  {}", data.friends.len()), acc);
+        }
+        y += 30.0;
+        if data.friends.is_empty() && y > top {
+            let g = &ctx.gfx;
+            draw::text_t(g, F::UiSemi, "No friends yet — share your code or add someone by name.", x + 4.0, y + 14.0, 17.0, 0.02, TEXT_DIM, Align::Left);
+        }
+        for f in &data.friends {
+            if y > top && y < bottom {
+                let tex = Self::img(ctx, &f.image);
+                let r = Rect::new(x - 8.0, y - 6.0, w + 16.0, 62.0);
+                let over = r.contains(ctx.ui.mouse) && !blocked;
+                if over && ctx.ui.pressed && !ctx.ui.consumed {
+                    ctx.ui.consumed = true;
+                    self.clicks.push(Click::Open(f.username.clone()));
+                }
+                let g = &ctx.gfx;
+                if over {
+                    draw::chamfer(r, 8.0, alpha(acc, 0.14));
+                }
+                avatar(g, tex.as_ref(), &f.username, x, y, 50.0, acc);
+                draw::text_t(g, F::HeroB, &f.username, x + 66.0, y + 16.0, 22.0, 0.0, WHITE, Align::Left);
+                let last = match &f.last_played {
+                    Some(l) => format!("played {} · {} · {}", l.song.title, thousands(l.score), ago(&l.at, now_unix())),
+                    None => "hasn't played yet".into(),
+                };
+                let last = draw::fit(g, F::Ui, &last, 15.0, 0.0, w - 100.0);
+                draw::text_t(g, F::Ui, &last, x + 66.0, y + 40.0, 15.0, 0.0, TEXT_DIM, Align::Left);
+            }
+            y += 70.0;
+        }
+        // Don't scroll past the end.
+        let content = y + self.scroll_l - 410.0;
+        let room = bottom - 410.0;
+        self.scroll_l = self.scroll_l.min((content - room).max(0.0));
+    }
+
+    fn draw_feed(&mut self, ctx: &mut Ctx, blocked: bool) {
+        let acc = ctx.stage.accent;
+        let x = 820.0;
+        let w = (ctx.gfx.vw - x - 120.0).max(400.0);
+        let top = 250.0;
+        let bottom = ctx.gfx.vh - 130.0;
+        {
+            let g = &ctx.gfx;
+            draw::chamfer(Rect::new(x - 24.0, top - 26.0, w + 48.0, bottom - top + 40.0), 20.0, alpha(hex(0x0d0a1e), 0.8));
+            ui::header(g, x, top, w, "WHAT YOUR FRIENDS PLAYED", acc);
+        }
+        let Some(feed) = self.feed.clone() else {
+            let m = match &self.feed_err {
+                Some(e) => e.message().to_uppercase(),
+                None => "LOADING…".into(),
+            };
+            draw::text_t(&ctx.gfx, F::UiBold, &m, x + 4.0, top + 44.0, 15.0, 0.2, TEXT_DIM, Align::Left);
+            return;
+        };
+        if feed.is_empty() {
+            draw::text_t(&ctx.gfx, F::UiSemi, "Nothing yet — scores your friends set show up here.", x + 4.0, top + 46.0, 17.0, 0.02, TEXT_DIM, Align::Left);
+        }
+        let mut y = top + 34.0 - self.scroll_r;
+        for it in &feed {
+            if y > top && y + 80.0 < bottom {
+                let tex = Self::img(ctx, &it.user.image);
+                let cover = Self::img(ctx, &it.song.cover_url);
+                let r = Rect::new(x - 8.0, y - 4.0, w + 16.0, 84.0);
+                let over = r.contains(ctx.ui.mouse) && !blocked;
+                if over && ctx.ui.pressed && !ctx.ui.consumed {
+                    ctx.ui.consumed = true;
+                    self.clicks.push(Click::Open(it.user.username.clone()));
+                }
+                let g = &ctx.gfx;
+                if over {
+                    draw::chamfer(r, 8.0, alpha(acc, 0.12));
+                }
+                avatar(g, tex.as_ref(), &it.user.username, x, y + 6.0, 44.0, acc);
+                let head = format!("{} scored {} on {}", it.user.username, thousands(it.score), it.song.title);
+                let head = draw::fit(g, F::UiBold, &head, 18.0, 0.0, w - 200.0);
+                draw::text_t(g, F::UiBold, &head, x + 60.0, y + 16.0, 18.0, 0.0, WHITE, Align::Left);
+                let gc = super::grade_color(&it.grade);
+                let mut sub = format!("{} · {}", it.difficulty.to_uppercase(), ago(&it.created_at, now_unix()));
+                if it.full_combo {
+                    sub += " · FULL COMBO";
+                }
+                draw::text_t(g, F::Ui, &sub, x + 60.0, y + 40.0, 14.0, 0.06, TEXT_DIM, Align::Left);
+                draw::text_t(g, F::Hero, &it.grade, x + w - 80.0, y + 30.0, 34.0, 0.0, gc, Align::Center);
+                if let Some(by) = it.beat_me_by.filter(|b| *b > 0) {
+                    draw::text_t(g, F::UiBold, &format!("beat your score by +{}", thousands(by as u64)), x + 60.0, y + 62.0, 14.0, 0.1, CORAL, Align::Left);
+                }
+                if let Some(c) = &cover {
+                    draw_texture_ex(c, x + w - 40.0, y + 6.0, WHITE, DrawTextureParams { dest_size: Some(vec2(40.0, 40.0)), ..Default::default() });
+                }
+            }
+            y += 92.0;
+        }
+        let content = y + self.scroll_r - (top + 34.0);
+        self.scroll_r = self.scroll_r.min((content - (bottom - top - 60.0)).max(0.0));
+    }
+
+    fn draw_profile(&mut self, ctx: &mut Ctx) {
+        let acc = ctx.stage.accent;
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let Some(p) = &self.profile else { return };
+        let k = ease_out_expo(clamp01(p.t / 0.3));
+        let name = p.name.clone();
+        draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.8 * k));
+        let pw = 1180.0f32.min(vw - 120.0);
+        let pr = Rect::new((vw - pw) / 2.0, 150.0 + (1.0 - k) * 40.0, pw, 780.0);
+        draw::chamfer(pr, 26.0, alpha(hex(0x0d0a1e), 0.97));
+        draw::chamfer_line(pr, 26.0, 1.5, alpha(acc, 0.7));
+        let data = p.data.clone();
+        let editing = p.edit.is_some();
+        let Some(Ok(resp)) = data else {
+            let m = match data {
+                Some(Err(e)) => if e.code() == Some("not_found") { "PLAYER NOT FOUND".to_string() } else { e.message().to_uppercase() },
+                _ => "LOADING PROFILE…".into(),
+            };
+            draw::text_t(&ctx.gfx, F::UiBold, &m, pr.x + 60.0, pr.y + 80.0, 18.0, 0.2, TEXT_DIM, Align::Left);
+            if ctx.ui.button(&ctx.gfx, "pf_close", Rect::new(pr.x + pr.w - 240.0, pr.y + pr.h - 100.0, 190.0, 60.0), "CLOSE", false) {
+                self.clicks.push(Click::ProfileClose);
+            }
+            return;
+        };
+        let pl = &resp.player;
+        let tex = Self::img(ctx, &pl.image);
+        let x = pr.x + 60.0;
+        let mut y = pr.y + 60.0;
+        {
+            let g = &ctx.gfx;
+            avatar(g, tex.as_ref(), &pl.username, x, y, 120.0, acc);
+            let shown = pl.display_name.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| pl.username.clone());
+            let shown = draw::fit(g, F::Hero, &shown, 52.0, 0.0, pr.w - 520.0);
+            draw::text_t(g, F::Hero, &shown, x + 150.0, y + 30.0, 52.0, 0.0, WHITE, Align::Left);
+            draw::text_t(g, F::UiBold, &format!("@{}", pl.username), x + 152.0, y + 74.0, 17.0, 0.04, acc, Align::Left);
+            let mut meta = format!("{} friend{}", pl.friend_count, if pl.friend_count == 1 { "" } else { "s" });
+            if let Some(t) = types::parse_iso(&pl.joined_at) {
+                let days = (now_unix() - t) / 86400;
+                meta += &format!(" · joined {}", if days < 1 { "today".into() } else { format!("{days} days ago") });
+            }
+            draw::text_t(g, F::Ui, &meta, x + 152.0, y + 102.0, 15.0, 0.02, TEXT_DIM, Align::Left);
+        }
+        y += 150.0;
+        if let Some(e) = &mut self.profile.as_mut().unwrap().edit {
+            // Edit own profile.
+            let busy = e.job.is_some();
+            let fo = FieldOpts { max_chars: 40, enabled: !busy, ..FieldOpts::default() };
+            ctx.ui.text_field_ex(&ctx.gfx, "pf_display", Rect::new(x, y + 30.0, 520.0, 54.0), "DISPLAY NAME", &mut e.display, &fo);
+            let fo = FieldOpts { max_chars: 160, enabled: !busy, ..FieldOpts::default() };
+            ctx.ui.text_field_ex(&ctx.gfx, "pf_bio", Rect::new(x, y + 130.0, pr.w - 120.0, 54.0), "BIO", &mut e.bio, &fo);
+            if ctx.ui.button_ex(&ctx.gfx, "pf_save", Rect::new(x, y + 220.0, 220.0, 60.0), if busy { "SAVING" } else { "SAVE" }, true, !busy) {
+                self.clicks.push(Click::EditSave);
+            }
+            if ctx.ui.button(&ctx.gfx, "pf_cancel", Rect::new(x + 240.0, y + 220.0, 200.0, 60.0), "CANCEL", false) {
+                self.clicks.push(Click::EditCancel);
+            }
+        } else {
+            let g = &ctx.gfx;
+            if let Some(bio) = pl.bio.as_ref().filter(|b| !b.is_empty()) {
+                let b = draw::fit(g, F::UiSemi, bio, 19.0, 0.0, pr.w - 120.0);
+                draw::text_t(g, F::UiSemi, &b, x, y, 19.0, 0.0, TEXT, Align::Left);
+            }
+            y += 40.0;
+            // Stats.
+            let s = &pl.stats;
+            let tiles = [
+                ("GLOBAL RANK", s.global_rank.map(|r| format!("#{}", thousands(r))).unwrap_or_else(|| "—".into())),
+                ("TOTAL SCORE", thousands(s.total_score)),
+                ("S RANKS", s.s_ranks.to_string()),
+                ("FULL COMBOS", s.full_combos.to_string()),
+                ("SONGS PLAYED", s.songs_played.to_string()),
+                ("AVG ACCURACY", s.avg_accuracy.map(|a| format!("{a:.1}%")).unwrap_or_else(|| "—".into())),
+            ];
+            let tw = (pr.w - 120.0 - 5.0 * 12.0) / 6.0;
+            for (i, (label, val)) in tiles.iter().enumerate() {
+                let r = Rect::new(x + i as f32 * (tw + 12.0), y, tw, 78.0);
+                draw::chamfer(r, 10.0, alpha(mix(BG1, acc, 0.1), 0.95));
+                draw::text_t(g, F::UiBold, label, r.x + 14.0, r.y + 20.0, 11.0, 0.24, TEXT_DIM, Align::Left);
+                let v = draw::fit(g, F::Hero, val, 26.0, 0.0, tw - 24.0);
+                draw::text_t(g, F::Hero, &v, r.x + 14.0, r.y + 52.0, 26.0, 0.0, WHITE, Align::Left);
+            }
+            y += 110.0;
+            if let Some(fav) = song_title(&pl.favorite_song) {
+                draw::text_t(g, F::UiBold, "FAVORITE SONG", x, y, 13.0, 0.28, TEXT_DIM, Align::Left);
+                draw::text_t(g, F::UiBold, &fav, x + 170.0, y, 17.0, 0.0, TEXT, Align::Left);
+                y += 36.0;
+            }
+            // Recent clears + maps.
+            let colw = (pr.w - 160.0) / 2.0;
+            ui::header(g, x, y, colw, "RECENT CLEARS", acc);
+            ui::header(g, x + colw + 40.0, y, colw, "MAPS", acc);
+            for (i, c) in pl.recent_clears.iter().take(5).enumerate() {
+                let t = song_title(c).unwrap_or_else(|| "?".into());
+                let score = c.get("score").and_then(|v| v.as_u64()).map(thousands).unwrap_or_default();
+                let grade = c.get("grade").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let line = draw::fit(g, F::Ui, &format!("{t}  ·  {score}"), 16.0, 0.0, colw - 60.0);
+                draw::text_t(g, F::Ui, &line, x, y + 32.0 + i as f32 * 28.0, 16.0, 0.0, TEXT, Align::Left);
+                draw::text_t(g, F::HeroB, &grade, x + colw - 10.0, y + 32.0 + i as f32 * 28.0, 16.0, 0.0, super::grade_color(&grade), Align::Right);
+            }
+            if pl.recent_clears.is_empty() {
+                draw::text_t(g, F::Ui, "no clears yet", x, y + 32.0, 16.0, 0.0, TEXT_DIM, Align::Left);
+            }
+            for (i, m) in pl.maps.iter().take(5).enumerate() {
+                let t = song_title(m).unwrap_or_else(|| "?".into());
+                let t = draw::fit(g, F::Ui, &t, 16.0, 0.0, colw);
+                draw::text_t(g, F::Ui, &t, x + colw + 40.0, y + 32.0 + i as f32 * 28.0, 16.0, 0.0, TEXT, Align::Left);
+            }
+            if pl.maps.is_empty() {
+                draw::text_t(g, F::Ui, "no published maps", x + colw + 40.0, y + 32.0, 16.0, 0.0, TEXT_DIM, Align::Left);
+            }
+        }
+        // Actions by relationship.
+        let by = pr.y + pr.h - 100.0;
+        let rel = resp.relationship.clone();
+        let state = rel.as_ref().map(|r| r.state.as_str()).unwrap_or("none");
+        let fid = rel.as_ref().and_then(|r| r.friendship_id.clone()).unwrap_or_default();
+        let busy = self.action_job.is_some() || self.add_job.is_some();
+        let mut bx = x;
+        if !editing {
+            match state {
+                "self" => {
+                    if ctx.ui.button(&ctx.gfx, "pf_edit", Rect::new(bx, by, 260.0, 60.0), "EDIT PROFILE", true) {
+                        self.clicks.push(Click::EditOpen);
+                    }
+                    bx += 280.0;
+                }
+                "friends" => {
+                    if ctx.ui.button_ex(&ctx.gfx, "pf_remove", Rect::new(bx, by, 260.0, 60.0), "REMOVE FRIEND", false, !busy) {
+                        self.clicks.push(Click::Remove(fid.clone()));
+                    }
+                    bx += 280.0;
+                }
+                "incoming" => {
+                    if ctx.ui.button_ex(&ctx.gfx, "pf_accept", Rect::new(bx, by, 220.0, 60.0), "ACCEPT", true, !busy) {
+                        self.clicks.push(Click::Accept(fid.clone()));
+                    }
+                    if ctx.ui.button_ex(&ctx.gfx, "pf_decline", Rect::new(bx + 240.0, by, 200.0, 60.0), "DECLINE", false, !busy) {
+                        self.clicks.push(Click::Decline(fid.clone()));
+                    }
+                    bx += 460.0;
+                }
+                "outgoing" => {
+                    if ctx.ui.button_ex(&ctx.gfx, "pf_cancel_req", Rect::new(bx, by, 300.0, 60.0), "CANCEL REQUEST", false, !busy) {
+                        self.clicks.push(Click::Cancel(fid.clone()));
+                    }
+                    bx += 320.0;
+                }
+                _ => {
+                    if ctx.ui.button_ex(&ctx.gfx, "pf_add", Rect::new(bx, by, 260.0, 60.0), "ADD FRIEND", true, !busy) {
+                        self.add_text = name.clone();
+                        self.clicks.push(Click::Add);
+                    }
+                    bx += 280.0;
+                }
+            }
+            if ctx.ui.button(&ctx.gfx, "pf_web", Rect::new(bx, by, 300.0, 60.0), "OPEN ON WEBSITE", false) {
+                self.clicks.push(Click::ProfileWeb(pl.username.clone()));
+            }
+        }
+        if ctx.ui.button(&ctx.gfx, "pf_close2", Rect::new(pr.x + pr.w - 230.0, by, 180.0, 60.0), "CLOSE", false) {
+            self.clicks.push(Click::ProfileClose);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::looks_like_code;
+
+    #[test]
+    fn friend_codes() {
+        assert!(looks_like_code("ABCD-1234"));
+        assert!(looks_like_code(" abcd-12x4 "));
+        assert!(!looks_like_code("vexa"));
+        assert!(!looks_like_code("ABCD1234"));
+        assert!(!looks_like_code("AB-CD-123"));
+    }
+}

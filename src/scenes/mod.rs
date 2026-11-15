@@ -2,8 +2,10 @@ pub mod boot;
 pub mod calibrate;
 pub mod credits;
 pub mod editor;
+pub mod friends;
 pub mod game;
 pub mod gothic;
+pub mod login;
 pub mod results;
 pub mod select;
 pub mod settings;
@@ -78,6 +80,9 @@ pub fn import_status(ctx: &Ctx) {
         if let Some(e) = &j.error {
             let e = draw::fit(g, F::Ui, e, 13.0, 0.0, w - 36.0);
             draw::text_t(g, F::Ui, &e, x + 18.0, y + 56.0, 13.0, 0.0, TEXT_DIM, Align::Left);
+        } else if !j.detail.is_empty() {
+            let d = draw::fit(g, F::Ui, &j.detail, 13.0, 0.0, w - 36.0);
+            draw::text_t(g, F::Ui, &d, x + 18.0, y + 57.0, 13.0, 0.0, TEXT_DIM, Align::Left);
         }
         y += 74.0;
     }
@@ -121,4 +126,97 @@ pub fn blink(t: f32, speed: f32) -> f32 {
 
 pub fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
     Rect::new(lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.w, b.w, t), lerp(a.h, b.h, t))
+}
+
+/// A verified update is ready: install it (macOS swaps the app and relaunches, Windows runs the
+/// installer) and quit — or open the release page when this copy can't be replaced.
+pub fn finish_update(ctx: &mut Ctx) {
+    use crate::update::{install, Installed, State};
+    if !matches!(ctx.updater.state, State::Ready(..)) {
+        return;
+    }
+    let State::Ready(rel, path) = std::mem::replace(&mut ctx.updater.state, State::Idle) else { return };
+    match install(&path, &rel) {
+        Ok(Installed::Restarting) => {
+            eprintln!("[update] installed v{}, restarting", rel.version);
+            ctx.settings.save();
+            ctx.quit = true;
+        }
+        Ok(Installed::OpenPage(url)) => {
+            crate::online::open_in_browser(url);
+            ctx.updater.state = State::Failed("this copy can't update itself here — the download page is open in your browser".into());
+        }
+        Err(e) => ctx.updater.state = State::Failed(format!("update failed: {e}")),
+    }
+}
+
+/// Title screen banner: "update vX.Y.Z available — UPDATE / LATER / SKIP THIS VERSION".
+/// Returns the button clicked (0 update, 1 later, 2 skip, 3 dismiss error).
+pub fn update_banner(ctx: &mut Ctx) -> Option<u8> {
+    use crate::update::State;
+    let acc = ctx.stage.accent;
+    let (title, notes, progress, error) = match &ctx.updater.state {
+        State::Available(r) if !ctx.updater.later => (format!("UPDATE  v{}  AVAILABLE", r.version), r.notes.clone(), None, None),
+        State::Downloading(r) => {
+            let k = ctx.updater.done.load(std::sync::atomic::Ordering::Relaxed) as f64 / r.asset.size.max(1) as f64;
+            (format!("DOWNLOADING  v{}", r.version), String::new(), Some(k.clamp(0.0, 1.0) as f32), None)
+        }
+        State::Ready(r, _) => (format!("INSTALLING  v{}…", r.version), String::new(), Some(1.0), None),
+        State::Failed(e) if !ctx.updater.later => ("UPDATE".to_string(), String::new(), None, Some(e.clone())),
+        _ => return None,
+    };
+    let g = &ctx.gfx;
+    let w = 700.0;
+    let r = Rect::new(g.vw - w - 60.0, 52.0, w, 150.0);
+    draw::chamfer(r, 16.0, alpha(hex(0x0d0a1e), 0.94));
+    draw::chamfer_line(r, 16.0, 1.5, alpha(if error.is_some() { CORAL } else { AMBER }, 0.9));
+    draw_rectangle(r.x, r.y + 16.0, 5.0, r.h - 32.0, if error.is_some() { CORAL } else { AMBER });
+    draw::text_t(g, F::Hero, &title, r.x + 28.0, r.y + 34.0, 28.0, 0.02, WHITE, Align::Left);
+    let mut clicked = None;
+    if let Some(e) = &error {
+        let e = draw::fit(g, F::UiSemi, e, 16.0, 0.0, w - 220.0);
+        draw::text_t(g, F::UiSemi, &e, r.x + 28.0, r.y + 76.0, 16.0, 0.0, CORAL, Align::Left);
+        if ctx.ui.chip(&ctx.gfx, "upd_ok", Rect::new(r.x + w - 170.0, r.y + 96.0, 140.0, 38.0), "OK", false, acc) {
+            clicked = Some(3);
+        }
+        return clicked;
+    }
+    if let Some(k) = progress {
+        let bar = Rect::new(r.x + 28.0, r.y + 80.0, w - 60.0, 8.0);
+        draw::skew(bar, 6.0, alpha(WHITE, 0.12));
+        draw::skew(Rect::new(bar.x, bar.y, bar.w * k, bar.h), 6.0, AMBER);
+        draw::text_t(g, F::UiBold, &format!("{:.0}%  ·  CHECKED BEFORE INSTALLING", k * 100.0), r.x + 28.0, r.y + 114.0, 13.0, 0.2, TEXT_DIM, Align::Left);
+        return None;
+    }
+    let line = notes.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).unwrap_or("A new version of Toki is ready.");
+    let line = draw::fit(g, F::Ui, line.trim_start_matches(['-', '*', ' ']), 16.0, 0.0, w - 60.0);
+    draw::text_t(g, F::Ui, &line, r.x + 28.0, r.y + 70.0, 16.0, 0.0, TEXT_DIM, Align::Left);
+    let by = r.y + 96.0;
+    if ctx.ui.button(&ctx.gfx, "upd_go", Rect::new(r.x + 28.0, by, 190.0, 40.0), "UPDATE", true) {
+        clicked = Some(0);
+    }
+    if ctx.ui.chip(&ctx.gfx, "upd_later", Rect::new(r.x + 240.0, by + 2.0, 130.0, 36.0), "LATER", false, acc) {
+        clicked = Some(1);
+    }
+    if ctx.ui.chip(&ctx.gfx, "upd_skip", Rect::new(r.x + 384.0, by + 2.0, 260.0, 36.0), "SKIP THIS VERSION", false, acc) {
+        clicked = Some(2);
+    }
+    clicked
+}
+
+/// Act on a banner click (from a scene's update).
+pub fn update_banner_click(ctx: &mut Ctx, c: u8) {
+    use crate::update::State;
+    match c {
+        0 => ctx.updater.start_download(),
+        1 => ctx.updater.later = true,
+        2 => {
+            if let State::Available(r) = &ctx.updater.state {
+                ctx.settings.update_skip = Some(r.version.to_string());
+                ctx.settings.save();
+            }
+            ctx.updater.state = State::Idle;
+        }
+        _ => ctx.updater.state = State::Idle,
+    }
 }

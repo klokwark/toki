@@ -15,6 +15,11 @@ use crate::util::*;
 use macroquad::prelude::*;
 
 use super::game::{Game, Launch, Mods};
+use crate::online::net::{poll, spawn, Job};
+use crate::online::publish::{self, PublishError};
+use crate::online::types::{thousands, RemoteSong};
+use crate::online::{ApiError, Status};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const KINDS: [(NoteKind, &str); 9] = [
     (NoteKind::Tap, "TAP"),
@@ -57,6 +62,31 @@ pub struct EditorHub {
     msg: Option<(String, f32)>,
     video_pick: bool,
     video_clear: bool,
+    online: PublishUi,
+}
+
+/// Song Builder → tokigame.com: publish / update / unpublish, and the MY MAPS list.
+#[derive(Default)]
+struct PublishUi {
+    job: Option<Job<Result<RemoteSong, PublishError>>>,
+    job_dir: Option<std::path::PathBuf>,
+    updating: bool,
+    sent: Arc<AtomicU64>,
+    total: Arc<AtomicU64>,
+    unpublish_job: Option<Job<Result<(), ApiError>>>,
+    /// Seconds left to confirm UNPUBLISH / a delete in MY MAPS.
+    confirm: f32,
+    confirm_id: Option<String>,
+    msg: Option<(String, Color, f32)>,
+    maps_open: bool,
+    maps: Option<Result<Vec<RemoteSong>, ApiError>>,
+    maps_job: Option<Job<Result<Vec<RemoteSong>, ApiError>>>,
+    del_job: Option<Job<Result<String, ApiError>>>,
+    click_publish: bool,
+    click_unpublish: bool,
+    click_maps: bool,
+    click_close: bool,
+    click_delete: Option<String>,
 }
 
 pub fn debug_editor(ctx: &mut Ctx) -> Box<dyn Scene> {
@@ -72,7 +102,7 @@ pub fn debug_editor(ctx: &mut Ctx) -> Box<dyn Scene> {
 impl EditorHub {
     pub fn new(ctx: &mut Ctx) -> EditorHub {
         let sel = ctx.settings.last_song.as_ref().and_then(|id| ctx.lib.songs.iter().position(|s| &s.id == id)).unwrap_or(0);
-        EditorHub { sel, diff: ctx.settings.last_difficulty.min(3), loading: None, open: false, back: false, import: false, folder: false, scroll: sel as f32, msg: None, video_pick: false, video_clear: false }
+        EditorHub { sel, diff: ctx.settings.last_difficulty.min(3), loading: None, open: false, back: false, import: false, folder: false, scroll: sel as f32, msg: None, video_pick: false, video_clear: false, online: PublishUi::default() }
     }
 }
 
@@ -92,6 +122,14 @@ impl Scene for EditorHub {
                     ctx.stop_preview(0.3);
                     return Some(Box::new(Editor::new(ctx, e, Difficulty::from_index(d), s)));
                 }
+            }
+            return None;
+        }
+        self.update_online(ctx);
+        if self.online.maps_open {
+            if is_key_pressed(KeyCode::Escape) {
+                self.online.maps_open = false;
+                ctx.play(Sfx::UiBack);
             }
             return None;
         }
@@ -175,7 +213,7 @@ impl Scene for EditorHub {
             self.loading = Some((load_async(&e), e.id.clone(), self.diff));
         }
         if std::mem::take(&mut self.back) {
-            return Some(Box::new(super::title::Title::with_selection(ctx, 2)));
+            return Some(Box::new(super::title::Title::with_selection(ctx, 3)));
         }
         None
     }
@@ -265,26 +303,279 @@ impl Scene for EditorHub {
         if has_video {
             self.video_clear |= ctx.ui.button(g, "vclear", Rect::new(rx + 392.0, y + 246.0, 128.0, 58.0), "REMOVE", false);
         }
-        let y = y + 78.0;
-        let tips = [
-            "Drop mp3 / ogg / wav / flac files into the songs folder:",
-            "Toki detects tempo + beat grid and builds all four",
-            "difficulties automatically. Then refine them here.",
-        ];
-        for (i, t) in tips.iter().enumerate() {
-            draw::text_t(g, F::Ui, t, rx, y + 280.0 + i as f32 * 26.0, 17.0, 0.02, TEXT_DIM, Align::Left);
-        }
         if let Some((m, _)) = &self.msg {
-            draw::text_t(g, F::UiBold, m, rx, y + 380.0, 16.0, 0.12, acc, Align::Left);
+            draw::text_t(g, F::UiBold, m, rx, y + 600.0, 16.0, 0.12, acc, Align::Left);
         }
         if self.loading.is_some() {
-            draw::text_t(g, F::Hero, "LOADING…", rx, y + 430.0, 34.0, 0.02, WHITE, Align::Left);
+            draw::text_t(g, F::Hero, "LOADING…", rx, y + 640.0, 34.0, 0.02, WHITE, Align::Left);
         }
+        self.draw_publish(ctx, rx, y + 330.0);
         super::import_status(ctx);
-        if ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
+        if self.online.maps_open {
+            self.draw_my_maps(ctx);
+        } else if ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
             self.back = true;
         }
         hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("↑ ↓", "SONG"), ("← →", "DIFFICULTY"), ("ENTER", "EDIT")]);
+    }
+}
+
+impl EditorHub {
+    fn say(&mut self, m: impl Into<String>, c: Color) {
+        self.online.msg = Some((m.into(), c, 6.0));
+    }
+
+    /// Why the selected song can't be published (None = it can).
+    fn publish_blocker(ctx: &Ctx, e: &SongEntry) -> Option<&'static str> {
+        if e.player {
+            return Some("DOWNLOADED PLAYER MAPS CAN'T BE PUBLISHED AGAIN");
+        }
+        if ctx.online.studio_known(&e.id) == Some(true) && publish::saved_id(&e.dir).is_none() {
+            return Some("STUDIO SONGS ARE ALREADY ON TOKIGAME.COM");
+        }
+        match ctx.account.status {
+            Status::Online => None,
+            Status::Offline => Some("OFFLINE · CONNECT TO PUBLISH"),
+            _ => Some("LOG IN TO PUBLISH"),
+        }
+    }
+
+    fn update_online(&mut self, ctx: &mut Ctx) {
+        let o = &mut self.online;
+        o.confirm = (o.confirm - ctx.dt).max(0.0);
+        if o.confirm <= 0.0 {
+            o.confirm_id = None;
+        }
+        if let Some((_, _, t)) = &mut o.msg {
+            *t -= ctx.dt;
+            if *t <= 0.0 {
+                o.msg = None;
+            }
+        }
+        if let Some(r) = poll(&mut self.online.job) {
+            let dir = self.online.job_dir.take();
+            let updating = self.online.updating;
+            match r {
+                Ok(song) => {
+                    if let Some(d) = &dir {
+                        publish::save_id(d, &song.id);
+                    }
+                    ctx.play(Sfx::UiSelect);
+                    let what = if updating { "UPDATED" } else { "PUBLISHED" };
+                    self.say(format!("{what} · \"{}\" IS LIVE ON TOKIGAME.COM", song.title.to_uppercase()), MINT);
+                    self.online.maps = None;
+                }
+                Err(PublishError::Api(e)) if updating && (e.code() == Some("not_found") || e == ApiError::Server(404)) => {
+                    if let Some(d) = &dir {
+                        publish::forget_id(d);
+                    }
+                    ctx.play(Sfx::UiError);
+                    self.say("THE ONLINE COPY IS GONE · PRESS PUBLISH TO UPLOAD IT AGAIN", AMBER);
+                }
+                Err(e) => {
+                    if let PublishError::Api(ApiError::Unauthorized) = &e {
+                        ctx.account.on_unauthorized();
+                    }
+                    ctx.play(Sfx::UiError);
+                    let m = e.message().to_uppercase();
+                    self.say(format!("NOT PUBLISHED: {m}"), CORAL);
+                }
+            }
+        }
+        if let Some(r) = poll(&mut self.online.unpublish_job) {
+            match r {
+                Ok(()) => {
+                    if let Some(e) = ctx.lib.songs.get(self.sel) {
+                        publish::forget_id(&e.dir);
+                    }
+                    self.say("UNPUBLISHED · THE MAP IS GONE FROM TOKIGAME.COM", MINT);
+                    self.online.maps = None;
+                }
+                Err(e) => {
+                    let m = e.message().to_uppercase();
+                    self.say(format!("COULDN'T UNPUBLISH: {m}"), CORAL);
+                }
+            }
+        }
+        if let Some(r) = poll(&mut self.online.maps_job) {
+            self.online.maps = Some(r);
+        }
+        if let Some(r) = poll(&mut self.online.del_job) {
+            match r {
+                Ok(id) => {
+                    for e in &ctx.lib.songs {
+                        if publish::saved_id(&e.dir).as_deref() == Some(id.as_str()) {
+                            publish::forget_id(&e.dir);
+                        }
+                    }
+                    self.say("MAP DELETED FROM TOKIGAME.COM", MINT);
+                }
+                Err(e) => {
+                    let m = e.message().to_uppercase();
+                    self.say(format!("COULDN'T DELETE: {m}"), CORAL);
+                }
+            }
+            if let Some(t) = ctx.account.token().cloned() {
+                self.online.maps_job = Some(spawn(move || crate::online::types::my_songs(&t)));
+            }
+        }
+        // Clicks from the last draw.
+        let token = ctx.account.token().cloned();
+        if std::mem::take(&mut self.online.click_publish) {
+            if let Some(e) = ctx.lib.songs.get(self.sel).cloned() {
+                if let Some(why) = Self::publish_blocker(ctx, &e) {
+                    ctx.play(Sfx::UiError);
+                    self.say(why, AMBER);
+                } else if let (Some(t), None) = (token.clone(), &self.online.job) {
+                    let id = publish::saved_id(&e.dir);
+                    // Check locally first: the most common mistakes never cost an upload.
+                    match publish::collect(&e.dir) {
+                        Err(m) => {
+                            ctx.play(Sfx::UiError);
+                            self.say(format!("CAN'T PUBLISH YET: {}", m.to_uppercase()), CORAL);
+                        }
+                        Ok(_) => {
+                            let (sent, total) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+                            self.online.sent = sent.clone();
+                            self.online.total = total.clone();
+                            self.online.updating = id.is_some();
+                            self.online.job_dir = Some(e.dir.clone());
+                            let dir = e.dir.clone();
+                            self.online.job = Some(spawn(move || publish::publish(&dir, id.as_deref(), &t, sent, total)));
+                            self.online.msg = None;
+                        }
+                    }
+                }
+            }
+        }
+        if std::mem::take(&mut self.online.click_unpublish) {
+            let id = ctx.lib.songs.get(self.sel).and_then(|e| publish::saved_id(&e.dir));
+            if let (Some(id), Some(t)) = (id, token.clone()) {
+                if self.online.confirm_id.as_deref() == Some(id.as_str()) && self.online.confirm > 0.0 {
+                    self.online.confirm_id = None;
+                    self.online.unpublish_job = Some(spawn(move || crate::online::types::delete_song(&id, &t)));
+                } else {
+                    self.online.confirm_id = Some(id);
+                    self.online.confirm = 3.0;
+                    self.say("CLICK UNPUBLISH AGAIN TO REMOVE THE MAP (AND ITS SCORES) FROM TOKIGAME.COM", AMBER);
+                }
+            }
+        }
+        if std::mem::take(&mut self.online.click_maps) {
+            if let Some(t) = token.clone() {
+                self.online.maps_open = true;
+                self.online.maps_job = Some(spawn(move || crate::online::types::my_songs(&t)));
+            } else {
+                self.say("LOG IN TO SEE YOUR MAPS", AMBER);
+            }
+        }
+        if std::mem::take(&mut self.online.click_close) {
+            self.online.maps_open = false;
+        }
+        if let Some(id) = self.online.click_delete.take() {
+            if let Some(t) = token {
+                if self.online.confirm_id.as_deref() == Some(id.as_str()) && self.online.confirm > 0.0 {
+                    self.online.confirm_id = None;
+                    let id2 = id.clone();
+                    self.online.del_job = Some(spawn(move || crate::online::types::delete_song(&id2, &t).map(|_| id2)));
+                } else {
+                    self.online.confirm_id = Some(id);
+                    self.online.confirm = 3.0;
+                }
+            }
+        }
+    }
+
+    fn draw_publish(&mut self, ctx: &mut Ctx, rx: f32, y: f32) {
+        let acc = ctx.stage.accent;
+        let Some(e) = ctx.lib.songs.get(self.sel).cloned() else { return };
+        let saved = publish::saved_id(&e.dir);
+        let busy = self.online.job.is_some() || self.online.unpublish_job.is_some();
+        ui::header(&ctx.gfx, rx, y, 520.0, "TOKIGAME.COM", acc);
+        let blocked = Self::publish_blocker(ctx, &e);
+        let label = if self.online.job.is_some() {
+            if self.online.updating { "UPDATING…" } else { "PUBLISHING…" }
+        } else if saved.is_some() {
+            "UPDATE ONLINE"
+        } else {
+            "PUBLISH MAP"
+        };
+        if ctx.ui.button_ex(&ctx.gfx, "publish", Rect::new(rx, y + 26.0, 330.0, 58.0), label, true, !busy) {
+            self.online.click_publish = true;
+        }
+        if ctx.ui.button(&ctx.gfx, "mymaps", Rect::new(rx + 350.0, y + 26.0, 170.0, 58.0), "MY MAPS", false) {
+            self.online.click_maps = true;
+        }
+        let g = &ctx.gfx;
+        let mut ly = y + 116.0;
+        if self.online.job.is_some() {
+            let (s, t) = (self.online.sent.load(Ordering::Relaxed), self.online.total.load(Ordering::Relaxed).max(1));
+            let k = (s as f64 / t as f64).clamp(0.0, 1.0) as f32;
+            let bar = Rect::new(rx, ly - 6.0, 520.0, 8.0);
+            draw::skew(bar, 6.0, alpha(WHITE, 0.12));
+            draw::skew(Rect::new(bar.x, bar.y, bar.w * k, bar.h), 6.0, acc);
+            let line = if s >= t { "WAITING FOR TOKIGAME.COM…".to_string() } else { format!("UPLOADING  {:.1} / {:.1} MB", s as f64 / 1048576.0, t as f64 / 1048576.0) };
+            draw::text_t(g, F::UiBold, &line, rx, ly + 22.0, 14.0, 0.2, TEXT_DIM, Align::Left);
+            ly += 50.0;
+        } else if let Some(why) = blocked {
+            draw::text_t(g, F::UiBold, why, rx, ly, 14.0, 0.2, TEXT_DIM, Align::Left);
+            ly += 30.0;
+        } else if saved.is_some() {
+            draw::text_t(g, F::Ui, "Published. UPDATE ONLINE uploads your changes and keeps its scores.", rx, ly, 15.0, 0.02, TEXT_DIM, Align::Left);
+            ly += 30.0;
+        } else {
+            draw::text_t(g, F::Ui, "Share this chart: other players find it under PLAYER MAPS.", rx, ly, 15.0, 0.02, TEXT_DIM, Align::Left);
+            ly += 30.0;
+        }
+        if let Some((m, c, t)) = &self.online.msg {
+            let m = draw::fit(g, F::UiBold, m, 14.0, 0.1, 620.0);
+            draw::text_t(g, F::UiBold, &m, rx, ly, 14.0, 0.1, alpha(*c, clamp01(*t / 0.4)), Align::Left);
+        }
+        if saved.is_some() && !busy {
+            let confirm = self.online.confirm_id.is_some() && self.online.confirm > 0.0 && self.online.confirm_id == saved;
+            if ctx.ui.chip(&ctx.gfx, "unpublish", Rect::new(rx + 360.0, y - 18.0, 160.0, 32.0), if confirm { "SURE?" } else { "UNPUBLISH" }, confirm, CORAL) {
+                self.online.click_unpublish = true;
+            }
+        }
+    }
+
+    fn draw_my_maps(&mut self, ctx: &mut Ctx) {
+        let acc = ctx.stage.accent;
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.82));
+        let pr = Rect::new(vw / 2.0 - 520.0, 160.0, 1040.0, 760.0);
+        draw::chamfer(pr, 24.0, alpha(hex(0x0d0a1e), 0.97));
+        draw::chamfer_line(pr, 24.0, 1.5, alpha(acc, 0.7));
+        draw::text_t(&ctx.gfx, F::Hero, "MY MAPS", pr.x + 50.0, pr.y + 60.0, 48.0, 0.0, WHITE, Align::Left);
+        let x = pr.x + 50.0;
+        let mut y = pr.y + 130.0;
+        match self.online.maps.clone() {
+            None => draw::text_t(&ctx.gfx, F::UiBold, "LOADING…", x, y, 16.0, 0.2, TEXT_DIM, Align::Left),
+            Some(Err(e)) => draw::text_t(&ctx.gfx, F::UiBold, &e.message().to_uppercase(), x, y, 16.0, 0.2, CORAL, Align::Left),
+            Some(Ok(list)) if list.is_empty() => {
+                draw::text_t(&ctx.gfx, F::UiSemi, "Nothing published yet — pick a song and press PUBLISH MAP.", x, y, 18.0, 0.02, TEXT_DIM, Align::Left)
+            }
+            Some(Ok(list)) => {
+                for m in list.iter().take(9) {
+                    let g = &ctx.gfx;
+                    let t = draw::fit(g, F::UiBold, &m.title.to_uppercase(), 22.0, 0.04, 560.0);
+                    draw::text_t(g, F::UiBold, &t, x, y, 22.0, 0.04, WHITE, Align::Left);
+                    let diffs = m.difficulties.iter().map(|d| d.to_uppercase()).collect::<Vec<_>>().join(" · ");
+                    draw::text_t(g, F::Ui, &format!("{}  ·  {} plays  ·  {}", m.artist, thousands(m.plays), diffs), x, y + 26.0, 14.0, 0.04, TEXT_DIM, Align::Left);
+                    let confirm = self.online.confirm_id.as_deref() == Some(m.id.as_str()) && self.online.confirm > 0.0;
+                    if ctx.ui.chip(&ctx.gfx, &format!("del{}", m.id), Rect::new(pr.x + pr.w - 230.0, y - 16.0, 170.0, 36.0), if confirm { "SURE?" } else { "DELETE" }, confirm, CORAL) {
+                        self.online.click_delete = Some(m.id.clone());
+                    }
+                    y += 64.0;
+                }
+            }
+        }
+        if let Some((m, c, t)) = &self.online.msg {
+            draw::text_t(&ctx.gfx, F::UiBold, m, x, pr.y + pr.h - 66.0, 14.0, 0.1, alpha(*c, clamp01(*t / 0.4)), Align::Left);
+        }
+        if ctx.ui.button(&ctx.gfx, "maps_close", Rect::new(pr.x + pr.w - 230.0, pr.y + pr.h - 96.0, 180.0, 60.0), "CLOSE", false) {
+            self.online.click_close = true;
+        }
     }
 }
 

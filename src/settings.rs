@@ -43,6 +43,14 @@ pub struct Settings {
     pub video_dim: f32,
     /// Play song background videos at all.
     pub videos: bool,
+    /// Player name of the last tokigame.com login (shown while offline; never the token).
+    pub account_name: Option<String>,
+    /// Look for game updates on start and every few hours.
+    pub update_auto_check: bool,
+    /// Also offer pre-releases (beta channel).
+    pub update_beta: bool,
+    /// "SKIP THIS VERSION" on the update banner.
+    pub update_skip: Option<String>,
 }
 
 impl Default for Settings {
@@ -73,6 +81,10 @@ impl Default for Settings {
             video_bg: None,
             video_dim: 0.55,
             videos: true,
+            account_name: None,
+            update_auto_check: true,
+            update_beta: false,
+            update_skip: None,
         }
     }
 }

@@ -1,83 +1,255 @@
-# Builds Toki for Windows and macOS (universal) and publishes them as a GitHub Release.
+# Signed releases of Toki for macOS (universal) and Windows, published as a GitHub Release with
+# stable asset names, so https://github.com/<repo>/releases/latest/download/<name> always works:
+#   Toki-macOS.dmg  Toki-macOS.zip  Toki-Windows-Setup.exe  latest.json
 #
-# Triggers:
-#   - push a tag like v0.1.0            →  release "v0.1.0"
-#   - Actions → release → Run workflow  →  release tagged with the Cargo.toml version
-#
-# Songs (incl. music) are packed in, because the repo is private for now. Before making the
-# repo or its releases public, drop the songs from the packages (and re-ignore the audio).
+# Trigger: push a tag vX.Y.Z that equals the version in Cargo.toml (tags with "-", e.g.
+# v0.2.0-beta.1, become pre-releases that only players with BETA UPDATES on are offered).
+# Secrets and how to get them: RELEASING.md. Missing signing secrets -> the build still runs, but
+# the release is named "(unsigned)" and marked as a pre-release, never as "latest".
 name: release
 
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Optional: publish to another public repo (needs RELEASES_TOKEN). Empty = this repository.
+  TOKI_RELEASES_REPO: ${{ vars.RELEASES_REPO }}
+
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            name: windows-x64
-          - os: macos-latest
-            name: macos-universal
-    runs-on: ${{ matrix.os }}
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tag must match Cargo.toml
+        id: v
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          VER="${TAG#v}"
+          CARGO=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "$VER" != "$CARGO" ]; then
+            echo "::error::Tag $TAG does not match the Cargo.toml version $CARGO - bump Cargo.toml or retag."
+            exit 1
+          fi
+          PRE=false
+          case "$VER" in *-*) PRE=true ;; esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+      - name: Release notes (tag annotation, else CHANGELOG.md section)
+        run: |
+          TAG="${{ steps.v.outputs.tag }}"; VER="${{ steps.v.outputs.version }}"
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          : > notes.md
+          if [ "$(git cat-file -t "$TAG")" = tag ]; then
+            git tag -l --format='%(contents)' "$TAG" | sed '/-----BEGIN PGP SIGNATURE-----/,$d' > notes.md
+          fi
+          if [ ! -s notes.md ] && [ -f CHANGELOG.md ]; then
+            awk -v v="$VER" '
+              /^## / { if (found) exit; if ($0 ~ "^## \\[?v?" v "\\]?([^0-9.-]|$)") { found=1; next } }
+              found { print }' CHANGELOG.md > notes.md
+          fi
+          [ -s notes.md ] || echo "Toki $VER" > notes.md
+          cat notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
 
+  macos:
+    needs: meta
+    runs-on: macos-latest
+    env:
+      APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+      APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+      APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+      - name: Build universal Toki.app (arm64 + x86_64, macOS 10.15+)
+        run: scripts/bundle_macos.sh
+      - name: Sign, notarize, staple; zip + dmg
+        run: scripts/sign_macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            dist/release/Toki-macOS.zip
+            dist/release/Toki-macOS.dmg
+            dist/release/macos-signed.txt
 
-      - name: Build + package Windows
-        if: runner.os == 'Windows'
+  windows:
+    needs: meta
+    runs-on: windows-latest
+    env:
+      HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_SIGNING_ENDPOINT != '' && secrets.AZURE_SIGNING_ACCOUNT != '' && secrets.AZURE_CERT_PROFILE != '' }}
+      HAS_PFX: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' && secrets.WINDOWS_CERT_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Toki.exe (icon + version resource from build.rs)
         shell: pwsh
         run: |
           cargo build --profile dist
-          New-Item -ItemType Directory -Force -Path pkg/Toki/songs | Out-Null
-          Copy-Item target/dist/toki.exe pkg/Toki/Toki.exe
-          Copy-Item README.md pkg/Toki/
-          Get-ChildItem songs -Directory -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName pkg/Toki/songs/ -Recurse }
-          Compress-Archive -Path pkg/Toki -DestinationPath Toki-${{ matrix.name }}.zip
+          New-Item -ItemType Directory -Force -Path dist/windows, dist/release | Out-Null
+          Copy-Item target/dist/toki.exe dist/windows/Toki.exe
 
-      - name: Build + package macOS (universal .app with songs)
-        if: runner.os == 'macOS'
+      # --- sign Toki.exe: (a) Azure Trusted Signing / Artifact Signing, or (b) a PFX ---
+      - name: Sign Toki.exe (Azure Trusted Signing)
+        if: env.HAS_AZURE == 'true'
+        uses: azure/trusted-signing-action@v0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
+          files-folder: dist/windows
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Sign Toki.exe (PFX + signtool)
+        if: env.HAS_AZURE != 'true' && env.HAS_PFX == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
-          scripts/bundle_macos.sh --with-songs
-          ditto -c -k --keepParent dist/Toki.app Toki-${{ matrix.name }}.zip
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+          $st = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          & $st.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD dist/windows/Toki.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Remove-Item $pfx
 
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress | Out-Null
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc /Qp "/DVersion=${{ needs.meta.outputs.version }}" "/DSourceDir=$PWD\dist\windows" "/DOutputDir=$PWD\dist\release" installer\toki.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Sign the installer (Azure Trusted Signing)
+        if: env.HAS_AZURE == 'true'
+        uses: azure/trusted-signing-action@v0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
+          files-folder: dist/release
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Sign the installer (PFX + signtool)
+        if: env.HAS_AZURE != 'true' && env.HAS_PFX == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+          $st = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          & $st.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD dist/release/Toki-Windows-Setup.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Remove-Item $pfx
+      - name: Record signing state
+        shell: pwsh
+        run: |
+          if ($env:HAS_AZURE -eq 'true' -or $env:HAS_PFX -eq 'true') { "1" | Out-File -NoNewline dist/release/windows-signed.txt }
+          else { Write-Output "::warning::No Windows signing secrets - Toki.exe and the installer are UNSIGNED (SmartScreen will warn)"; "0" | Out-File -NoNewline dist/release/windows-signed.txt }
       - uses: actions/upload-artifact@v4
         with:
-          name: Toki-${{ matrix.name }}
-          path: Toki-${{ matrix.name }}.zip
+          name: windows
+          path: |
+            dist/release/Toki-Windows-Setup.exe
+            dist/release/windows-signed.txt
 
-  release:
-    needs: build
+  publish:
+    needs: [meta, macos, windows]
     runs-on: ubuntu-latest
+    env:
+      UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
     steps:
       - uses: actions/checkout@v4
-      - name: Pick the tag
-        id: tag
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          path: dist
           merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet cryptography
+      - name: Signed or not?
+        id: s
+        run: |
+          MAC=$(cat dist/macos-signed.txt 2>/dev/null || echo 0)
+          WIN=$(cat dist/windows-signed.txt 2>/dev/null || echo 0)
+          UNSIGNED=false
+          if [ "$MAC" != 1 ]; then echo "::warning::macOS build is not signed + notarized"; UNSIGNED=true; fi
+          if [ "$WIN" != 1 ]; then echo "::warning::Windows build is not signed"; UNSIGNED=true; fi
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then echo "::warning::UPDATE_SIGNING_KEY missing - games will not accept this release as an update"; UNSIGNED=true; fi
+          PRE="${{ needs.meta.outputs.prerelease }}"
+          NAME="Toki ${{ needs.meta.outputs.tag }}"
+          if [ "$UNSIGNED" = true ]; then
+            echo "::warning::Publishing as '(unsigned)' pre-release - it will NOT become the latest release."
+            PRE=true; NAME="$NAME (unsigned)"
+          fi
+          if [ "$PRE" = true ]; then LATEST=false; else LATEST=true; fi
+          {
+            echo "prerelease=$PRE"; echo "name=$NAME"; echo "latest=$LATEST"
+            echo "repo=${TOKI_RELEASES_REPO:-$GITHUB_REPOSITORY}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Update key must match the key compiled into the game
+        if: env.UPDATE_SIGNING_KEY != ''
+        run: python3 scripts/update_signing.py check
+      - name: latest.json (sha256 + ed25519 signature of every asset)
+        run: |
+          python3 scripts/update_signing.py manifest \
+            --version "${{ needs.meta.outputs.version }}" --tag "${{ needs.meta.outputs.tag }}" \
+            --repo "${{ steps.s.outputs.repo }}" --notes dist/notes.md --out dist/latest.json \
+            --asset macos-universal=dist/Toki-macOS.zip \
+            --asset windows-x86_64=dist/Toki-Windows-Setup.exe
+          cd dist && sha256sum Toki-macOS.dmg Toki-macOS.zip Toki-Windows-Setup.exe latest.json
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: Toki ${{ steps.tag.outputs.tag }}
-          files: artifacts/*
-          generate_release_notes: true
+          repository: ${{ steps.s.outputs.repo }}
+          token: ${{ vars.RELEASES_REPO != '' && secrets.RELEASES_TOKEN || github.token }}
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: ${{ steps.s.outputs.name }}
+          body_path: dist/notes.md
+          prerelease: ${{ steps.s.outputs.prerelease }}
+          make_latest: ${{ steps.s.outputs.latest }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/Toki-macOS.dmg
+            dist/Toki-macOS.zip
+            dist/Toki-Windows-Setup.exe
+            dist/latest.json
