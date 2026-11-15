@@ -193,6 +193,7 @@ impl Library {
 
         let (req_tx, req_rx) = channel::<ImportReq>();
         let (msg_tx, msg_rx) = channel::<ImportMsg>();
+        let dl_tx = msg_tx.clone();
         std::thread::spawn(move || {
             while let Ok(req) = req_rx.recv() {
                 let tx = msg_tx.clone();
@@ -216,6 +217,18 @@ impl Library {
             last_imported: None,
         };
         lib.rescan();
+        // Song media (audio, covers, lyrics, videos) lives on the website, not in the build:
+        // sync it into the user's song folder in the background.
+        lib.jobs.push(ImportJob { key: DL_KEY.into(), name: "Song library".into(), progress: 0.0, stage: "CHECKING".into(), error: None });
+        let tx = dl_tx;
+        let dest = user;
+        std::thread::spawn(move || {
+            let prog = |p: f32, stage: &'static str| {
+                let _ = tx.send(ImportMsg::Progress { key: DL_KEY.into(), p, stage });
+            };
+            let result = sync_songs(&dest, &prog).map(|_| dest.clone());
+            let _ = tx.send(ImportMsg::Done { key: DL_KEY.into(), result });
+        });
         lib
     }
 
@@ -235,7 +248,9 @@ impl Library {
                 if p.is_dir() {
                     if p.join("song.json").exists() {
                         if let Some(e) = SongEntry::load(&p) {
-                            songs.push(e);
+                            if e.audio_path().exists() && !songs.iter().any(|s: &SongEntry| s.id == e.id) {
+                                songs.push(e);
+                            }
                         }
                     } else if let Some(audio) = find_audio(&p) {
                         self.queue_import(audio, root.clone(), true);
@@ -289,6 +304,11 @@ impl Library {
                     Ok(dir) => {
                         self.jobs.retain(|j| j.key != key);
                         self.last_imported = dir.file_name().map(|s| s.to_string_lossy().to_string());
+                        changed = true;
+                    }
+                    Err(e) if key == DL_KEY => {
+                        eprintln!("[songs] download skipped: {e}");
+                        self.jobs.retain(|j| j.key != key);
                         changed = true;
                     }
                     Err(e) => {
@@ -630,4 +650,73 @@ pub fn load_lyrics(dir: &Path) -> Vec<(f64, String)> {
     }
     out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
     out
+}
+
+// ---------------------------------------------------------------- song downloads
+
+const DL_KEY: &str = "__song_download__";
+/// Where the song files are served (override with TOKI_SONGS_URL). Expects
+/// `<base>manifest.json` (written by tools/make_manifest.py) and `<base><id>/<file>`.
+const SONGS_URL: &str = "https://klokwark.com/toki/songs/";
+
+fn curl(args: &[&str]) -> Result<std::process::Output, String> {
+    let mut c = std::process::Command::new("curl");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // no console window
+    }
+    c.args(args).output().map_err(|e| format!("curl: {e}"))
+}
+
+fn url_part(s: &str) -> String {
+    s.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
+}
+
+/// Download every song file the manifest lists that is missing locally or has a different size.
+fn sync_songs(dest: &Path, prog: &dyn Fn(f32, &'static str)) -> Result<(), String> {
+    let base = std::env::var("TOKI_SONGS_URL").unwrap_or_else(|_| SONGS_URL.into());
+    let base = if base.ends_with('/') { base } else { format!("{base}/") };
+    let out = curl(&["-sSfL", "--max-time", "20", &format!("{base}manifest.json")])?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let man: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("manifest: {e}"))?;
+    let mut todo: Vec<(String, String, u64)> = Vec::new();
+    for song in man["songs"].as_array().cloned().unwrap_or_default() {
+        let Some(id) = song["id"].as_str() else { continue };
+        if id.contains('/') || id.contains('\\') || id.contains("..") {
+            continue;
+        }
+        for f in song["files"].as_array().cloned().unwrap_or_default() {
+            let (Some(name), Some(size)) = (f["name"].as_str(), f["size"].as_u64()) else { continue };
+            if name.contains('/') || name.contains('\\') || name.contains("..") {
+                continue;
+            }
+            let have = std::fs::metadata(dest.join(id).join(name)).map(|m| m.len()).unwrap_or(u64::MAX);
+            if have != size {
+                todo.push((id.to_string(), name.to_string(), size));
+            }
+        }
+    }
+    let total: u64 = todo.iter().map(|t| t.2).sum::<u64>().max(1);
+    let mut done = 0u64;
+    prog(0.0, "DOWNLOADING");
+    for (id, name, size) in todo {
+        let dir = dest.join(&id);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let part = dir.join(format!("{name}.part"));
+        let url = format!("{base}{}/{}", url_part(&id), url_part(&name));
+        let out = curl(&["-sSfL", "--retry", "2", "-o", &part.to_string_lossy(), &url])?;
+        if !out.status.success() {
+            let _ = std::fs::remove_file(&part);
+            return Err(format!("{id}/{name}: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        std::fs::rename(&part, dir.join(&name)).map_err(|e| e.to_string())?;
+        done += size;
+        prog(done as f32 / total as f32, "DOWNLOADING");
+    }
+    Ok(())
 }

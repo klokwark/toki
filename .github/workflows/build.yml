@@ -1,0 +1,45 @@
+# Compiles Toki for Windows and macOS on every push / pull request and keeps the builds as
+# downloadable workflow artifacts (Actions tab → run → Artifacts). No songs inside: these are
+# just the game binaries, to check that everything still compiles.
+name: build
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --profile dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toki-windows-x64
+          path: target/dist/toki.exe
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build universal Toki.app
+        run: scripts/bundle_macos.sh
+      - name: Zip the app
+        run: ditto -c -k --keepParent dist/Toki.app Toki-macos-universal.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: toki-macos-universal
+          path: Toki-macos-universal.zip

@@ -1,8 +1,11 @@
-# Builds Toki for Windows, Linux and macOS (universal) when you push a tag like v0.1.0,
-# and attaches the archives to a GitHub Release.
+# Builds Toki for Windows and macOS (universal) and publishes them as a GitHub Release.
 #
-# Note: songs/ audio is git-ignored (NCS music needs a licence to redistribute),
-# so release builds ship without music; players drop their own files into songs/.
+# Triggers:
+#   - push a tag like v0.1.0            →  release "v0.1.0"
+#   - Actions → release → Run workflow  →  release tagged with the Cargo.toml version
+#
+# Songs (incl. music) are packed in, because the repo is private for now. Before making the
+# repo or its releases public, drop the songs from the packages (and re-ignore the audio).
 name: release
 
 on:
@@ -21,8 +24,6 @@ jobs:
         include:
           - os: windows-latest
             name: windows-x64
-          - os: ubuntu-22.04
-            name: linux-x64
           - os: macos-14
             name: macos-universal
     runs-on: ${{ matrix.os }}
@@ -35,56 +36,48 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libxkbcommon-dev libgtk-3-dev libdbus-1-dev pkg-config
-
-      - name: Build (Windows / Linux)
-        if: runner.os != 'macOS'
-        run: cargo build --profile dist
-
-      - name: Package Windows
+      - name: Build + package Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          cargo build --profile dist
           New-Item -ItemType Directory -Force -Path pkg/Toki/songs | Out-Null
           Copy-Item target/dist/toki.exe pkg/Toki/Toki.exe
           Copy-Item README.md pkg/Toki/
           Get-ChildItem songs -Directory -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName pkg/Toki/songs/ -Recurse }
           Compress-Archive -Path pkg/Toki -DestinationPath Toki-${{ matrix.name }}.zip
 
-      - name: Package Linux
-        if: runner.os == 'Linux'
-        run: |
-          mkdir -p pkg/Toki/songs
-          cp target/dist/toki pkg/Toki/toki
-          cp README.md pkg/Toki/
-          [ -d songs ] && cp -r songs/. pkg/Toki/songs/ || true
-          tar -C pkg -czf Toki-${{ matrix.name }}.tar.gz Toki
-
-      - name: Build + package macOS (universal .app)
+      - name: Build + package macOS (universal .app with songs)
         if: runner.os == 'macOS'
         run: |
-          scripts/bundle_macos.sh
-          mv dist/Toki-*-macos-universal.zip Toki-${{ matrix.name }}.zip
+          scripts/bundle_macos.sh --with-songs
+          ditto -c -k --keepParent dist/Toki.app Toki-${{ matrix.name }}.zip
 
       - uses: actions/upload-artifact@v4
         with:
           name: Toki-${{ matrix.name }}
-          path: Toki-${{ matrix.name }}.*
+          path: Toki-${{ matrix.name }}.zip
 
   release:
     needs: build
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/')
     steps:
+      - uses: actions/checkout@v4
+      - name: Pick the tag
+        id: tag
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: Toki ${{ steps.tag.outputs.tag }}
           files: artifacts/*
           generate_release_notes: true

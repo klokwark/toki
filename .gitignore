@@ -2,15 +2,17 @@
 /target/
 /dist/
 
-# Music is NOT redistributable without a licence: keep audio + covers out of git.
-# Charts, shows and metadata for songs are fine to commit.
+# Song media is NOT in git: the game downloads it on first launch from the website
+# (manifest built by tools/make_manifest.py). Charts, shows and metadata stay in git.
 /songs/**/*.mp3
 /songs/**/*.wav
 /songs/**/*.ogg
 /songs/**/*.flac
 /songs/**/*.oga
 /songs/**/cover.png
+/songs/**/cover.jpg
 /songs/**/*.lrc
+/songs/**/*.lrc.orig
 /songs/**/*.mp4
 /songs/**/*.m4v
 /songs/**/*.mov
@@ -22,3 +24,5 @@
 .DS_Store
 /toki-website-kit.zip
 /website-kit/
+/*.mp4
+/songs/manifest.json
