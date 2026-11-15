@@ -4,7 +4,7 @@
 usage: make_manifest.py [songs_dir=songs]
 
 Then upload the whole songs/ folder (every song folder + manifest.json) to the server
-directory behind https://klokwark.com/toki/songs/ . The game downloads any listed file that is
+directory behind https://tokigame.com/api/downloads/songs/ . The game downloads any listed file that is
 missing or has a different size into the player's song folder on launch.
 """
 import json

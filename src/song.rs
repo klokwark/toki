@@ -657,7 +657,7 @@ pub fn load_lyrics(dir: &Path) -> Vec<(f64, String)> {
 const DL_KEY: &str = "__song_download__";
 /// Where the song files are served (override with TOKI_SONGS_URL). Expects
 /// `<base>manifest.json` (written by tools/make_manifest.py) and `<base><id>/<file>`.
-const SONGS_URL: &str = "https://klokwark.com/toki/songs/";
+const SONGS_URL: &str = "https://tokigame.com/api/downloads/songs/";
 
 fn curl(args: &[&str]) -> Result<std::process::Output, String> {
     let mut c = std::process::Command::new("curl");
