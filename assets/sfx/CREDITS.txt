@@ -17,13 +17,20 @@ ui-back.mp3        "UI back sound" by KieranKeegan            https://freesound.
 ui-toggle.mp3      "Small_Flashlight_Click_on_02" by Rudmer_Rotteveel https://freesound.org/people/Rudmer_Rotteveel/sounds/457463/
 miss-whiff.mp3     "g_whiff_1" (freesound #353049)             https://freesound.org/s/353049/
 dodge-swish.mp3    "Swing Woosh" by Jofae                     https://freesound.org/people/Jofae/sounds/389590/
-charge.mp3         "Spacey 1up/Power up" by GameAudio         https://freesound.org/people/GameAudio/sounds/220173/
 streak-ring.mp3    "ShiningRinging" by NoisyRedFox            https://freesound.org/people/NoisyRedFox/sounds/759840/
-count-beep.mp3     "beep.wav" by jeckkech                     https://freesound.org/people/jeckkech/sounds/391650/
 editor-click.mp3   "SFX UI Button Click" by suntemple         https://freesound.org/people/suntemple/sounds/253168/
 
-Toki's synthesized sounds (hits, overdrive, results, editor metronome and ticks) are in
-synth/*.wav, rendered from src/synth.rs by `toki --export-assets` (see assets/README.md).
+TOKI'S HIT SOUNDS (hits/*.ogg)
+
+hits/impact-light-0..4.ogg  impactGeneric_light_000..004.ogg from "Impact Sounds" (1.0) by Kenney
+                   https://kenney.nl/assets/impact-sounds  (Creative Commons Zero, CC0; files unchanged)
+                   A catch plays the five takes in turn; chain balls play take 3, shorter and quieter.
+SMASH plays tennis-smash.mp3 alone; the countdown plays packs/wood/block-high.ogg; OVERDRIVE
+plays whoosh-light.mp3.
+
+Toki's synthesized sounds (editor metronome and ticks; the old synthesized hits are kept only
+as recipes) are in synth/*.wav, rendered from src/synth.rs by `toki --export-assets`
+(see assets/README.md).
 
 
 HIT-SOUND PACKS (packs/<pack>/*.ogg, Settings > hit sounds)

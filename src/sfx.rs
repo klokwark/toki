@@ -1,8 +1,10 @@
-//! Sound effects: Toki's own synthesized set, pre-rendered to assets/sfx/synth/*.wav by
-//! `toki --export-assets` (recipes in synth.rs), plus CC0 recordings (assets/sfx/CREDITS.txt).
+//! Sound effects: CC0 recordings (assets/sfx/CREDITS.txt) — the hits are takes of a real
+//! impact — plus a few synthesized editor sounds pre-rendered to assets/sfx/synth/*.wav by
+//! `toki --export-assets` (recipes in synth.rs).
 //! Both are embedded in the binary like the fonts. The hit sounds can be swapped for another
 //! hit-sound pack at runtime (`HIT_PACKS`, `SfxBank::set_hit_pack`).
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use crate::audio::{Audio, SoundBuffer};
@@ -60,6 +62,10 @@ pub struct SfxBank {
     hit_pack: &'static str,
     /// `preview_pack`'s phrase, rendered whenever the pack changes.
     preview: Option<Arc<SoundBuffer>>,
+    /// Toki's catch sound is several takes of a real impact, played in turn so a run of
+    /// catches never sounds like one sample on repeat.
+    hit_takes: Vec<Arc<SoundBuffer>>,
+    next_take: AtomicUsize,
 }
 
 /// The synthesized sounds, rendered from the recipes in synth.rs (`synth::recipe(name)`) at
@@ -88,7 +94,7 @@ fn clip(bytes: &'static [u8], sr: f32, max_secs: f32, peak: f32) -> Option<Sound
 // ====================================================================== hit-sound packs
 
 /// Selectable hit-sound packs: (id stored in `settings.hit_pack`, display name). The first is
-/// the default, Toki's own synthesized hits; the others swap in CC0 recordings
+/// the default, Toki's own recorded hits (takes of a real impact); the others swap in CC0 recordings
 /// (assets/sfx/packs/<id>/*.ogg, sources in assets/sfx/CREDITS.txt).
 ///
 /// A settings picker calls `ctx.sfx.set_hit_pack(id)` (instant, no restart), saves the id in
@@ -144,14 +150,28 @@ const PLUCK: &[u8] = pack_file!("chime/pluck");
 const GLASS: &[u8] = pack_file!("chime/glass");
 const BELL: &[u8] = pack_file!("chime/bell");
 
+/// Toki's own catch sound: five takes of a light impact (Kenney "Impact Sounds", CC0,
+/// assets/sfx/CREDITS.txt), unchanged files, each a single-layer pack sound.
+macro_rules! take {
+    ($n:literal) => {
+        &[(include_bytes!(concat!("../assets/sfx/hits/impact-light-", $n, ".ogg")), 1.0)]
+    };
+}
+const TAKES: [&[(&[u8], f32)]; 5] = [take!("0"), take!("1"), take!("2"), take!("3"), take!("4")];
+
+/// A catch: one take (tight, ~0.14 s).
+fn toki_hit(take: &'static [(&'static [u8], f32)]) -> PackSound {
+    PackSound { sfx: Sfx::Hit, layers: take, secs: 0.14, limit: 4.0, peak: 0.9 }
+}
+
 /// What every pack but "toki" plays. None replaces SMASH-ZAP, so it stays Toki's.
 const PACKS: &[(&str, &[PackSound])] = &[
     // DRUM KIT: a kick on every catch, a closed hi-hat on chain balls, snare + kick on a SMASH.
     (
         "drums",
         &[
-            PackSound { sfx: Sfx::Hit, layers: &[(KICK, 1.0)], secs: 0.24, limit: 3.0, peak: 0.9 },
-            PackSound { sfx: Sfx::HitSoft, layers: &[(HAT, 1.0)], secs: 0.07, limit: 0.0, peak: 0.75 },
+            PackSound { sfx: Sfx::Hit, layers: &[(KICK, 1.0)], secs: 0.24, limit: 3.0, peak: 0.46 },
+            PackSound { sfx: Sfx::HitSoft, layers: &[(HAT, 1.0)], secs: 0.07, limit: 0.0, peak: 0.31 },
             PackSound { sfx: Sfx::Smash, layers: &[(SNARE, 1.0), (KICK, 0.8)], secs: 0.48, limit: 6.0, peak: 1.0 },
         ],
     ),
@@ -160,8 +180,8 @@ const PACKS: &[(&str, &[PackSound])] = &[
     (
         "wood",
         &[
-            PackSound { sfx: Sfx::Hit, layers: &[(BLOCK_LOW, 1.0), (KNOCK, 0.6)], secs: 0.22, limit: 8.0, peak: 1.0 },
-            PackSound { sfx: Sfx::HitSoft, layers: &[(BLOCK_HIGH, 1.0)], secs: 0.14, limit: 0.0, peak: 0.75 },
+            PackSound { sfx: Sfx::Hit, layers: &[(BLOCK_LOW, 1.0), (KNOCK, 0.6)], secs: 0.22, limit: 8.0, peak: 0.54 },
+            PackSound { sfx: Sfx::HitSoft, layers: &[(BLOCK_HIGH, 1.0)], secs: 0.14, limit: 0.0, peak: 0.32 },
             PackSound { sfx: Sfx::Smash, layers: &[(HAMMER, 1.0), (KNOCK, 0.6), (BLOCK_LOW, 0.7)], secs: 0.4, limit: 7.0, peak: 1.0 },
         ],
     ),
@@ -170,8 +190,8 @@ const PACKS: &[(&str, &[PackSound])] = &[
     (
         "chime",
         &[
-            PackSound { sfx: Sfx::Hit, layers: &[(PING, 1.0), (PLUCK, 0.4)], secs: 0.2, limit: 3.5, peak: 0.9 },
-            PackSound { sfx: Sfx::HitSoft, layers: &[(GLASS, 1.0)], secs: 0.12, limit: 7.0, peak: 0.85 },
+            PackSound { sfx: Sfx::Hit, layers: &[(PING, 1.0), (PLUCK, 0.4)], secs: 0.2, limit: 3.5, peak: 0.38 },
+            PackSound { sfx: Sfx::HitSoft, layers: &[(GLASS, 1.0)], secs: 0.12, limit: 7.0, peak: 0.37 },
             PackSound { sfx: Sfx::Smash, layers: &[(BELL, 1.0), (PING, 0.5)], secs: 0.9, limit: 6.0, peak: 0.95 },
         ],
     ),
@@ -241,7 +261,7 @@ impl SfxBank {
             }
         }
         // Recorded clips (CC0, see assets/sfx/CREDITS.txt): UI, transitions, results.
-        let clips: [(Sfx, &'static [u8], f32); 20] = [
+        let clips: [(Sfx, &'static [u8], f32); 19] = [
             (Sfx::UiHover, include_bytes!("../assets/sfx/ui-hover.mp3"), 0.3),
             (Sfx::UiScroll, include_bytes!("../assets/sfx/ui-scroll.mp3"), 0.3),
             (Sfx::UiSelect, include_bytes!("../assets/sfx/ui-confirm.mp3"), 0.9),
@@ -250,9 +270,9 @@ impl SfxBank {
             (Sfx::UiError, include_bytes!("../assets/sfx/ui-error.mp3"), 0.9),
             (Sfx::Miss, include_bytes!("../assets/sfx/miss-whiff.mp3"), 0.4),
             (Sfx::Dodge, include_bytes!("../assets/sfx/dodge-swish.mp3"), 0.4),
-            (Sfx::Charge, include_bytes!("../assets/sfx/charge.mp3"), 1.1),
+            // Overdrive: a soft real whoosh (the old 8-bit power-up was too much).
+            (Sfx::Charge, include_bytes!("../assets/sfx/whoosh-light.mp3"), 1.2),
             (Sfx::Combo, include_bytes!("../assets/sfx/streak-ring.mp3"), 0.7),
-            (Sfx::Count, include_bytes!("../assets/sfx/count-beep.mp3"), 0.3),
             (Sfx::Place, include_bytes!("../assets/sfx/editor-click.mp3"), 0.25),
             (Sfx::Start, include_bytes!("../assets/sfx/whoosh-trailer.mp3"), 1.4),
             (Sfx::Glitch, include_bytes!("../assets/sfx/whoosh-quick.mp3"), 1.0),
@@ -268,9 +288,33 @@ impl SfxBank {
                 set(s, b);
             }
         }
+        // The countdown: a real wood block, like a drummer's count-in.
+        if let Ok((b, _)) = crate::audio::decode_bytes(BLOCK_HIGH.to_vec(), Some("ogg")) {
+            set(Sfx::Count, synth::clip_from_sample(&b, sr, 0.14, 0.9));
+        }
+        // Toki's hits are recordings now: takes of a real impact for a catch, the same impact
+        // lighter and shorter for chain balls, the recorded racket strike alone for a SMASH.
+        let mut hit_takes = Vec::new();
+        for take in TAKES {
+            match render_pack_sound(&toki_hit(take), sr) {
+                Ok(b) => hit_takes.push(Arc::new(b)),
+                Err(e) => elog!("[sfx] hit take: {e}"),
+            }
+        }
+        if let Some(first) = hit_takes.first() {
+            bufs[Sfx::Hit as usize] = Some(first.clone());
+        }
+        let soft = PackSound { sfx: Sfx::HitSoft, layers: TAKES[3], secs: 0.07, limit: 4.0, peak: 0.6 };
+        match render_pack_sound(&soft, sr) {
+            Ok(b) => bufs[Sfx::HitSoft as usize] = Some(Arc::new(b)),
+            Err(e) => elog!("[sfx] chain tick: {e}"),
+        }
+        if let Some(b) = clip(include_bytes!("../assets/sfx/tennis-smash.mp3"), sr, 0.45, 0.95) {
+            bufs[Sfx::Smash as usize] = Some(Arc::new(b));
+        }
         let peaks = bufs.iter().map(|b| b.as_ref().map(|b| synth::peak_time(b)).unwrap_or(0.0)).collect();
         let toki_hits = HIT_SOUNDS.map(|s| bufs[s as usize].clone());
-        let mut bank = SfxBank { bufs, peaks, volume_scale: 1.0, muted: false, rate: sr, toki_hits, hit_pack: HIT_PACKS[0].0, preview: None };
+        let mut bank = SfxBank { bufs, peaks, volume_scale: 1.0, muted: false, rate: sr, toki_hits, hit_pack: HIT_PACKS[0].0, preview: None, hit_takes, next_take: AtomicUsize::new(0) };
         bank.preview = Some(Arc::new(bank.render_preview()));
         bank
     }
@@ -349,53 +393,62 @@ impl SfxBank {
         if self.muted {
             return None;
         }
-        self.bufs[s as usize].as_ref().map(|b| audio.play_sfx_at(b, vol * base_gain(s) * self.volume_scale, 0.0, at))
+        self.buf_for(s).map(|b| audio.play_sfx_at(&b, vol * base_gain(s) * self.volume_scale, 0.0, at))
+    }
+
+    /// The buffer to play for `s`: Toki's catch rotates through its takes.
+    fn buf_for(&self, s: Sfx) -> Option<Arc<SoundBuffer>> {
+        if s == Sfx::Hit && self.hit_pack == HIT_PACKS[0].0 && !self.hit_takes.is_empty() {
+            let i = self.next_take.fetch_add(1, Ordering::Relaxed) % self.hit_takes.len();
+            return Some(self.hit_takes[i].clone());
+        }
+        self.bufs[s as usize].clone()
     }
 
     pub fn play_ex(&self, audio: &Audio, s: Sfx, vol: f32, pan: f32, rate: f32) {
         if self.muted {
             return;
         }
-        if let Some(b) = &self.bufs[s as usize] {
-            audio.play_sfx(b, vol * base_gain(s) * self.volume_scale, pan, rate);
+        if let Some(b) = self.buf_for(s) {
+            audio.play_sfx(&b, vol * base_gain(s) * self.volume_scale, pan, rate);
         }
     }
 }
 
 fn base_gain(s: Sfx) -> f32 {
     match s {
-        Sfx::Hit => 0.7,
-        Sfx::HitSoft => 0.45,
-        Sfx::Smash => 0.9,
+        Sfx::Hit => 0.42,
+        Sfx::HitSoft => 0.24,
+        Sfx::Smash => 0.5,
         Sfx::SmashZap => 0.35,
-        Sfx::Miss => 0.35,
+        Sfx::Miss => 0.22,
         Sfx::UiHover => 0.22,
         Sfx::UiSelect => 0.5,
         Sfx::UiBack => 0.45,
         Sfx::UiToggle => 0.4,
         Sfx::UiScroll => 0.3,
         Sfx::UiError => 0.4,
-        Sfx::Glitch => 0.35,
-        Sfx::Combo => 0.45,
+        Sfx::Glitch => 0.22,
+        Sfx::Combo => 0.2,
         Sfx::Overdrive => 0.55,
         Sfx::Fail => 0.6,
         Sfx::Clear => 0.5,
         Sfx::Grade => 0.6,
         Sfx::Place => 0.45,
         Sfx::Remove => 0.45,
-        Sfx::Count => 0.45,
+        Sfx::Count => 0.28,
         Sfx::Wall => 0.2,
-        Sfx::Start => 0.5,
+        Sfx::Start => 0.3,
         Sfx::Metro => 0.5,
         Sfx::MetroAccent => 0.55,
-        Sfx::Dodge => 0.4,
-        Sfx::Charge => 0.32,
+        Sfx::Dodge => 0.25,
+        Sfx::Charge => 0.2,
         Sfx::WhooshQuick => 0.5,
         Sfx::WhooshLight => 0.42,
         Sfx::WhooshTrailer => 0.45,
         Sfx::WhooshImpact => 0.62,
-        Sfx::WhooshClear => 0.7,
-        Sfx::WhooshFail => 0.7,
+        Sfx::WhooshClear => 0.45,
+        Sfx::WhooshFail => 0.45,
     }
 }
 

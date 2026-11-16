@@ -1217,7 +1217,7 @@ impl Game {
             self.max_combo = self.max_combo.max(self.combo);
             self.combo_bump.kick(14.0);
             if self.combo % 50 == 0 || self.combo == 25 {
-                ctx.play_v(Sfx::Combo, 0.55);
+                // Shown, not sounded: a chime over the music every 50 catches was too much.
                 self.banner = Some((format!("{} COMBO", self.combo), 0.0, acc));
             }
         }
