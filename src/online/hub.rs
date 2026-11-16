@@ -457,5 +457,6 @@ pub fn diff_key(d: crate::chart::Difficulty) -> &'static str {
         crate::chart::Difficulty::Normal => "normal",
         crate::chart::Difficulty::Hard => "hard",
         crate::chart::Difficulty::Expert => "expert",
+        crate::chart::Difficulty::Ultra => "ultra",
     }
 }

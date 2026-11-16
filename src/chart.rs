@@ -18,10 +18,16 @@ pub enum Difficulty {
     Normal,
     Hard,
     Expert,
+    /// Showcase levels only (a song ships ultra.json): never generated, not in the Song
+    /// Builder, scores stay on the device until the server knows it.
+    Ultra,
 }
 
 impl Difficulty {
+    /// The four standard difficulties (generated for every song, editable, online).
     pub const ALL: [Difficulty; 4] = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard, Difficulty::Expert];
+    /// Everything a song can have, ULTRA included.
+    pub const WITH_ULTRA: [Difficulty; 5] = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard, Difficulty::Expert, Difficulty::Ultra];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -29,6 +35,7 @@ impl Difficulty {
             Difficulty::Normal => "NORMAL",
             Difficulty::Hard => "HARD",
             Difficulty::Expert => "EXPERT",
+            Difficulty::Ultra => "ULTRA",
         }
     }
     pub fn file(self) -> &'static str {
@@ -37,6 +44,7 @@ impl Difficulty {
             Difficulty::Normal => "normal.json",
             Difficulty::Hard => "hard.json",
             Difficulty::Expert => "expert.json",
+            Difficulty::Ultra => "ultra.json",
         }
     }
     pub fn color(self) -> Color {
@@ -45,6 +53,7 @@ impl Difficulty {
             Difficulty::Normal => hex(0x3dd8ff),
             Difficulty::Hard => hex(0xffa03d),
             Difficulty::Expert => hex(0xff3d8e),
+            Difficulty::Ultra => hex(0xb46bff),
         }
     }
     /// Half paddle width in field units.
@@ -54,6 +63,7 @@ impl Difficulty {
             Difficulty::Normal => 0.25,
             Difficulty::Hard => 0.215,
             Difficulty::Expert => 0.185,
+            Difficulty::Ultra => 0.17,
         }
     }
     /// Seconds a ball travels from the far wall to the paddle (before the speed setting).
@@ -63,6 +73,7 @@ impl Difficulty {
             Difficulty::Normal => 1.32,
             Difficulty::Hard => 1.12,
             Difficulty::Expert => 0.96,
+            Difficulty::Ultra => 0.86,
         }
     }
     pub fn drain(self) -> f32 {
@@ -71,13 +82,14 @@ impl Difficulty {
             Difficulty::Normal => 0.075,
             Difficulty::Hard => 0.095,
             Difficulty::Expert => 0.115,
+            Difficulty::Ultra => 0.13,
         }
     }
     pub fn index(self) -> usize {
         self as usize
     }
     pub fn from_index(i: usize) -> Difficulty {
-        Difficulty::ALL[i.min(3)]
+        Difficulty::WITH_ULTRA[i.min(4)]
     }
 }
 
@@ -308,6 +320,8 @@ struct GenParams {
 
 fn params(d: Difficulty) -> GenParams {
     match d {
+        // ULTRA is never generated (hand-made only); if asked, it charts like EXPERT.
+        Difficulty::Ultra => params(Difficulty::Expert),
         Difficulty::Easy => GenParams {
             min_gap: 0.40,
             dens_lo: 0.55,

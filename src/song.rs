@@ -80,9 +80,10 @@ pub struct SongEntry {
     pub id: String,
     pub dir: PathBuf,
     pub meta: SongMeta,
-    pub charts: [Option<ChartInfo>; 4],
+    /// Indexed by Difficulty::index() (ULTRA last, only when the song ships one).
+    pub charts: [Option<ChartInfo>; 5],
     /// Chart designer credits (hand-made charts).
-    pub authors: [Option<String>; 4],
+    pub authors: [Option<String>; 5],
     /// A player map downloaded from tokigame.com (folder = its uuid).
     pub player: bool,
     /// When the song folder appeared (unix seconds), for "Newest" when the server doesn't know it.
@@ -110,7 +111,7 @@ impl SongEntry {
         std::fs::write(self.dir.join("song.json"), s).map_err(|e| e.to_string())
     }
     pub fn refresh_charts(&mut self) {
-        for d in Difficulty::ALL {
+        for d in Difficulty::WITH_ULTRA {
             let c = self.load_chart(d);
             self.authors[d.index()] = c.as_ref().filter(|c| !c.author.is_empty()).map(|c| c.author.clone());
             self.charts[d.index()] = c.map(|c| ChartInfo {
@@ -133,7 +134,7 @@ impl SongEntry {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let mut e = SongEntry { id, dir: dir.to_path_buf(), meta, charts: [None; 4], authors: Default::default(), player: false, added };
+        let mut e = SongEntry { id, dir: dir.to_path_buf(), meta, charts: [None; 5], authors: Default::default(), player: false, added };
         if !e.audio_path().exists() {
             return None;
         }

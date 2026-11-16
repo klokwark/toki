@@ -455,6 +455,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
         ctx.gfx.shake = Vec2::ZERO;
         ctx.gfx.cam_zoom = 1.0;
         ctx.gfx.cam_rot = 0.0;
+        ctx.gfx.cam_flip = 1.0;
         if !ctx.settings.chromatic {
             ctx.gfx.post.chroma = 0.0;
         }

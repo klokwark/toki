@@ -8,6 +8,7 @@ pub mod pad_prompt;
 pub mod report;
 pub mod game;
 pub mod gothic;
+pub mod splitgl;
 pub mod splitscreen;
 pub mod login;
 pub mod results;

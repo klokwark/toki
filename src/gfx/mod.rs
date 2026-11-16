@@ -202,6 +202,8 @@ pub struct Gfx {
     /// World camera zoom (1 = none) and roll in degrees.
     pub cam_zoom: f32,
     pub cam_rot: f32,
+    /// Vertical flip of the world layer: 1 upright, -1 upside down (themes animate through 0).
+    pub cam_flip: f32,
     /// Shaded sphere body (tint with colour) and its specular highlight.
     pub tex_sphere: Texture2D,
     pub tex_spec: Texture2D,
@@ -412,6 +414,7 @@ impl Gfx {
             shake: Vec2::ZERO,
             cam_zoom: 1.0,
             cam_rot: 0.0,
+            cam_flip: 1.0,
             tex_sphere: png_texture(TEXTURE_FILES[1].1),
             tex_spec: png_texture(TEXTURE_FILES[2].1),
             logo: crate::logo::LogoArt::upload(logo_art.join().expect("logo art")),
@@ -457,8 +460,17 @@ impl Gfx {
         let mut c = rt_cam(&self.targets.scene, self.vw, self.vh);
         c.target -= self.shake;
         c.zoom *= self.cam_zoom;
+        c.zoom.y *= if self.cam_flip.abs() < 0.02 { 0.02f32.copysign(self.cam_flip) } else { self.cam_flip };
         c.rotation = self.cam_rot;
         c
+    }
+
+    /// Where a world-layer point lands on screen (virtual units), through the full scene camera
+    /// (shake, zoom, roll, flip).
+    fn world_screen(&self, p: Vec2) -> Vec2 {
+        use macroquad::camera::Camera;
+        let n = self.scene_cam().matrix().transform_point3(vec3(p.x, p.y, 0.0));
+        vec2(self.vw / 2.0 + n.x * self.vw / 2.0, self.vh / 2.0 + n.y * self.vh / 2.0)
     }
 
     /// Render pass of the scene target (for 3D cameras).
@@ -524,6 +536,22 @@ impl Gfx {
         } else {
             set_camera(&self.scene_cam());
         }
+    }
+
+    /// The scene camera without the lane's roll and flip (zoom and shake kept): for theme
+    /// layers that stay upright while the lane turns (backdrop, lyrics, overlays).
+    pub fn upright_scene(&self) {
+        let mut c = rt_cam(&self.targets.scene, self.vw, self.vh);
+        c.target -= self.shake;
+        c.zoom *= self.cam_zoom;
+        set_camera(&c);
+    }
+
+    /// A lane point (drawn with the turning camera) in upright-camera coordinates.
+    pub fn lane_to_upright(&self, p: Vec2) -> Vec2 {
+        let c = vec2(self.vw / 2.0, self.vh / 2.0);
+        let s = self.world_screen(p);
+        c + (s - c) / self.cam_zoom - self.shake
     }
 
     /// Temporarily disable shake (for HUD layers that should stay put).
@@ -607,13 +635,13 @@ impl Gfx {
 
     /// Post-pass uv (0..1, y down) of a world-layer point.
     pub fn world_uv(&self, p: Vec2) -> Vec2 {
-        let s = self.world_to_ui(p);
+        let s = self.world_screen(p);
         vec2(s.x / self.vw, s.y / self.vh)
     }
 
     /// gl_FragCoord position of a world-layer point (includes shake and camera zoom).
     pub fn world_frag(&self, p: Vec2) -> Vec2 {
-        self.world_to_ui(p) * self.scale
+        self.world_screen(p) * self.scale
     }
 
     /// Darken the world layer except around up to two lights: (world pos, radius, intensity).

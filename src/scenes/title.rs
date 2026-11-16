@@ -100,7 +100,9 @@ impl Title {
         }
         let tut = (ctx.settings.first_run && !ctx.recording).then(|| TutPrompt { t: 0.0, waiting: false, click: None });
         let last = ctx.settings.last_song.clone().and_then(|id| ctx.lib.find(&id).cloned()).and_then(|e| {
-            let d = ctx.settings.last_difficulty.min(3);
+            let d = ctx.settings.last_difficulty.min(4);
+            // Last played ULTRA on a song that has none: EXPERT.
+            let d = if e.charts.get(d).is_some_and(|c| c.is_some()) { d } else { d.min(3) };
             let info = e.charts[d]?;
             let best = ctx.scores.get(&Scores::key(&e.id, d, info.fingerprint)).cloned();
             Some(Last { entry: e, diff: Difficulty::from_index(d), best })

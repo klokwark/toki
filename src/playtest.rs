@@ -11,6 +11,7 @@ const SONGS: &[(&str, &[(&str, &[u8])])] = &[(
         ("normal.json", include_bytes!("../songs/south-arcade-splitscreen/normal.json")),
         ("hard.json", include_bytes!("../songs/south-arcade-splitscreen/hard.json")),
         ("expert.json", include_bytes!("../songs/south-arcade-splitscreen/expert.json")),
+        ("ultra.json", include_bytes!("../songs/south-arcade-splitscreen/ultra.json")),
         ("show.json", include_bytes!("../songs/south-arcade-splitscreen/show.json")),
         ("lyrics.txt", include_bytes!("../songs/south-arcade-splitscreen/lyrics.txt")),
         ("lyrics.words.json", include_bytes!("../songs/south-arcade-splitscreen/lyrics.words.json")),

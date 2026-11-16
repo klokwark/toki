@@ -57,9 +57,10 @@ pub fn label(k: KeyCode) -> &'static str {
     KEYS.iter().find(|e| e.0 == k).map(|e| e.2).unwrap_or("?")
 }
 
-/// L is the practice loop key (controller View): not for gameplay actions.
+/// L is the practice loop key (controller View), H shows / hides the HUD: not for gameplay
+/// actions.
 pub fn bindable(k: KeyCode) -> bool {
-    name(k).is_some() && k != KeyCode::L
+    name(k).is_some() && k != KeyCode::L && k != KeyCode::H
 }
 
 fn entry(a: Action) -> &'static (Action, &'static str, &'static str, &'static [KeyCode], Option<KeyCode>) {

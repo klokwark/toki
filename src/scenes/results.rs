@@ -149,6 +149,9 @@ impl Results {
         if d.mods.no_fail {
             return (Upload::Skipped(Some("NO FAIL RUNS AREN'T UPLOADED")), None);
         }
+        if d.diff == crate::chart::Difficulty::Ultra {
+            return (Upload::Skipped(Some("ULTRA ISN'T ON THE LEADERBOARD")), None);
+        }
         if !d.entry.player && ctx.online.studio_known(&d.entry.id) == Some(false) {
             return (Upload::LocalSong, None);
         }

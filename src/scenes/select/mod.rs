@@ -90,6 +90,9 @@ enum Act {
     Mod(usize),
     Fav,
     Play,
+    /// ULTRA warning: play anyway / back.
+    UltraGo,
+    UltraBack,
     Back,
     Update(u8),
     /// PLAYLISTS grid tile.
@@ -131,11 +134,14 @@ pub struct Select {
     q_t: f32,
     pop: Option<Popover>,
     dialog: Option<Dialog>,
+    /// The ULTRA warning card (time since it opened); `ultra_ok` lets the next start through.
+    ultra_warn: Option<f32>,
+    ultra_ok: bool,
     drawer: drawer::Drawer,
     loading: Option<(LoadHandle, SongEntry, usize)>,
     intro: f32,
     sel_anim: f32,
-    diff_anim: [f32; 4],
+    diff_anim: [f32; 5],
     hover_preview: f32,
     /// Catalog entries by id for songs that aren't downloaded (player maps, playlist songs).
     remote: HashMap<String, RemoteSong>,
@@ -161,7 +167,10 @@ pub struct Select {
 
 /// Catalog entry -> a song entry the list can draw (no files yet).
 fn stand_in(r: &RemoteSong) -> SongEntry {
-    let charts = Difficulty::ALL.map(|d| r.has_difficulty(diff_key(d)).then_some(ChartInfo { level: 0, notes: 0, fingerprint: 0 }));
+    let mut charts = [None; 5];
+    for d in Difficulty::ALL {
+        charts[d.index()] = r.has_difficulty(diff_key(d)).then_some(ChartInfo { level: 0, notes: 0, fingerprint: 0 });
+    }
     SongEntry {
         id: if r.kind == "player" { r.id.clone() } else { r.folder() },
         dir: std::path::PathBuf::new(),
@@ -294,7 +303,7 @@ impl Select {
             base: Vec::new(),
             sel: 0,
             scroll: 0.0,
-            diff: ctx.settings.last_difficulty.min(3),
+            diff: ctx.settings.last_difficulty.min(4),
             mods: Mods::default(),
             sort: view::saved_sort(&ctx.settings.select_sort_key, ctx.settings.select_sort),
             filters: Filters::default(),
@@ -303,11 +312,13 @@ impl Select {
             q_t: 0.0,
             pop: None,
             dialog: None,
+            ultra_warn: None,
+            ultra_ok: false,
             drawer: drawer::Drawer::new(),
             loading: None,
             intro: 0.0,
             sel_anim: 0.0,
-            diff_anim: [0.0; 4],
+            diff_anim: [0.0; 5],
             hover_preview: 0.0,
             remote: HashMap::new(),
             lib_rev: 0,
@@ -566,6 +577,12 @@ impl Select {
         let d = Difficulty::from_index(self.diff);
         if e.charts[self.diff].is_none() {
             ctx.play(Sfx::UiError);
+            return None;
+        }
+        // ULTRA: say what's coming first (and that it's off the leaderboard).
+        if d == Difficulty::Ultra && !std::mem::take(&mut self.ultra_ok) {
+            self.ultra_warn = Some(0.0);
+            ctx.play(Sfx::UiSelect);
             return None;
         }
         ctx.settings.last_song = Some(e.id.clone());
@@ -863,7 +880,7 @@ impl Select {
         }
         let old_diff = self.diff;
         if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
-            self.diff = (self.diff + 1).min(3);
+            self.diff = (self.diff + 1).min(self.max_diff());
         }
         if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
             self.diff = self.diff.saturating_sub(1);
@@ -877,8 +894,21 @@ impl Select {
         None
     }
 
+    /// Highest difficulty the current song has (ULTRA only when it ships one).
+    fn max_diff(&self) -> usize {
+        if self.current().is_some_and(|e| e.charts[Difficulty::Ultra.index()].is_some()) {
+            4
+        } else {
+            3
+        }
+    }
+
     fn on_moved(&mut self, ctx: &mut Ctx) {
         ctx.play(Sfx::UiScroll);
+        // Off an ULTRA song: back to EXPERT.
+        if self.diff > self.max_diff() {
+            self.diff = self.max_diff();
+        }
         self.sel_anim = 0.0;
         self.hover_preview = 0.0;
         // Colours follow the selection immediately; warm up the neighbours.
@@ -985,6 +1015,7 @@ impl Select {
                     0 => self.mods.no_fail = !self.mods.no_fail,
                     1 => self.mods.auto = !self.mods.auto,
                     2 => self.mods.mirror = !self.mods.mirror,
+                    4 => self.mods.hide_ui = !self.mods.hide_ui,
                     // PRACTICE: off -> 100 % -> 75 % -> 50 % -> off
                     _ => {
                         self.mods.practice = match self.mods.practice {
@@ -997,6 +1028,17 @@ impl Select {
                 },
                 Act::Fav => self.toggle_favorite(ctx),
                 Act::Play => return self.start(ctx),
+                Act::UltraGo => {
+                    if self.ultra_warn.is_some_and(|t| t > 0.15) {
+                        self.ultra_warn = None;
+                        self.ultra_ok = true;
+                        return self.start(ctx);
+                    }
+                }
+                Act::UltraBack => {
+                    self.ultra_warn = None;
+                    ctx.play(Sfx::UiBack);
+                }
                 Act::Back => return Some(Box::new(super::title::Title::with_selection(ctx, 0))),
                 Act::Update(c) => super::update_banner_click(ctx, c),
                 other => self.playlist_act(ctx, other),
@@ -1086,6 +1128,23 @@ impl Scene for Select {
             r.update(ctx);
             return None;
         }
+        if let Some(t) = &mut self.ultra_warn {
+            *t += ctx.dt;
+            self.keys_eaten = true;
+            // Keys here; the buttons go through handle_acts.
+            let go = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Space);
+            let back = is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Backspace);
+            if go && *t > 0.15 {
+                self.ultra_warn = None;
+                self.ultra_ok = true;
+                return self.start(ctx);
+            }
+            if back {
+                self.ultra_warn = None;
+                ctx.play(Sfx::UiBack);
+            }
+            return None;
+        }
         if std::mem::take(&mut self.drawer.report_req) {
             self.acts.push(Act::Report);
         }
@@ -1154,7 +1213,7 @@ impl Scene for Select {
         }
         self.wheel_acc *= 0.9;
         // The global board of the selection (BEST card rank), fetched once the selection settles.
-        let want = self.current().filter(|e| Self::online_song(ctx, e)).map(|e| BoardKey { song: e.id.clone(), diff: diff_key(Difficulty::from_index(self.diff)).to_string(), friends: false });
+        let want = self.current().filter(|e| Self::online_song(ctx, e) && self.diff < 4).map(|e| BoardKey { song: e.id.clone(), diff: diff_key(Difficulty::from_index(self.diff)).to_string(), friends: false });
         if want != self.board_key {
             self.board_key = want;
             self.board_t = 0.0;
@@ -1185,7 +1244,7 @@ impl Scene for Select {
                 }
             }
         }
-        for i in 0..4 {
+        for i in 0..5 {
             self.diff_anim[i] = damp(self.diff_anim[i], if i == self.diff { 1.0 } else { 0.0 }, 14.0, ctx.dt);
         }
         None
@@ -1201,7 +1260,7 @@ impl Scene for Select {
         let over_drawer = self.drawer.open && self.drawer.panel(&ctx.gfx).contains(real);
         let over_handle = self.drawer.handle(&ctx.gfx).contains(real);
         let over_pop = self.pop.as_ref().map(|p| p.rect.contains(real) || p.anchor.contains(real)).unwrap_or(false);
-        let modal = self.dialog.is_some() || self.report.is_some();
+        let modal = self.dialog.is_some() || self.report.is_some() || self.ultra_warn.is_some();
         // Clicking outside an open popover / the drawer closes it (and does nothing else).
         if ctx.ui.pressed && !modal {
             if self.pop.is_some() && !over_pop && self.pop.as_ref().map(|p| p.t > 0.05).unwrap_or(false) {
@@ -1290,6 +1349,7 @@ impl Scene for Select {
         self.draw_pop(ctx);
         ctx.ui.mouse = real;
         self.draw_dialog(ctx);
+        self.draw_ultra_warn(ctx);
         if let Some(r) = &mut self.report {
             r.draw(ctx);
         }
@@ -1456,10 +1516,11 @@ impl Select {
         // Difficulty tiles (names only).
         let g = &ctx.gfx;
         let (tw, th, gap) = (128.0, 92.0, 12.0);
-        let total = tw * 4.0 + gap * 3.0;
+        let n = self.max_diff() + 1;
+        let total = tw * n as f32 + gap * (n - 1) as f32;
         let x0 = cx - total / 2.0;
         let y0 = base_y + 226.0;
-        for i in 0..4 {
+        for i in 0..n {
             let d = Difficulty::from_index(i);
             let a = self.diff_anim[i];
             let info = cur.as_ref().and_then(|e| e.charts[i]);
@@ -1680,7 +1741,7 @@ impl Select {
                 let gc = super::grade_color(&b.grade);
                 draw::text_fancy(g, F::Hero, &b.grade, grade_x, cy, 30.0, 0.0, alpha(WHITE, fade), alpha(gc, fade), alpha(scale_rgb(gc, 0.4), fade), 0.0, Align::Center);
             }
-            for d in 0..4 {
+            for d in 0..5 {
                 if e.charts[d].is_some() {
                     let on = d == self.diff;
                     let p = vec2(dots_x + d as f32 * 20.0, cy);
@@ -1849,11 +1910,11 @@ impl Select {
             100 => "PRACTICE".to_string(),
             p => format!("PRACTICE {p}%"),
         };
-        let names = [("NO FAIL".to_string(), self.mods.no_fail), ("AUTO".to_string(), self.mods.auto), ("MIRROR".to_string(), self.mods.mirror), (practice, self.mods.practice > 0)];
+        let names = [("NO FAIL".to_string(), self.mods.no_fail), ("AUTO".to_string(), self.mods.auto), ("MIRROR".to_string(), self.mods.mirror), (practice, self.mods.practice > 0), ("HIDE UI".to_string(), self.mods.hide_ui)];
         let x0 = r.x + r.w + 24.0;
         let room = ctx.gfx.vw - 30.0 - x0;
-        let widths = [96.0f32, 80.0, 96.0, 150.0];
-        let k = (room / (widths.iter().sum::<f32>() + 8.0 * 3.0)).min(1.0);
+        let widths = [96.0f32, 80.0, 96.0, 150.0, 96.0];
+        let k = (room / (widths.iter().sum::<f32>() + 8.0 * 4.0)).min(1.0);
         let mut mx = x0;
         for (i, (name, on)) in names.iter().enumerate() {
             let mr = Rect::new(mx, r.y + 50.0, widths[i] * k, 40.0);
@@ -1864,6 +1925,51 @@ impl Select {
         }
         if self.mods.practice > 0 {
             draw::text_t(&ctx.gfx, F::UiBold, "NOTHING SAVED · L LOOPS A SECTION", x0, r.y + 106.0, 12.0, 0.2, AMBER, Align::Left);
+        } else if self.mods.hide_ui {
+            draw::text_t(&ctx.gfx, F::UiBold, "H SHOWS / HIDES THE HUD WHILE PLAYING", x0, r.y + 106.0, 12.0, 0.2, TEXT_DIM, Align::Left);
+        }
+    }
+
+    // ------------------------------------------------------------ ULTRA warning
+
+    fn draw_ultra_warn(&mut self, ctx: &mut Ctx) {
+        let Some(t) = self.ultra_warn else { return };
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let k = ease_out_cubic(clamp01(t / 0.25));
+        let col = Difficulty::Ultra.color();
+        draw_rectangle(0.0, 0.0, vw, vh, alpha(BLACK, 0.72 * k));
+        let w = 860.0f32.min(vw - 80.0);
+        let h = 430.0;
+        let r = Rect::new(vw / 2.0 - w / 2.0, vh / 2.0 - h / 2.0 + (1.0 - k) * 30.0, w, h);
+        let g = &ctx.gfx;
+        g.additive(true);
+        draw::glow_ellipse_raw(g, r.center(), w * 0.75, h * 0.7, alpha(col, 0.22 * k));
+        g.additive(false);
+        draw::chamfer(r, 18.0, alpha(hex(0x0b0716), 0.97 * k));
+        draw::chamfer_line(r, 18.0, 2.0, alpha(col, k));
+        // The title shakes a little: it's that kind of level.
+        let jit = vec2((t * 37.0).sin() * 2.0, (t * 29.0).cos() * 1.5) * (0.5 + 0.5 * (t * 3.0).sin().abs());
+        draw::text_fancy(g, F::Hero, "ULTRA", r.x + w / 2.0 + jit.x, r.y + 78.0 + jit.y, 84.0, 0.04, alpha(WHITE, k), alpha(col, k), alpha(scale_rgb(col, 0.3), k), 0.0, Align::Center);
+        let lines = [
+            ("THIS IS THE MOST INTENSE WAY TO PLAY THIS SONG.", WHITE),
+            ("The lane rolls, spins and turns upside down,", TEXT),
+            ("the paddle is smaller and the balls come faster.", TEXT),
+            ("Because it's this intense, ULTRA is not on the leaderboard:", TEXT),
+            ("your scores stay on this device.", TEXT),
+            ("Feeling dizzy? Pause and take a break.", TEXT_DIM),
+        ];
+        for (i, (s, c)) in lines.iter().enumerate() {
+            let size = if i == 0 { 20.0 } else { 18.0 };
+            let f = if i == 0 { F::UiBold } else { F::UiSemi };
+            draw::text_t(g, f, s, r.x + w / 2.0, r.y + 150.0 + i as f32 * 34.0 + if i >= 3 { 12.0 } else { 0.0 } + if i >= 5 { 12.0 } else { 0.0 }, size, 0.02, alpha(*c, k), Align::Center);
+        }
+        let bw = 220.0;
+        let by = r.y + h - 72.0;
+        if ctx.ui.button(&ctx.gfx, "ultra_back", Rect::new(r.x + w / 2.0 - bw - 12.0, by, bw, 48.0), "BACK", false) {
+            self.acts.push(Act::UltraBack);
+        }
+        if ctx.ui.button(&ctx.gfx, "ultra_go", Rect::new(r.x + w / 2.0 + 12.0, by, bw, 48.0), "PLAY ULTRA", true) {
+            self.acts.push(Act::UltraGo);
         }
     }
 

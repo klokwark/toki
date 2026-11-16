@@ -722,6 +722,25 @@ impl VizLayer {
 
 /// The visualizer a song asks for (`mode` in song.json): "visualizer" (She Likes a Boy's
 /// Y2K tunnel) or "gothic" (the cathedral nave).
+/// A theme's camera move on top of the classic court view.
+#[derive(Clone, Copy)]
+pub struct CamFx {
+    /// Court yaw (radians), eye lift and dolly (world units).
+    pub yaw: f32,
+    pub lift: f32,
+    pub dolly: f32,
+    /// Roll of the whole world layer (degrees).
+    pub roll: f32,
+    /// Vertical flip: 1 upright, -1 upside down.
+    pub flip: f32,
+}
+
+impl Default for CamFx {
+    fn default() -> CamFx {
+        CamFx { yaw: 0.0, lift: 0.0, dolly: 0.0, roll: 0.0, flip: 1.0 }
+    }
+}
+
 /// How a theme dresses the HUD: faces, colours and labels (the default is the classic look).
 #[derive(Clone, Copy)]
 pub struct Skin {
@@ -922,11 +941,31 @@ impl Viz {
         }
     }
 
-    /// Court camera move for this moment: (yaw radians, lift, dolly). Only some themes move it.
-    pub fn court_cam(&self, cine: bool) -> (f32, f32, f32) {
+    /// Lyrics drawn after the eclipse darkness (they stay readable in the dark).
+    pub fn lyrics_over_dark(&self) -> bool {
+        matches!(self, Viz::Split(_))
+    }
+
+    /// The game's eclipse darkness this frame (0..1).
+    pub fn set_dark(&mut self, dark: f32, t: f64) {
+        if let Viz::Split(v) = self {
+            v.set_dark(dark, t);
+        }
+    }
+
+    /// The theme's eclipse look over the darkness (`light`: the eclipse ball on screen).
+    pub fn draw_eclipse(&self, g: &Gfx, dark: f32, light: Option<Vec2>, t: f64) {
+        if let Viz::Split(v) = self {
+            v.draw_eclipse(g, dark, light, t);
+        }
+    }
+
+    /// Court camera move for this moment. Only some themes move it.
+    /// `turns`: 0 calm, 1 rolls up to 45°, 2 barrel rolls and flips.
+    pub fn court_cam(&self, cine: bool, turns: u8) -> CamFx {
         match self {
-            Viz::Split(v) => v.court_cam(cine),
-            _ => (0.0, 0.0, 0.0),
+            Viz::Split(v) => v.court_cam(cine, turns),
+            _ => CamFx::default(),
         }
     }
 }

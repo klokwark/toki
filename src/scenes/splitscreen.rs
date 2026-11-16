@@ -104,8 +104,11 @@ enum Mode {
     Chat,
     /// Chorus: one giant extruded word at a time.
     Slam,
-    /// Backing vocals: a notification card.
+    /// "(Just send the invite)": a notification card.
     Card,
+    /// Other ad-libs ("oh-ah-oh", "but, but, but", "playing split screen tonight"): a quieter
+    /// echo line above the sung one.
+    Echo,
 }
 
 #[derive(Clone)]
@@ -137,7 +140,7 @@ fn load_lines(entry: &SongEntry) -> Vec<Line> {
         if l != cur {
             cur = l;
             let mode = if backing {
-                Mode::Card
+                Mode::Echo
             } else {
                 match sec.as_str() {
                     "chorus" => Mode::Slam,
@@ -150,6 +153,11 @@ fn load_lines(entry: &SongEntry) -> Vec<Line> {
         let line = lines.last_mut().unwrap();
         line.end = line.end.max(e);
         line.words.push(Word { t, e, text: text.trim_matches(|c| c == '(' || c == ')').to_string() });
+    }
+    for l in lines.iter_mut() {
+        if l.mode == Mode::Echo && l.words.iter().any(|w| clean(&w.text) == "invite") {
+            l.mode = Mode::Card;
+        }
     }
     lines
 }
@@ -295,14 +303,6 @@ impl Batch {
         }
         self.i.extend_from_slice(&[k, k + 1, k + 2, k, k + 2, k + 3]);
     }
-    fn tri(&mut self, p: [Vec3; 3], c: [Color; 3]) {
-        self.room(3, 3);
-        let k = self.v.len() as u16;
-        for j in 0..3 {
-            self.v.push(vx(p[j], c[j]));
-        }
-        self.i.extend_from_slice(&[k, k + 1, k + 2]);
-    }
     /// Camera-facing line segment of world width `w`.
     fn line(&mut self, a: Vec3, b: Vec3, w: f32, ca: Color, cb: Color, eye: Vec3) {
         let d = b - a;
@@ -359,16 +359,6 @@ impl Cam {
     fn proj_view(&self) -> Mat4 {
         Mat4::from_scale(vec3(-1.0, 1.0, 1.0)) * Mat4::perspective_rh_gl(self.fovy, self.aspect, 0.1, 400.0) * Mat4::look_at_rh(self.pos, self.target, self.up)
     }
-    fn project(&self, p: Vec3, vw: f32, vh: f32) -> Vec2 {
-        let clip = self.proj_view() * p.extend(1.0);
-        let w = clip.w.max(0.0001);
-        let ndc = clip.truncate() / w;
-        vec2((ndc.x + 1.0) * 0.5 * vw, (1.0 - ndc.y) * 0.5 * vh)
-    }
-    fn scale_at(&self, p: Vec3, vh: f32) -> f32 {
-        let d = (p - self.pos).dot((self.target - self.pos).normalize()).max(0.05);
-        vh / (2.0 * (self.fovy / 2.0).tan() * d)
-    }
 }
 
 impl macroquad::camera::Camera for Cam {
@@ -411,16 +401,23 @@ fn bone(k: f32) -> Vec3 {
 
 fn build_feathers() -> Vec<Feather> {
     let mut out = Vec::new();
-    // rows: (count, length range, droop) — primaries fan off the outer arm.
-    let rows: [(usize, f32, f32, f32, f32); 3] = [(14, 1.4, 2.4, 0.26, -0.05), (16, 2.6, 4.4, 0.24, 0.1), (18, 3.6, 7.2, 0.22, 0.25)];
-    for (ri, (n, l0, l1, w, back)) in rows.iter().enumerate() {
+    // rows: (count, arm from, arm to, length range, width share, depth) — coverts in front
+    // short and dense, primaries long and fanning off the outer arm.
+    let rows: [(usize, f32, f32, f32, f32, f32, f32); 4] = [
+        (24, 0.03, 0.98, 1.1, 2.0, 0.3, -0.08),
+        (28, 0.03, 0.98, 2.2, 3.8, 0.26, 0.05),
+        (30, 0.05, 0.98, 3.2, 5.6, 0.23, 0.16),
+        (26, 0.4, 1.0, 4.8, 7.8, 0.2, 0.28),
+    ];
+    // Back rows first so the glass blends front over back.
+    for (ri, (n, a0, a1, l0, l1, w, back)) in rows.iter().enumerate().rev() {
         for i in 0..*n {
             let k = (i as f32 + 0.5) / *n as f32;
-            let base = bone(0.03 + 0.95 * k) + vec3(0.0, -0.2 * ri as f32, *back);
-            // Inner feathers hang down, the outer ones sweep out and lift at the tip.
-            let ang = lerp(-PI * 0.52, PI * 0.06, k.powf(1.6)) - (ri as f32 - 1.0) * 0.05;
+            let arm = lerp(*a0, *a1, k);
+            let base = bone(arm) + vec3(0.0, -0.18 * ri as f32, *back);
+            let ang = lerp(-PI * 0.53, PI * 0.07, arm.powf(1.6)) - (ri as f32 - 1.5) * 0.045 + (hash01(i as u64 * 7 + ri as u64, 9) - 0.5) * 0.05;
             let dir = vec3(ang.cos(), ang.sin(), 0.1 + 0.05 * ri as f32).normalize();
-            let len = lerp(*l0, *l1, (k * 1.15).min(1.0)) * (0.85 + 0.15 * (k * 7.0 + ri as f32).sin().abs());
+            let len = lerp(*l0, *l1, (arm * 1.1).min(1.0)) * (0.9 + 0.1 * hash01(i as u64 * 3 + ri as u64, 5));
             out.push(Feather { base, dir, len, width: *w * len, row: ri as u8, seed: hash01(i as u64 * 13 + ri as u64, 3) });
         }
     }
@@ -553,6 +550,68 @@ fn panes_for(l: &Layout, vw: f32, vh: f32) -> (Vec<Pane>, Vec<(Vec2, Vec2)>) {
     (panes, seams)
 }
 
+// ---------------------------------------------------------------- camera cues
+
+/// Camera moves tied to the words and the drops.
+#[derive(Default)]
+struct CamCues {
+    /// (start, duration, turns)
+    rolls: Vec<(f64, f32, f32)>,
+    /// (turn upside down, turn back)
+    flips: Vec<(f64, f64)>,
+    falls: Vec<f64>,
+    wobbles: Vec<f64>,
+    whips: Vec<(f64, f32)>,
+    side: Vec<f64>,
+    sinks: Vec<f64>,
+    aims: Vec<f64>,
+    freezes: Vec<f64>,
+    punches: Vec<f64>,
+}
+
+fn cam_cues(lines: &[Line], off: f64, beat: f64) -> CamCues {
+    let bar = |b: f64| off + b * beat * 4.0;
+    let mut c = CamCues::default();
+    let words: Vec<(f64, String, usize)> = lines.iter().enumerate().flat_map(|(li, l)| l.words.iter().map(move |w| (w.t, clean(&w.text), li))).collect();
+    for (i, (t, w, li)) in words.iter().enumerate() {
+        let prev = if i > 0 { words[i - 1].1.as_str() } else { "" };
+        match w.as_str() {
+            "up" if prev == "it" => {
+                // Upside down until "stop it".
+                let back = words[i..].iter().find(|x| x.1 == "stop").map(|x| x.0 + 0.45).unwrap_or(t + 1.6);
+                c.flips.push((t - 0.12, back));
+            }
+            "fell" => c.falls.push(*t),
+            "unstable" => c.wobbles.push(*t),
+            "quick" | "hit" => c.whips.push((*t, if w == "hit" { -1.0 } else { 1.0 })),
+            "trick" => c.whips.push((*t, 1.0)),
+            "side" => c.side.push(*t),
+            "dropping" => c.sinks.push(*t),
+            "aim" => c.aims.push(*t),
+            "between" => c.freezes.push(*t),
+            _ => {}
+        }
+        let _ = li;
+    }
+    // Barrel rolls: the bar before the first two drops, every "(playing split screen tonight)".
+    c.rolls.push((bar(27.0), (beat * 4.0) as f32, 1.0));
+    c.rolls.push((bar(51.0), (beat * 4.0) as f32, 1.0));
+    for l in lines {
+        let j: String = l.words.iter().map(|w| clean(&w.text)).collect::<Vec<_>>().join(" ");
+        if l.mode == Mode::Echo && j.contains("split screen") {
+            c.rolls.push((l.t, 1.1, 1.0));
+        }
+    }
+    // The last "split screen tonight": one slow turn to the end.
+    if let Some(l) = lines.iter().rev().find(|l| l.words.iter().any(|w| clean(&w.text) == "split")) {
+        c.rolls.push((l.t, 2.6, -1.0));
+    }
+    // The third drop lands upside down for two bars.
+    c.flips.push((bar(83.0) - 0.15, bar(85.0)));
+    c.punches.extend([bar(28.0), bar(52.0), bar(83.0)]);
+    c
+}
+
 // ---------------------------------------------------------------- frost
 
 /// Branching ice crystals growing in from the screen edges (unit square coordinates).
@@ -632,12 +691,10 @@ pub struct SplitLayer {
     /// Slam word impact (camera punch), 1 on a new chorus word.
     slam: f32,
     last_slam: usize,
-    feathers: Vec<Feather>,
+    gpu: super::splitgl::Gpu,
     motes: Vec<Mote>,
     rng: Rng,
-    mat_alpha: Material,
     mat_add: Material,
-    mat_glass: Material,
     rts: Vec<RenderTarget>,
     rt_size: (u32, u32),
     text_rt: Option<RenderTarget>,
@@ -648,7 +705,6 @@ pub struct SplitLayer {
     seam_gap: f32,
     frost: f32,
     night: f32,
-    msaa: i32,
     kw: Vec<(f64, Kw)>,
     between_t: Option<f64>,
     between_ts: Vec<f64>,
@@ -656,6 +712,11 @@ pub struct SplitLayer {
     temp_ts: Vec<f64>,
     /// When the last word ends (the panes merge for good).
     last_end: f64,
+    cam: CamCues,
+    /// Eclipse = signal lost: darkness now, when it switched off / back on.
+    dark: f32,
+    off_t: f64,
+    on_t: f64,
     /// Ice crystals for the bridge: (start, end, depth 0..1 along the growth).
     frost_lines: Vec<(Vec2, Vec2, f32)>,
     /// Song time of the first recorded frame (the edit's hook runs on video time).
@@ -663,14 +724,14 @@ pub struct SplitLayer {
 }
 
 impl SplitLayer {
-    pub fn new(entry: &SongEntry, g: &Gfx) -> SplitLayer {
+    pub fn new(entry: &SongEntry, _g: &Gfx) -> SplitLayer {
         let lines = load_lines(entry);
         let (kw, between_t, split_cues) = find_cues(&lines);
         let words_of = |w: &str| -> Vec<f64> { lines.iter().flat_map(|l| l.words.iter()).filter(|x| clean(&x.text).starts_with(w)).map(|x| x.t).collect() };
         let between_ts = words_of("between");
         let temp_ts = words_of("temperature");
         let last_end = lines.last().map(|l| l.end).unwrap_or(f64::MAX);
-        let alpha_b = BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::OneMinusValue(BlendValue::SourceAlpha));
+        let cam = cam_cues(&lines, entry.meta.offset, 60.0 / entry.meta.bpm.max(1.0));
         let add_b = BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::One);
         // Glyph warm-up: every face at the raster sizes the lyrics use.
         let mut chars: Vec<char> = lines.iter().flat_map(|l| l.words.iter().flat_map(|w| w.text.to_uppercase().chars().chain(w.text.to_lowercase().chars()).collect::<Vec<_>>())).collect();
@@ -698,12 +759,16 @@ impl SplitLayer {
             flash: 0.0,
             slam: 0.0,
             last_slam: usize::MAX,
-            feathers: build_feathers(),
+            gpu: {
+                let fs: Vec<super::splitgl::FeatherDef> = build_feathers()
+                    .iter()
+                    .map(|f| super::splitgl::FeatherDef { base: f.base, dir: f.dir, len: f.len, width: f.width, row: f.row as f32, seed: f.seed })
+                    .collect();
+                super::splitgl::Gpu::new(&fs)
+            },
             motes: Vec::new(),
             rng: Rng::new(0x5_1717),
-            mat_alpha: mat3(alpha_b, false),
             mat_add: mat3(add_b, false),
-            mat_glass: mat3(alpha_b, true),
             rts: Vec::new(),
             rt_size: (0, 0),
             text_rt: None,
@@ -713,13 +778,16 @@ impl SplitLayer {
             seam_gap: 0.0,
             frost: 0.0,
             night: 0.0,
-            msaa: g.msaa,
             kw,
             between_t,
             between_ts,
             split_cues,
             temp_ts,
             last_end,
+            cam,
+            dark: 0.0,
+            off_t: -100.0,
+            on_t: -100.0,
             frost_lines: build_frost(),
             edit_t0: std::cell::Cell::new(None),
         }
@@ -752,26 +820,122 @@ impl SplitLayer {
 
     /// Court camera for this moment: (yaw radians, lift, dolly). Small while it matters,
     /// bigger in the breaks; recordings get the cinematic version.
-    pub fn court_cam(&self, cine: bool) -> (f32, f32, f32) {
+    /// `turns`: 0 calm (EASY, NORMAL), 1 rolls and wobbles up to 45° (HARD, EXPERT), 2 the
+    /// full show — barrel rolls and the lane upside down (ULTRA).
+    pub fn court_cam(&self, cine: bool, turns: u8) -> super::visualizer::CamFx {
         let bar = self.bar_f(self.t);
         let (part, _, _, k) = part_at(bar);
-        let tt = self.t as f32;
-        let amp = if cine { 1.8 } else { 1.0 };
-        let (yaw, lift, dolly) = match part {
+        let t = self.t;
+        let tt = t as f32;
+        let amp = if cine { 1.6 } else { 1.0 };
+        let (mut yaw, mut lift, mut dolly) = match part {
             Part::Intro => ((tt * 0.23).sin() * 0.05, 0.25 * (1.0 - k), 0.45 * (1.0 - ease_out_cubic(k))),
-            Part::Verse => ((tt * 0.31).sin() * 0.045, 0.06 * (tt * 0.4).sin(), 0.05),
-            Part::Pre => ((tt * 0.37).sin() * 0.05, 0.08 - 0.1 * k, 0.05 - 0.1 * k),
-            Part::Verse2 => (-(tt * 0.31).sin() * 0.045, 0.0, -0.03),
-            Part::Refrain => ((tt * 0.2).sin() * 0.07, 0.18, 0.2),
-            Part::Build => (0.0, 0.1 * (1.0 - k), -0.12 * k),
-            Part::Chorus => ((tt * 0.5).sin() * 0.03, -0.04, -0.06 - 0.04 * self.slam),
-            Part::Post => ((bar * PI * 0.5).sin() * 0.04, 0.0, -0.03),
-            Part::Bridge => ((tt * 0.18).sin() * 0.08, 0.22, 0.25),
-            Part::Rise => ((tt * 0.6).sin() * 0.05 * k, 0.15 * (1.0 - k), 0.2 * (1.0 - k) - 0.1 * k),
-            Part::Outro => ((tt * 0.45).sin() * 0.05, -0.02, -0.05),
-            Part::Tail => ((tt * 0.2).sin() * 0.05, 0.1 * k, 0.3 * k),
+            Part::Verse => ((tt * 0.31).sin() * 0.05, 0.06 * (tt * 0.4).sin(), 0.05),
+            Part::Pre => ((tt * 0.37).sin() * 0.06, 0.08 - 0.12 * k, 0.05 - 0.12 * k),
+            Part::Verse2 => (-(tt * 0.31).sin() * 0.06, 0.0, -0.03),
+            Part::Refrain => ((tt * 0.2).sin() * 0.1, 0.24, 0.22),
+            Part::Build => (0.0, 0.1 * (1.0 - k), -0.15 * k),
+            Part::Chorus => ((tt * 0.5).sin() * 0.04, -0.04, -0.06 - 0.05 * self.slam),
+            Part::Post => ((bar * PI * 0.5).sin() * 0.05, 0.0, -0.03),
+            Part::Bridge => ((tt * 0.18).sin() * 0.1, 0.24, 0.26),
+            Part::Rise => ((tt * 0.6).sin() * 0.06 * k, 0.15 * (1.0 - k), 0.2 * (1.0 - k) - 0.1 * k),
+            Part::Outro => ((tt * 0.45).sin() * 0.06, -0.02, -0.06),
+            Part::Tail => ((tt * 0.2).sin() * 0.06, 0.1 * k, 0.3 * k),
         };
-        (yaw * amp, lift * amp, dolly * amp)
+        // Roll: a pendulum on the loud parts (one swing per bar), a slow drift elsewhere.
+        let mut roll = match part {
+            Part::Chorus | Part::Outro | Part::Post | Part::Verse2 => 3.5 * (bar * PI).sin(),
+            Part::Refrain | Part::Bridge => 2.0 * (tt * 0.3).sin(),
+            _ => 1.5 * (tt * 0.5).sin(),
+        };
+        let mut flip = 1.0f32;
+        let since = |x: f64| (t - x) as f32;
+        let c = &self.cam;
+        // "stuck in between": the camera freezes.
+        let frozen = c.freezes.iter().any(|f| (0.0..2.6).contains(&since(*f)));
+        if frozen {
+            yaw = 0.0;
+            roll = 0.0;
+        }
+        // Barrel rolls into the drops and on "(playing split screen tonight)" (ULTRA).
+        for (s0, dur, n) in c.rolls.iter().filter(|_| turns >= 2) {
+            let d = since(*s0);
+            if d >= 0.0 && d <= *dur {
+                roll += 360.0 * n * ease_in_out_cubic(d / dur);
+            }
+        }
+        // "I'll turn it UP" — the lane turns upside down — "just to STOP it" — and back (ULTRA).
+        for (down, up) in c.flips.iter().filter(|_| turns >= 2) {
+            let a = ease_in_out_cubic(clamp01(since(*down) / 0.4)) - ease_in_out_cubic(clamp01(since(*up) / 0.4));
+            if a > 0.0 {
+                flip = (PI * a).cos();
+            }
+        }
+        // "fell": the camera drops and tips.
+        for (i, f) in c.falls.iter().enumerate() {
+            let d = since(*f);
+            if (0.0..1.4).contains(&d) {
+                let env = (1.0 - (-d * 10.0).exp()) * (-d * 2.4).exp();
+                lift -= 0.45 * env;
+                roll += if i % 2 == 0 { 9.0 } else { -9.0 } * env;
+            }
+        }
+        // "unstable": a wobble.
+        for w in &c.wobbles {
+            let d = since(*w);
+            if (0.0..1.8).contains(&d) {
+                roll += 9.0 * (d * 13.0).sin() * (1.0 - d / 1.8);
+                yaw += 0.05 * (d * 9.0).cos() * (1.0 - d / 1.8);
+            }
+        }
+        // "too quick to hit, don't miss a trick": whips.
+        for (w, dir) in &c.whips {
+            let d = since(*w);
+            if (0.0..0.6).contains(&d) {
+                yaw += dir * 0.2 * (1.0 - (-d * 30.0).exp()) * (-d * 6.0).exp();
+            }
+        }
+        // "now I'm on the other side": the view swings across.
+        for w in &c.side {
+            let d = since(*w);
+            if (0.0..2.6).contains(&d) {
+                yaw -= 0.3 * (PI * d / 2.6).sin();
+                roll -= 6.0 * (PI * d / 2.6).sin();
+            }
+        }
+        // "temperature's dropping": the camera sinks toward the floor.
+        for w in &c.sinks {
+            let d = since(*w);
+            if (0.0..4.0).contains(&d) {
+                lift -= 0.32 * ease_in_out_cubic(clamp01(d / 1.4)) * (1.0 - ease_in_cubic(clamp01((d - 2.6) / 1.4)));
+            }
+        }
+        // "working on my aim": aim down sights.
+        for w in &c.aims {
+            let d = since(*w);
+            if (0.0..1.8).contains(&d) {
+                dolly -= 0.38 * ease_out_cubic(clamp01(d / 0.25)) * (1.0 - ease_in_cubic(clamp01((d - 1.2) / 0.6)));
+            }
+        }
+        // Drops: a punch in.
+        for w in &c.punches {
+            let d = since(*w);
+            if (0.0..1.0).contains(&d) {
+                dolly -= 0.3 * (-d * 5.0).exp();
+                roll += 4.0 * (-d * 4.0).exp() * (d * 20.0).sin();
+            }
+        }
+        match turns {
+            // EASY / NORMAL: a slow drift only.
+            0 => {
+                roll = 1.2 * (tt * 0.35).sin();
+                flip = 1.0;
+            }
+            // HARD / EXPERT: the wobbles, never past 45°.
+            1 => roll = roll.clamp(-45.0, 45.0),
+            _ => {}
+        }
+        super::visualizer::CamFx { yaw: yaw * amp, lift: lift * amp, dolly: dolly * amp, roll, flip }
     }
 
     pub fn update(&mut self, dt: f32, t: f64, song: &LoadedSong, _show: &Show, beat_len: f64, offset: f64) {
@@ -875,7 +1039,8 @@ impl SplitLayer {
         let want = (((w * 0.8) as u32).max(64), ((h * 0.8) as u32).max(64));
         if want != self.rt_size {
             self.rt_size = want;
-            self.rts = (0..4).map(|_| render_target_ex(want.0, want.1, RenderTargetParams { sample_count: self.msaa.clamp(1, 4), depth: true })).collect();
+            // Panes always render with 4x MSAA (the wings' edges and the models need it).
+            self.rts = (0..4).map(|_| render_target_ex(want.0, want.1, RenderTargetParams { sample_count: 4, depth: true })).collect();
             for rt in &self.rts {
                 rt.texture.set_filter(FilterMode::Linear);
             }
@@ -1030,7 +1195,7 @@ impl SplitLayer {
                 let since = bar - a;
                 let rush = if part == Part::Chorus { 1.0 - ease_out_cubic(clamp01(since * 0.75)) } else { 0.0 };
                 let ang = (t * 0.11).sin() * 0.5 + since * 0.035;
-                let dist = 31.0 + 2.0 * (t * 0.27).sin() + 26.0 * rush;
+                let dist = 38.0 + 2.0 * (t * 0.27).sin() + 26.0 * rush;
                 let h = 4.6 + 1.6 * (t * 0.17).sin() + 6.0 * rush;
                 Rig { pos: vec3(ang.sin() * dist, h, ang.cos() * dist), target: vec3(0.0, 3.0 + 2.0 * rush, 0.0), roll: (t * 0.21).sin() * 0.05, fov: 0.86 }
             }
@@ -1060,7 +1225,7 @@ impl SplitLayer {
                 let swap = if part == Part::Verse2 { -1.0 } else { 1.0 };
                 let s = side * swap;
                 let ang = s * (0.3 + 0.22 * (t * 0.21).sin());
-                let dist = 23.0 + 2.0 * (t * 0.13).cos();
+                let dist = 28.0 + 2.0 * (t * 0.13).cos();
                 let pos = vec3(s * 3.5 + ang.sin() * dist, 4.0 + 1.8 * (t * 0.17).sin(), ang.cos() * dist);
                 Rig { pos, target: vec3(s * 3.6, 3.4, -0.5), roll: s * 0.05 * (t * 0.3).sin(), fov: 0.9 }
             }
@@ -1104,182 +1269,93 @@ impl SplitLayer {
         vec3(s * q.x, q.y + 4.0, q.z)
     }
 
-    fn draw_wings(&self, b_glass: &mut Batch, b_add: &mut Batch, rig: &Rig, mirror: bool) {
-        let (open, flap) = self.wing_flap();
-        let eye = rig.pos;
-        let light = vec3((self.t as f32 * 0.4).sin() * 6.0, 14.0, 8.0);
-        let ych = if mirror { -1.0 } else { 1.0 };
-        let col_k = self.color_amt;
-        for s in [-1.0f32, 1.0] {
-            let pc = if s < 0.0 { P1 } else { P2 };
-            for f in &self.feathers {
-                let segs = 6;
-                // Bend backward along the feather, flutter at the tip.
-                let flutter = ((self.t as f32 * 2.3 + f.seed * 9.0).sin() * 0.06 + self.kick * 0.05) * (1.0 + f.row as f32 * 0.4);
-                let side_v = vec3(-f.dir.y, f.dir.x, 0.0);
-                let mut pts_l = Vec::with_capacity(segs + 1);
-                let mut pts_r = Vec::with_capacity(segs + 1);
-                let mut spine = Vec::with_capacity(segs + 1);
-                for j in 0..=segs {
-                    let k = j as f32 / segs as f32;
-                    let c = f.base + f.dir * (f.len * k) + vec3(0.0, 0.0, 0.25 + flutter) * k * k * f.len * 0.3;
-                    let w = f.width * (PI * k.min(0.97)).sin().powf(0.6) * (1.0 - 0.35 * k);
-                    let l = c + side_v * (w * 0.32);
-                    let r = c - side_v * (w * 0.68);
-                    let m = |p: Vec3| {
-                        let q = self.wing_point(s, p, open, flap);
-                        vec3(q.x, q.y * ych, q.z)
-                    };
-                    pts_l.push(m(l));
-                    pts_r.push(m(r));
-                    spine.push(m(c));
-                }
-                // Shading: fake glass — facing ratio + a moving highlight.
-                let n = (pts_r[segs / 2] - pts_l[segs / 2]).cross(spine[segs] - spine[0]).normalize_or_zero();
-                let to_eye = (eye - spine[segs / 2]).normalize_or_zero();
-                let to_light = (light - spine[segs / 2]).normalize_or_zero();
-                let facing = n.dot(to_eye).abs();
-                let spec = (n.dot((to_eye + to_light).normalize_or_zero())).abs().powf(18.0);
-                let rim = (1.0 - facing).powf(2.0);
-                let base_c = mix(mix(DEEP, COBALT, 0.5), pc, 0.25 + 0.25 * col_k);
-                let tip_c = mix(mix(CYAN, ICE, 0.55 + 0.15 * f.seed), WHITE, spec * 0.8);
-                let a_mul = if mirror { 0.2 } else { 1.0 };
-                let row_k = 0.75 + 0.12 * f.row as f32;
-                for j in 0..segs {
-                    let k0 = j as f32 / segs as f32;
-                    let k1 = (j + 1) as f32 / segs as f32;
-                    let c0 = alpha(mix(base_c, tip_c, (k0 * 0.9 + rim * 0.35).min(1.0)), (0.32 + 0.4 * k0) * a_mul * row_k);
-                    let c1 = alpha(mix(base_c, tip_c, (k1 * 0.9 + rim * 0.35).min(1.0)), (0.32 + 0.4 * k1) * a_mul * row_k);
-                    b_glass.quad([pts_l[j], pts_l[j + 1], pts_r[j + 1], pts_r[j]], [c0, c1, c1, c0]);
-                }
-                // Edges + spine light (additive): faint, brightest where the light catches.
-                let e = alpha(mix(pc, ICE, 0.6 + 0.4 * spec), (0.1 + 0.25 * rim + 0.7 * spec) * a_mul * (0.8 + 0.6 * self.kick * col_k));
-                let w = 0.03 + 0.015 * f.row as f32;
-                for j in 1..segs {
-                    b_add.line(pts_r[j], pts_r[j + 1], w, e, alpha(e, e.a * 0.4), eye);
-                }
-                let sc = alpha(ICE, 0.22 * a_mul);
-                b_add.line(spine[0], spine[segs - 1], w * 0.7, sc, alpha(sc, 0.0), eye);
-            }
-            // The arm itself: a bright bone of light.
-            let mut prev = None;
-            for j in 0..=20 {
-                let k = j as f32 / 20.0;
-                let q = self.wing_point(s, bone(k), open, flap);
-                let q = vec3(q.x, q.y * ych, q.z);
-                if let Some(p) = prev {
-                    let c = alpha(mix(ICE, pc, k), (0.9 - 0.4 * k) * smoothstep(0.0, 0.35, k) * if mirror { 0.2 } else { 1.0 });
-                    b_add.line(p, q, 0.14 - 0.08 * k, c, c, eye);
-                }
-                prev = Some(q);
-            }
+    /// The props floating around the wings (Poly Haven models, CC0).
+    fn scene_models(&self) -> Vec<super::splitgl::Placed> {
+        use super::splitgl::{Placed, GAMEPAD, ROCK_A, ROCK_B, SOFA, TV1, TV2};
+        let t = self.t as f32;
+        let bob = |ph: f32, a: f32| (t * 0.55 + ph).sin() * a;
+        let mut v = Vec::new();
+        // The players' controllers: giant, flanking the wings, rim-lit in their colours.
+        for (s, col) in [(-1.0f32, P1), (1.0, P2)] {
+            v.push(Placed {
+                model: GAMEPAD,
+                pos: vec3(s * 17.0, 7.0 + bob(s, 0.5) + 0.25 * self.kick * self.color_amt, -2.0),
+                rot: vec3(PI * 0.5 - 0.25, -s * 0.38 + 0.06 * (t * 0.3 + s).sin(), s * 0.1 + 0.05 * (t * 0.4).sin()),
+                scale: 8.5,
+                tint: hex(0xd8e2ff),
+                rim: alpha(col, 1.4),
+                emissive: 0.04 + 0.12 * self.kick * self.color_amt,
+            });
         }
+        // Couch on a floating rock (P1 side) facing a CRT on the other side of the seam.
+        let isl = vec3(-24.0, 2.0 + bob(0.7, 0.4), -20.0);
+        v.push(Placed { model: ROCK_B, pos: isl, rot: vec3(PI, 0.6, 0.0), scale: 15.0, tint: hex(0x8090b8), rim: alpha(P1, 0.5), emissive: 0.0 });
+        v.push(Placed { model: SOFA, pos: isl + vec3(0.0, 5.6, 0.0), rot: vec3(0.0, 0.95, 0.0), scale: 6.5, tint: hex(0xc8d4ff), rim: alpha(P1, 0.9), emissive: 0.0 });
+        v.push(Placed { model: TV2, pos: vec3(24.0, 5.5 + bob(2.0, 0.6), -18.0), rot: vec3(0.05, -0.9, 0.04 * (t * 0.3).sin()), scale: 7.5, tint: hex(0xc8d4ff), rim: alpha(P2, 0.9), emissive: 0.05 });
+        v.push(Placed { model: TV1, pos: vec3(30.0, 21.0 + bob(3.0, 0.8), -52.0), rot: vec3(0.25 * (t * 0.13).sin(), -0.5 + t * 0.05, 0.2), scale: 6.0, tint: hex(0xb8c6ff), rim: alpha(CYAN, 0.6), emissive: 0.05 });
+        // Moon rocks drifting in the dark.
+        let rocks: [(f32, f32, f32, f32, usize); 9] = [
+            (-38.0, 12.0, -40.0, 9.0, ROCK_A),
+            (36.0, 16.0, -44.0, 11.0, ROCK_B),
+            (-48.0, 3.0, -2.0, 7.0, ROCK_A),
+            (50.0, 9.0, 6.0, 8.0, ROCK_A),
+            (14.0, 24.0, -60.0, 12.0, ROCK_B),
+            (-20.0, 28.0, -64.0, 10.0, ROCK_A),
+            (40.0, 2.0, -26.0, 6.0, ROCK_B),
+            (-6.0, 32.0, -38.0, 5.0, ROCK_A),
+            (24.0, 30.0, -30.0, 4.0, ROCK_B),
+        ];
+        for (i, (x, y, z, sc, m)) in rocks.iter().enumerate() {
+            let ph = i as f32 * 1.7;
+            v.push(Placed {
+                model: *m,
+                pos: vec3(*x, y + bob(ph, 0.8), *z),
+                rot: vec3(ph + t * 0.03, ph * 2.0 + t * 0.05, ph * 0.5),
+                scale: *sc,
+                tint: hex(0x7d8cb4),
+                rim: alpha(if *x < 0.0 { P1 } else { P2 }, 0.45),
+                emissive: 0.0,
+            });
+        }
+        v
     }
 
     fn render_pane(&self, g: &Gfx, rt: &RenderTarget, rig: &Rig, aspect: f32, who: usize) {
-        let (vw, vh) = (g.vw, g.vh);
         let cam = rig.cam(aspect, Some(rt.render_pass.clone()));
-        // ---- 2D sky first (no depth).
-        set_camera(&crate::gfx::rt_cam(rt, vw, vh));
-        clear_background(NAVY);
-        let horizon = cam.project(rig.pos + vec3(rig.target.x - rig.pos.x, 0.0, rig.target.z - rig.pos.z).normalize_or_zero() * 400.0 + vec3(0.0, -rig.pos.y, 0.0), vw, vh);
-        let hy = horizon.y.clamp(-vh, vh * 2.0);
-        let top = mix(NAVY, hex(0x050b24), self.night);
-        let mid = mix(mix(DEEP, hex(0x0b2a7a), self.color_amt), hex(0x071233), self.night * 0.7);
-        draw::grad_v(Rect::new(-vw, hy - vh * 1.6, vw * 3.0, vh * 1.6), top, mid);
-        draw::grad_v(Rect::new(-vw, hy, vw * 3.0, vh * 1.6), hex(0x030814), NAVY);
-        g.additive(true);
-        // Stars (fixed directions far away).
-        let mut rng = Rng::new(77);
-        for i in 0..140 {
-            let th = rng.range(0.0, TAU);
-            let ph = rng.range(0.05, 1.2);
-            let dir = vec3(th.cos() * ph.cos(), ph.sin(), th.sin() * ph.cos());
-            let p = rig.pos + dir * 300.0;
-            let fwd = (rig.target - rig.pos).normalize_or_zero();
-            if dir.dot(fwd) < 0.1 {
-                continue;
-            }
-            let s = cam.project(p, vw, vh);
-            let tw = 0.5 + 0.5 * (self.t as f32 * (1.0 + (i % 5) as f32) + i as f32).sin();
-            draw::glow_raw(g, s, 3.0 + 4.0 * tw, alpha(mix(ICE, P2, (i % 3) as f32 * 0.3), 0.35 + 0.4 * tw));
-        }
-        // Horizon glow + moon behind the wings.
-        draw::glow_ellipse_raw(g, vec2(vw / 2.0, hy), vw * 0.9, 120.0 + 80.0 * self.bass, alpha(mix(COBALT, CYAN, self.color_amt * 0.4), 0.35 + 0.25 * self.energy));
-        let moon = cam.project(vec3(0.0, 10.0, -70.0), vw, vh);
-        let ms = cam.scale_at(vec3(0.0, 10.0, -70.0), vh);
-        draw::glow_raw(g, moon, ms * 26.0 * (1.0 + 0.08 * self.bass), alpha(mix(AZURE, ICE, 0.3), 0.32 + 0.2 * self.color_amt));
-        draw::glow_raw(g, moon, ms * 9.0, alpha(ICE, 0.45));
-        g.additive(false);
-
-        // ---- 3D.
+        let beat_ph = ((self.t - self.off) / self.beat) as f32;
+        let (open, flap) = self.wing_flap();
+        let base_of = |pc: Color| mix(mix(DEEP, COBALT, 0.5), pc, 0.25 + 0.25 * self.color_amt);
+        // ---- GPU: sky, reflections, floor, props, glass wings (static buffers).
+        let frame = super::splitgl::Frame {
+            view_proj: Mat4::from_scale(vec3(1.0, -1.0, 1.0)) * cam.proj_view(),
+            eye: rig.pos,
+            time: self.t as f32,
+            kick: self.kick,
+            energy: self.energy,
+            color_amt: self.color_amt,
+            night: self.night,
+            beat_wave_z: 30.0 - beat_ph.rem_euclid(1.0) * 60.0,
+            sky_yaw: 0.08 + self.t as f32 * 0.0012,
+            p1: P1,
+            p2: P2,
+            open,
+            flap,
+            wing_base: [base_of(P1), base_of(P2)],
+            wing_tip: mix(CYAN, ICE, 0.6),
+            light: vec3((self.t as f32 * 0.4).sin() * 6.0, 14.0, 8.0),
+        };
+        self.gpu.draw(rt.render_pass.raw_miniquad_id(), &frame, &self.scene_models());
+        // ---- Light on top (macroquad batches, depth-tested against the GPU pass).
         set_camera(&cam);
         let (right, upv) = rig.basis();
         let eye = rig.pos;
-        let beat_ph = ((self.t - self.off) / self.beat) as f32;
-        // Floor: dark glass plate.
-        gl_use_material(&self.mat_alpha);
-        let mut b = Batch::new(None);
-        let fl = 120.0;
-        b.quad([vec3(-fl, 0.0, -fl), vec3(fl, 0.0, -fl), vec3(fl, 0.0, fl), vec3(-fl, 0.0, fl)], [alpha(hex(0x030a1c), 0.9); 4]);
-        b.flush();
-        // Reflections of the wings + halo in the floor (drawn flipped, faint).
-        let mut bg = Batch::new(None);
-        let mut ba = Batch::new(None);
-        self.draw_wings(&mut bg, &mut ba, rig, true);
-        bg.flush();
         gl_use_material(&self.mat_add);
-        ba.flush();
-        // Grid lines (additive), fading with distance; a light wave rolls in every beat.
-        let mut grid = Batch::new(None);
-        let gc = mix(COBALT, CYAN, self.color_amt * 0.5);
-        let wave_z = 30.0 - (beat_ph.rem_euclid(1.0)) * 60.0;
-        for i in -30..=30 {
-            let x = i as f32 * 2.0;
-            let c = if i < 0 { mix(gc, P1, 0.4) } else { mix(gc, P2, 0.4) };
-            let a = 0.22 * (1.0 - (x.abs() / 60.0)).max(0.0);
-            grid.line(vec3(x, 0.01, -80.0), vec3(x, 0.01, 40.0), 0.05, alpha(c, 0.0), alpha(c, a), eye);
-        }
-        for j in 0..40 {
-            let z = 40.0 - j as f32 * 3.0;
-            let near = (1.0 - (z - wave_z).abs() / 3.0).max(0.0);
-            let a = 0.16 * (1.0 - j as f32 / 40.0) + near * 0.55 * (0.4 + self.energy);
-            grid.line(vec3(-60.0, 0.01, z), vec3(60.0, 0.01, z), 0.05 + near * 0.12, alpha(gc, a), alpha(gc, a), eye);
-        }
-        grid.flush();
-        // Pylons: glass slabs lining the avenue, P1 on the left, P2 on the right.
-        gl_use_material(&self.mat_alpha);
-        let mut slab = Batch::new(None);
         let mut edge = Batch::new(None);
-        for i in 0..10 {
-            for s in [-1.0f32, 1.0] {
-                let z = -54.0 + i as f32 * 9.0;
-                let x = s * (14.0 + (i % 3) as f32 * 2.0);
-                let h = 9.0 + ((i * 7 + if s < 0.0 { 3 } else { 0 }) % 5) as f32 * 2.2 + self.spectrum[(i * 3) % BANDS] * 3.0;
-                let w = 1.2;
-                let pc = if s < 0.0 { P1 } else { P2 };
-                let body = alpha(mix(hex(0x07173f), pc, 0.08), 0.55);
-                let topc = alpha(mix(hex(0x0b2466), pc, 0.25), 0.35);
-                let c = [vec3(x - w, 0.0, z - w), vec3(x + w, 0.0, z - w), vec3(x + w, 0.0, z + w), vec3(x - w, 0.0, z + w)];
-                for e in 0..4 {
-                    let a = c[e];
-                    let bb = c[(e + 1) % 4];
-                    slab.quad([a, bb, bb + vec3(0.0, h, 0.0), a + vec3(0.0, h, 0.0)], [body, body, topc, topc]);
-                }
-                let lit = 0.35 + 0.65 * self.kick * self.color_amt + 0.3 * self.spectrum[(i * 5 + 2) % BANDS];
-                for e in 0..4 {
-                    let a = c[e];
-                    edge.line(a, a + vec3(0.0, h, 0.0), 0.06, alpha(pc, 0.1), alpha(mix(pc, ICE, 0.4), 0.7 * lit), eye);
-                    edge.line(a + vec3(0.0, h, 0.0), c[(e + 1) % 4] + vec3(0.0, h, 0.0), 0.08, alpha(ICE, 0.8 * lit), alpha(ICE, 0.8 * lit), eye);
-                }
-            }
-        }
-        slab.flush();
-        // Halo: a loading ring over the wings; fills up as the invite goes out.
+        // Halo: a loading ring over the wings.
         let halo_c = vec3(0.0, 11.6, -3.0);
         let hr = 3.0 + 0.25 * self.bass;
         let spin = self.t as f32 * (0.6 + 1.4 * self.color_amt);
-        let segs = 72;
+        let segs = 96;
         let tilt = 0.35 + 0.1 * (self.t as f32 * 0.3).sin();
         let ring_p = |a: f32, r: f32| halo_c + vec3(a.cos() * r, a.sin() * r * tilt.cos(), a.sin() * r * tilt.sin());
         for i in 0..segs {
@@ -1287,23 +1363,28 @@ impl SplitLayer {
             let a1 = (i + 1) as f32 / segs as f32 * TAU;
             let k = ((a0 - spin).rem_euclid(TAU)) / TAU;
             let c = alpha(mix(P1, P2, (a0 / TAU * 2.0 - 1.0).abs()), 0.25 + 0.75 * k.powf(3.0));
-            edge.line(ring_p(a0, hr), ring_p(a1, hr), 0.16 + 0.1 * k, c, c, eye);
-            if i % 6 == 0 {
+            edge.line(ring_p(a0, hr), ring_p(a1, hr), 0.12 + 0.08 * k, c, c, eye);
+            if i % 8 == 0 {
                 let tc = alpha(ICE, 0.4 + 0.5 * self.hat);
-                edge.line(ring_p(a0, hr * 0.86), ring_p(a0, hr * 0.8), 0.08, tc, tc, eye);
+                edge.line(ring_p(a0, hr * 0.86), ring_p(a0, hr * 0.8), 0.06, tc, tc, eye);
             }
         }
-        gl_use_material(&self.mat_add);
+        // The arms of the wings: bright bones of light.
+        for s in [-1.0f32, 1.0] {
+            let pc = if s < 0.0 { P1 } else { P2 };
+            let mut prev = None;
+            for j in 0..=32 {
+                let k = j as f32 / 32.0;
+                let q = self.wing_point(s, bone(k), open, flap);
+                if let Some(p) = prev {
+                    let c = alpha(mix(ICE, pc, k), (0.85 - 0.4 * k) * smoothstep(0.0, 0.35, k));
+                    edge.line(p, q, 0.12 - 0.07 * k, c, c, eye);
+                }
+                prev = Some(q);
+            }
+        }
         edge.flush();
-        // Wings (glass body with depth, then additive light).
-        gl_use_material(&self.mat_glass);
-        let mut wg = Batch::new(None);
-        let mut wa = Batch::new(None);
-        self.draw_wings(&mut wg, &mut wa, rig, false);
-        wg.flush();
-        gl_use_material(&self.mat_add);
-        wa.flush();
-        // Motes.
+        // Motes + orbs.
         let mut mb = Batch::new(Some(g.tex_glow.clone()));
         for m in &self.motes {
             let life = m.life / m.max;
@@ -1312,20 +1393,23 @@ impl SplitLayer {
             let sz = m.size * if m.kind == 1 { 1.0 + 2.0 * (1.0 - life) } else { 1.0 };
             mb.sprite(m.pos, sz * 3.0, c, right, upv);
         }
-        // Light orbs on the wing tips and the halo centre.
-        let (open, flap) = self.wing_flap();
         for s in [-1.0f32, 1.0] {
             let tip = self.wing_point(s, bone(1.0), open, flap);
-            mb.sprite(tip, 1.4 + 1.0 * self.kick, alpha(if s < 0.0 { P1 } else { P2 }, 0.75), right, upv);
+            mb.sprite(tip, 1.4 + 1.0 * self.kick, alpha(if s < 0.0 { P1 } else { P2 }, 0.7), right, upv);
         }
-        mb.sprite(halo_c, 2.6 + 1.6 * self.bass, alpha(ICE, 0.25 + 0.35 * self.color_amt), right, upv);
+        mb.sprite(halo_c, 2.4 + 1.4 * self.bass, alpha(ICE, 0.22 + 0.3 * self.color_amt), right, upv);
         mb.flush();
         gl_use_default_material();
-        let _ = who;
+        let _ = (who, g);
     }
 
     /// Composite a texture over polygon `poly` (virtual coords); the texture shows `bb`.
     fn composite(poly: &[Vec2], bb: Rect, tex: &Texture2D, tint: Color, shift: Vec2) {
+        Self::composite_m(poly, bb, tex, tint, shift, None);
+    }
+
+    /// `mirror_y`: draw mirrored about this y (the world layer is upside down; keep it readable).
+    fn composite_m(poly: &[Vec2], bb: Rect, tex: &Texture2D, tint: Color, shift: Vec2, mirror_y: Option<f32>) {
         if poly.len() < 3 {
             return;
         }
@@ -1333,7 +1417,8 @@ impl SplitLayer {
         for p in poly {
             let q = *p - shift;
             let uv = vec2((q.x - bb.x) / bb.w, (q.y - bb.y) / bb.h);
-            let mut vt = vx(vec3(p.x, p.y, 0.0), tint);
+            let y = mirror_y.map(|m| 2.0 * m - p.y).unwrap_or(p.y);
+            let mut vt = vx(vec3(p.x, y, 0.0), tint);
             vt.uv = uv;
             v.push(vt);
         }
@@ -1359,7 +1444,7 @@ impl SplitLayer {
             let aspect = p.bb.w / p.bb.h;
             self.render_pane(g, rt, &rig, aspect, p.who);
         }
-        g.resume_scene();
+        g.upright_scene();
         draw_rectangle(-400.0, -400.0, vw + 800.0, vh + 800.0, NAVY);
         // The target is drawn over the full virtual screen in pane space → map bb to 0..1.
         for p in &panes {
@@ -1401,16 +1486,20 @@ impl SplitLayer {
         for (a, b) in &seams {
             let dir = (*b - *a).normalize_or_zero();
             let nrm = vec2(-dir.y, dir.x);
-            let w = 1.5 + lay.gap * 0.45 + 2.5 * self.kick;
+            let w = 1.5 + 2.0 * self.kick;
+            // A wide gap shows the dark between the panes, lit only at both edges.
+            let edges: Vec<f32> = if lay.gap > 8.0 { vec![-lay.gap * 0.5, lay.gap * 0.5] } else { vec![0.0] };
             let steps = 24;
-            for i in 0..steps {
-                let p0 = *a + (*b - *a) * (i as f32 / steps as f32);
-                let p1 = *a + (*b - *a) * ((i + 1) as f32 / steps as f32);
-                let clear = |p: Vec2| smoothstep(70.0, 260.0, (p - spawn).length()) * if p.y > spawn.y { 0.35 } else { 1.0 };
-                let (k0, k1) = (clear(p0), clear(p1));
-                for (col, ww, al) in [(P1, w * 7.0, 0.12), (P2, w * 3.0, 0.22), (ICE, w, 0.85)] {
-                    let o = nrm * ww * 0.5;
-                    draw::quad([p0 - o, p1 - o, p1 + o, p0 + o], [alpha(col, al * k0), alpha(col, al * k1), alpha(col, al * k1), alpha(col, al * k0)]);
+            for off in edges {
+                for i in 0..steps {
+                    let p0 = *a + (*b - *a) * (i as f32 / steps as f32) + nrm * off;
+                    let p1 = *a + (*b - *a) * ((i + 1) as f32 / steps as f32) + nrm * off;
+                    let clear = |p: Vec2| smoothstep(70.0, 260.0, (p - spawn).length()) * if p.y > spawn.y { 0.35 } else { 1.0 };
+                    let (k0, k1) = (clear(p0), clear(p1));
+                    for (col, ww, al) in [(P1, w * 6.0, 0.1), (P2, w * 2.5, 0.18), (ICE, w, 0.7)] {
+                        let o = nrm * ww * 0.5;
+                        draw::quad([p0 - o, p1 - o, p1 + o, p0 + o], [alpha(col, al * k0), alpha(col, al * k1), alpha(col, al * k1), alpha(col, al * k0)]);
+                    }
                 }
             }
         }
@@ -1500,19 +1589,32 @@ impl SplitLayer {
         let space = draw::measure(g, f, " ", size, 0.0);
         let widths: Vec<f32> = words.iter().map(|w| draw::measure(g, f, w, size, 0.02)).collect();
         // Wrap into rows that fit.
-        let max_w = vw * if g.vh > g.vw { 0.88 } else { 0.78 };
-        let mut rows: Vec<Vec<usize>> = vec![Vec::new()];
-        let mut rw = 0.0;
-        for (i, w) in widths.iter().enumerate() {
-            if rw + w > max_w && !rows.last().unwrap().is_empty() {
-                rows.push(Vec::new());
-                rw = 0.0;
+        // Centre column (the HUD owns the top corners); at most two rows.
+        let max_w = vw * if g.vh > g.vw { 0.88 } else { 0.6 };
+        let wrap = |widths: &[f32], space: f32| {
+            let mut rows: Vec<Vec<usize>> = vec![Vec::new()];
+            let mut rw = 0.0;
+            for (i, w) in widths.iter().enumerate() {
+                if rw + w > max_w && !rows.last().unwrap().is_empty() {
+                    rows.push(Vec::new());
+                    rw = 0.0;
+                }
+                rows.last_mut().unwrap().push(i);
+                rw += w + space;
             }
-            rows.last_mut().unwrap().push(i);
-            rw += w + space;
-        }
+            rows
+        };
+        let mut rows = wrap(&widths, space);
+        let (size, widths, space) = if rows.len() > 2 {
+            let k = 0.78;
+            let w2: Vec<f32> = widths.iter().map(|w| w * k).collect();
+            rows = wrap(&w2, space * k);
+            (size * k, w2, space * k)
+        } else {
+            (size, widths, space)
+        };
         let row_h = size * 1.25;
-        let y0 = y - (rows.len() as f32 - 1.0) * row_h * 0.5;
+        let y0 = (y - (rows.len() as f32 - 1.0) * row_h * 0.5).max(if g.vh > g.vw { y - row_h } else { 150.0 });
         for (ri, row) in rows.iter().enumerate() {
             let total: f32 = row.iter().map(|i| widths[*i]).sum::<f32>() + space * (row.len().saturating_sub(1)) as f32;
             let mut x = vw / 2.0 - total / 2.0;
@@ -1529,7 +1631,11 @@ impl SplitLayer {
                 let sung = t <= w.e + 0.1;
                 let col = if sung { mix(ICE, WHITE, 1.0 - k) } else { mix(ICE, AZURE, clamp01(((t - w.e) as f32) * 2.0) * 0.45) };
                 let dy = (1.0 - k) * size * 0.45;
-                draw::text_t(g, f, &words[i], x, yy + dy, size, 0.02, alpha(col, fade * k), Align::Left);
+                // Leaving: the line splits down the seam, each half sliding to its side.
+                let out = 1.0 - fade;
+                let mid = x + widths[i] / 2.0 - vw / 2.0;
+                let dx = mid.signum() * ease_in_cubic(out) * vw * 0.25;
+                draw::text_t(g, f, &words[i], x + dx, yy + dy, size, 0.02, alpha(col, fade * k), Align::Left);
                 if k < 1.0 {
                     g.additive(true);
                     draw_rectangle(x - 4.0, yy + dy + size * 0.42, widths[i] + 8.0, 3.0, alpha(CYAN, fade * (1.0 - k)));
@@ -1543,7 +1649,7 @@ impl SplitLayer {
     fn draw_chat(&self, g: &Gfx, t: f64) {
         // Chat log: the refrain lines that started, newest at the bottom.
         let vw = g.vw;
-        let shown: Vec<&Line> = self.lines.iter().filter(|l| l.mode == Mode::Chat && l.t <= t + 0.05 && t < l.end + 4.0).collect();
+        let shown: Vec<&Line> = self.lines.iter().filter(|l| l.mode == Mode::Chat && l.t <= t + 0.05 && t < l.end + 3.0).collect();
         if shown.is_empty() {
             return;
         }
@@ -1552,7 +1658,11 @@ impl SplitLayer {
         let row_h = 44.0;
         let n = shown.len().min(5);
         let last = shown[shown.len() - 1];
-        let fade_out = 1.0 - clamp01(((t - last.end) as f32 - 2.5) / 1.0);
+        // Closes when the refrain is over: a little after its last line, or when the next
+        // sung line starts, whichever comes first.
+        let next = self.lines.iter().find(|l| l.t > last.t && l.mode != Mode::Chat).map(|l| l.t).unwrap_or(f64::MAX);
+        let close = (last.end + 2.5).min(next - 0.4);
+        let fade_out = 1.0 - clamp01(((t - close) as f32) / 0.4);
         let fade_in = clamp01(((t - shown[0].t) as f32 + 0.3) / 0.3);
         let a = fade_in * fade_out;
         let h = 56.0 + n as f32 * row_h;
@@ -1581,52 +1691,133 @@ impl SplitLayer {
         }
     }
 
+    /// Chorus: kinetic type. One giant extruded word at a time, each with its own entrance
+    /// (slam, fly in from its player's side, card flip, drop and bounce) and keyword moves
+    /// ("fell" falls, "time" spins, "leave" slides away, "head" wobbles, "next to me" pull
+    /// together); the word before shrinks into the line below; the line splits apart when done.
     fn draw_slam(&self, g: &Gfx, t: f64) {
         let Some((li, wi)) = self.slam_word(t) else { return };
         let l = &self.lines[li];
-        let w = &l.words[wi];
         let vw = g.vw;
-        let age = (t - w.t) as f32;
-        let text = w.text.to_uppercase();
+        let base_y = lyr_layout(g).2;
         let f = F::Disp(BUNGEE);
-        let mut size: f32 = 190.0;
-        let tw = draw::measure(g, f, &text, size, 0.0);
-        if tw > vw * 0.86 {
-            size *= vw * 0.86 / tw;
-        }
-        let pop = 1.0 + 0.35 * (1.0 - ease_out_back(clamp01(age / 0.16)));
-        let size = size * pop;
-        let y = lyr_layout(g).2;
-        let x = vw / 2.0;
-        let fade = 1.0 - clamp01(((t - l.end) as f32 - 0.25) / 0.35);
-        // Extrusion: stacked copies sliding toward a vanishing point, deep blue to bright.
-        let layers = 12;
-        let vp = vec2(vw / 2.0, y + 265.0);
-        for i in (1..=layers).rev() {
-            let k = i as f32 / layers as f32;
-            let p = vec2(x, y) + (vp - vec2(x, y)) * (k * 0.075);
-            let c = mix(COBALT, DEEP, k);
-            draw::text_t(g, f, &text, p.x, p.y, size * (1.0 - k * 0.04), 0.0, alpha(c, fade), Align::Center);
-        }
-        // Face: ice gradient + white flash as it lands.
-        let flash = 1.0 - clamp01(age / 0.18);
-        draw::text_grad(g, f, &text, x, y, size, 0.0, mix(WHITE, ICE, 1.0 - flash), mix(CYAN, WHITE, flash), 0.0, Align::Center);
-        g.additive(true);
-        draw::glow_ellipse_raw(g, vec2(x, y), size * 2.6, size * 0.8, alpha(AZURE, 0.25 * fade + 0.3 * flash));
-        g.additive(false);
-        // The whole line underneath, karaoke style.
+        let line_out = clamp01(((t - l.end) as f32 - 0.2) / 0.45);
+        // ---- the karaoke line underneath (collects the words; splits apart at the end)
         let small = 30.0;
         let ff = F::Disp(ZEN);
         let full: Vec<String> = l.words.iter().map(|w| w.text.to_uppercase()).collect();
-        let joined = full.join(" ");
-        let jw = draw::measure(g, ff, &joined, small, 0.06);
-        let mut xx = vw / 2.0 - jw / 2.0;
+        let sp = draw::measure(g, ff, " ", small, 0.06);
+        let widths: Vec<f32> = full.iter().map(|s| draw::measure(g, ff, s, small, 0.06)).collect();
+        let total: f32 = widths.iter().sum::<f32>() + sp * (full.len().saturating_sub(1)) as f32;
+        let ly = base_y + 150.0;
+        let mut xx = vw / 2.0 - total / 2.0;
+        let mut slots = Vec::with_capacity(full.len());
         for (i, s) in full.iter().enumerate() {
-            let ww = draw::measure(g, ff, s, small, 0.06);
+            let mid = xx + widths[i] / 2.0;
+            slots.push(mid);
             let sung = t >= l.words[i].t - 0.02;
-            let c = if i == wi { CYAN } else if sung { ICE } else { alpha(ICE, 0.3) };
-            draw::text_t(g, ff, s, xx, y + 150.0, small, 0.06, alpha(c, fade * c.a), Align::Left);
-            xx += ww + draw::measure(g, ff, " ", small, 0.06);
+            let split = (mid - vw / 2.0).signum() * ease_in_cubic(line_out) * vw * 0.35;
+            let c = if i == wi && line_out <= 0.0 { CYAN } else if sung { ICE } else { alpha(ICE, 0.25) };
+            draw::text_t(g, ff, s, xx + split, ly, small, 0.06, alpha(c, c.a * (1.0 - line_out)), Align::Left);
+            xx += widths[i] + sp;
+        }
+        if line_out >= 1.0 {
+            return;
+        }
+        // ---- the word before: shrinks down into its slot in the line
+        if wi > 0 {
+            let pw = &l.words[wi - 1];
+            let k = clamp01(((t - l.words[wi].t) as f32) / 0.18);
+            if k < 1.0 {
+                let p = vec2(lerp(vw / 2.0, slots[wi - 1], ease_in_cubic(k)), lerp(base_y, ly, ease_in_cubic(k)));
+                draw::text_rot(g, f, &pw.text.to_uppercase(), p.x, p.y, lerp(150.0, small, ease_in_cubic(k)), 0.0, alpha(ICE, 1.0 - k * 0.6));
+            }
+        }
+        // ---- the word now
+        let w = &l.words[wi];
+        let age = (t - w.t) as f32;
+        let dur = ((w.e - w.t) as f32).max(0.15);
+        let text = w.text.to_uppercase();
+        let key = clean(&w.text);
+        let mut size: f32 = 190.0;
+        let tw = draw::measure(g, f, &text, size, 0.0);
+        if tw > vw * 0.82 {
+            size *= vw * 0.82 / tw;
+        }
+        let side = if (li + wi) % 2 == 0 { -1.0 } else { 1.0 };
+        let mut pos = vec2(vw / 2.0, base_y);
+        let mut rot = 0.0f32;
+        let mut sx = 1.0f32; // horizontal squash (card flip)
+        let mut scale = 1.0f32;
+        let enter = clamp01(age / 0.2);
+        match key.as_str() {
+            "fell" => {
+                // Lands, then drops out of the frame, tumbling.
+                let fall = clamp01((age - 0.25) / dur.max(0.4));
+                pos.y += ease_in_cubic(fall) * 520.0;
+                rot = ease_in_cubic(fall) * 0.6 * side;
+                scale = 1.0 + 0.4 * (1.0 - ease_out_back(enter));
+            }
+            "time" | "night" => {
+                rot = (1.0 - ease_out_back(enter)) * PI * 2.0 * side;
+                scale = 0.6 + 0.4 * ease_out_back(enter) + 0.06 * (age * 4.0).sin().abs();
+            }
+            "leave" => {
+                pos.x += ease_in_cubic(clamp01((age - 0.2) / dur.max(0.35))) * vw * 0.6 * side;
+                scale = 1.0 + 0.3 * (1.0 - ease_out_back(enter));
+            }
+            "head" | "yet" => {
+                rot = (age * 26.0).sin() * 0.08 * (1.0 - clamp01(age / 0.6));
+                scale = 1.0 + 0.35 * (1.0 - ease_out_back(enter));
+            }
+            "next" | "me" => {
+                // Pull in from both sides of the seam.
+                pos.x += (1.0 - ease_out_back(enter)) * vw * 0.4 * side;
+            }
+            _ => match (li * 3 + wi) % 4 {
+                0 => scale = 1.0 + 0.45 * (1.0 - ease_out_back(enter)),
+                1 => {
+                    pos.x += (1.0 - ease_out_cubic(enter)) * vw * 0.55 * side;
+                    rot = (1.0 - ease_out_back(enter)) * 0.25 * side;
+                }
+                2 => sx = ease_out_back(enter).max(0.02),
+                _ => pos.y -= (1.0 - ease_out_bounce(enter)) * 260.0,
+            },
+        }
+        let size = size * scale;
+        let fade = 1.0 - line_out;
+        // Extrusion: stacked copies sliding toward a vanishing point below, deep blue to bright.
+        let vp = vec2(vw / 2.0, base_y + 265.0);
+        let layers = 12;
+        for i in (1..=layers).rev() {
+            let k = i as f32 / layers as f32;
+            let p = pos + (vp - pos) * (k * 0.075);
+            let c = mix(COBALT, DEEP, k);
+            self.word_at(g, f, &text, p, size * (1.0 - k * 0.04), rot, sx, alpha(c, fade));
+        }
+        let flash = 1.0 - clamp01(age / 0.18);
+        self.word_at(g, f, &text, pos, size, rot, sx, alpha(mix(ICE, WHITE, flash), fade));
+        g.additive(true);
+        draw::glow_ellipse_raw(g, pos, size * 2.4 * sx, size * 0.75, alpha(AZURE, 0.22 * fade + 0.3 * flash));
+        g.additive(false);
+    }
+
+    /// One word centred at `p`, rotated, squashed horizontally by `sx` (drawn letter by letter
+    /// when squashed so the flip reads as a card turning).
+    #[allow(clippy::too_many_arguments)]
+    fn word_at(&self, g: &Gfx, f: F, text: &str, p: Vec2, size: f32, rot: f32, sx: f32, col: Color) {
+        if (sx - 1.0).abs() < 0.01 {
+            draw::text_rot(g, f, text, p.x, p.y, size, rot, col);
+            return;
+        }
+        let total = draw::measure(g, f, text, size, 0.0);
+        let mut x = p.x - total * sx / 2.0;
+        let mut buf = [0u8; 4];
+        for ch in text.chars() {
+            let cs: &str = ch.encode_utf8(&mut buf);
+            let w = draw::measure(g, f, cs, size, 0.0);
+            draw::text_rot(g, f, cs, x + w * sx / 2.0, p.y, size * (0.4 + 0.6 * sx), rot, col);
+            x += w * sx;
         }
     }
 
@@ -1681,14 +1872,25 @@ impl SplitLayer {
             let fade = 1.0 - clamp01(((t - l.end) as f32 - 0.7) / 0.5);
             let (ty, py, _, _, _) = lyr_layout(g);
             self.draw_type_line(g, l, t, ty, 58.0, fade);
-            if let Some(prev) = self.lines[..i].iter().rev().find(|p| p.mode == Mode::Type && t - p.end < 4.0) {
+            let echo_on = self.lines.iter().any(|l| l.mode == Mode::Echo && l.t <= t + 0.05 && t < l.end + 1.0);
+            if let Some(prev) = self.lines[..i].iter().rev().find(|p| p.mode == Mode::Type && t - p.end < 4.0 && !echo_on) {
                 let pf = 0.35 * fade * (1.0 - clamp01(((t - prev.end) as f32 - 2.0) / 1.0));
                 self.draw_type_line(g, prev, t, py, 34.0, pf);
             }
         }
+        // Ad-lib echo: smaller, dimmer, above the sung line.
+        if let Some(e) = self.lines.iter().filter(|l| l.mode == Mode::Echo && l.t <= t + 0.05 && t < l.end + 1.0).last() {
+            let fade = 0.92 * (1.0 - clamp01(((t - e.end) as f32 - 0.5) / 0.5));
+            let (_, py, _, _, _) = lyr_layout(g);
+            self.draw_type_line(g, e, t, py, 40.0, fade);
+        }
         self.draw_chat(g, t);
         self.draw_slam(g, t);
-        g.resume_scene();
+        // Cards and game-UI moments go in the same layer (so they stay upright when the lane
+        // turns upside down).
+        self.draw_cards(g, t);
+        self.draw_moments(g, t);
+        g.upright_scene();
         // Split the text layer with the seam: each half nudged apart and tinted.
         let lay = self.layout();
         let (panes, _) = panes_for(&lay, vw, vh);
@@ -1724,9 +1926,8 @@ impl SplitLayer {
             };
             Self::composite(&p.poly, screen, &trt.texture, tint, shift);
         }
-        // Cards sit on top, unsplit (system UI).
-        self.draw_cards(g, t);
-        self.draw_moments(g, t);
+        // Back to the lane's (turning) camera for the rest of the court.
+        g.resume_scene();
     }
 
     // ------------------------------------------------------------ court, balls, HUD
@@ -1831,7 +2032,127 @@ impl SplitLayer {
                 }
                 true
             }
+            K::Eclipse => {
+                // A dead screen: black glass, a buffering ring turning around it, cold glow.
+                g.additive(true);
+                draw::glow_raw(g, c, r * 7.0, alpha(AZURE, 0.45 * fade));
+                draw::glow_raw(g, c, r * 2.6, alpha(ICE, 0.7 * fade));
+                g.additive(false);
+                draw::disc(c, r * 1.05, alpha(hex(0x01030a), fade), 32);
+                draw::ring(c, r * 1.05, (r * 0.1).max(1.2), alpha(mix(P1, ICE, 0.4), 0.9 * fade), 32);
+                g.additive(true);
+                let segs = 10;
+                for i in 0..segs {
+                    let a0 = spin * 1.6 + i as f32 / segs as f32 * TAU;
+                    let lit = (i as f32 / segs as f32).powf(2.0);
+                    draw::arc(c, r * 1.55, (r * 0.22).max(1.5), a0, a0 + TAU / segs as f32 * 0.6, alpha(mix(P2, CYAN, lit), (0.2 + 0.8 * lit) * fade), 6);
+                }
+                // A glint, like the reflection on a switched-off CRT.
+                draw::arc(c, r * 0.7, (r * 0.12).max(1.0), PI * 1.1, PI * 1.45, alpha(WHITE, 0.6 * fade), 8);
+                g.additive(false);
+                true
+            }
             _ => false,
+        }
+    }
+
+    /// Eclipse bookkeeping: when the signal dropped and when it came back.
+    pub fn set_dark(&mut self, dark: f32, t: f64) {
+        if dark > 0.06 && self.dark <= 0.06 {
+            self.off_t = t;
+        }
+        if dark < 0.5 && self.dark >= 0.5 {
+            self.on_t = t;
+        }
+        self.dark = dark;
+    }
+
+    /// The eclipse as a lost signal: the picture collapses to a line like an old TV switching
+    /// off, static and scanlines over the dark, NO SIGNAL bouncing around the sky, RECONNECTING
+    /// at the ball; when the light floods back the TV switches on again.
+    pub fn draw_eclipse(&self, g: &Gfx, dark: f32, light: Option<Vec2>, t: f64) {
+        g.upright_scene();
+        let light = light.map(|l| g.lane_to_upright(l));
+        self.draw_eclipse_upright(g, dark, light, t);
+        g.resume_scene();
+    }
+
+    fn draw_eclipse_upright(&self, g: &Gfx, dark: f32, light: Option<Vec2>, t: f64) {
+        let (vw, vh) = (g.vw, g.vh);
+        let c = vec2(vw / 2.0, vh / 2.0);
+        let off = (t - self.off_t) as f32;
+        let on = (t - self.on_t) as f32;
+        // Power off: the picture squeezes into a bright line, the line into a dot.
+        if (0.0..0.5).contains(&off) {
+            g.additive(true);
+            let k = off / 0.5;
+            let h = if k < 0.55 { lerp(vh, 3.0, ease_in_cubic(k / 0.55)) } else { 3.0 };
+            let w = if k < 0.55 { vw } else { lerp(vw, 6.0, ease_in_cubic((k - 0.55) / 0.45)) };
+            let a = if k < 0.55 { 0.25 + 0.75 * k / 0.55 } else { 1.0 - (k - 0.55) / 0.45 };
+            draw::glow_ellipse_raw(g, c, w * 0.6, h * 0.5 + 40.0, alpha(ICE, 0.35 * a));
+            draw_rectangle(c.x - w / 2.0, c.y - h / 2.0, w, h, alpha(WHITE, 0.55 * a));
+            g.additive(false);
+        }
+        // Power on: a line opens back up into the picture.
+        if (0.0..0.45).contains(&on) {
+            g.additive(true);
+            let k = on / 0.45;
+            let h = lerp(4.0, vh * 1.2, ease_out_cubic(k));
+            draw_rectangle(-50.0, c.y - h / 2.0, vw + 100.0, h, alpha(mix(CYAN, WHITE, 0.5), 0.5 * (1.0 - k)));
+            draw_rectangle(-50.0, c.y - 2.0, vw + 100.0, 4.0, alpha(WHITE, 1.0 - k));
+            g.additive(false);
+        }
+        if dark <= 0.02 {
+            return;
+        }
+        // Static: blue-grey snow, thinner around the eclipse light so the balls stay readable.
+        g.additive(true);
+        let frame = (t * 30.0) as u64;
+        let mut rng = Rng::new(frame * 7919 + 13);
+        for _ in 0..260 {
+            let p = vec2(rng.range(0.0, vw), rng.range(0.0, vh));
+            let near = light.map(|l| (p - l).length() < 220.0).unwrap_or(false);
+            if near {
+                continue;
+            }
+            let sz = rng.range(2.0, 7.0);
+            draw_rectangle(p.x, p.y, sz * 2.0, sz * 0.6, alpha(mix(ICE, P2, rng.f32()), 0.07 * dark));
+        }
+        g.additive(false);
+        // Scanlines + a rolling bar.
+        let roll = ((t * 0.35).fract() as f32) * (vh + 200.0) - 100.0;
+        draw::grad_v(Rect::new(0.0, roll - 60.0, vw, 120.0), alpha(ICE, 0.0), alpha(ICE, 0.035 * dark));
+        let mut y = 0.0;
+        while y < vh {
+            draw_rectangle(0.0, y, vw, 2.0, alpha(BLACK, 0.16 * dark));
+            y += 5.0;
+        }
+        // NO SIGNAL bouncing around the sky like an old screensaver.
+        let txt = "NO SIGNAL";
+        let size = 30.0;
+        let bw = draw::measure(g, F::Disp(PRESS), txt, size, 0.1) + 44.0;
+        let bh = 64.0;
+        // Bounces in the right of the sky: the party chat owns the top middle.
+        let (x0, x1, y0, y1) = if vh > vw { (40.0, vw - 40.0 - bw, vh * 0.3, vh * 0.42) } else { (vw * 0.66, vw - 50.0 - bw, 150.0, 290.0) };
+        let d = (t - self.off_t).max(0.0) as f32;
+        let bounce = |pos: f32, lo: f32, hi: f32| -> (f32, i32) {
+            let span = (hi - lo).max(1.0);
+            let k = (pos / span).floor() as i32;
+            let f = pos.rem_euclid(2.0 * span);
+            (lo + if f < span { f } else { 2.0 * span - f }, k)
+        };
+        let (bx, kx) = bounce(150.0 * d + 90.0, x0, x1);
+        let (by, ky) = bounce(70.0 * d + 20.0, y0, y1);
+        let col = [P1, P2, CYAN, ICE][((kx + ky).rem_euclid(4)) as usize];
+        let a = clamp01((dark - 0.3) * 2.0);
+        let r = Rect::new(bx, by, bw, bh);
+        draw_rectangle(r.x, r.y, r.w, r.h, alpha(hex(0x01030a), 0.75 * a));
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 3.0, alpha(col, a));
+        draw::text_t(g, F::Disp(PRESS), txt, r.x + r.w / 2.0, r.y + r.h / 2.0, size, 0.1, alpha(col, a), Align::Center);
+        // RECONNECTING under the ball, dots counting up.
+        if let Some(l) = light {
+            let dots = ".".repeat(((t * 3.0) as usize) % 4);
+            draw::text_t(g, F::Disp(PRESS), &format!("RECONNECTING{dots}"), l.x - 70.0, l.y + 64.0, 13.0, 0.12, alpha(ICE, 0.85 * a), Align::Left);
         }
     }
 

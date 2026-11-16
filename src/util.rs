@@ -299,3 +299,20 @@ impl Spring2 {
         self.v += impulse;
     }
 }
+
+pub fn ease_out_bounce(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let (n, d) = (7.5625, 2.75);
+    if t < 1.0 / d {
+        n * t * t
+    } else if t < 2.0 / d {
+        let t = t - 1.5 / d;
+        n * t * t + 0.75
+    } else if t < 2.5 / d {
+        let t = t - 2.25 / d;
+        n * t * t + 0.9375
+    } else {
+        let t = t - 2.625 / d;
+        n * t * t + 0.984375
+    }
+}

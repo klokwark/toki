@@ -35,10 +35,10 @@ WORDS = json.load(open(f"{OUT}/lyrics.words.json"))
 
 PADDLE_SPEED = 2.7
 DASH_SPEED = 4.6
-HALF = {"easy": 0.30, "normal": 0.25, "hard": 0.215, "expert": 0.185}
-DIFFS = ["easy", "normal", "hard", "expert"]
-# Share of full paddle speed a chart may ask for (keyboard players, no dash needed).
-MOVE = {"easy": 0.42, "normal": 0.6, "hard": 0.82, "expert": 1.0}
+HALF = {"easy": 0.30, "normal": 0.25, "hard": 0.215, "expert": 0.185, "ultra": 0.17}
+DIFFS = ["easy", "normal", "hard", "expert", "ultra"]
+# Share of full paddle speed a chart may ask for (keyboard players; ULTRA needs the dash).
+MOVE = {"easy": 0.42, "normal": 0.6, "hard": 0.82, "expert": 1.0, "ultra": 1.3}
 
 
 def T(bar, slot=0.0):
@@ -411,12 +411,51 @@ for b0, b1 in ((28, 35.7), (35.7, 43.6), (52, 59.7), (83, 91)):
     NOTES.sort(key=lambda n: n["t"])
 
 
+# ---- ULTRA: hat streams through the whole song, snares smashed, spikes off the path.
+NOTES.sort(key=lambda n: n["t"])
+LOUD = ((28, 35.7), (35.7, 43.6), (52, 59.7), (59.7, 67), (83, 91.5))
+for b0, b1 in ((4, 11.7), (11.7, 19.9), (60, 67), (75, 83), (91.5, 98.5)):
+    for b in range(int(b0), int(math.ceil(b1))):
+        for s16 in range(1, 16, 2):
+            t = T(b, s16)
+            if t < T(b0) or t >= T(b1) or g(t, 3) < 0.45:
+                continue
+            if any(abs(n["t"] - t) < S16 * 0.9 for n in NOTES) or any(n.get("end_t", n["t"]) > t > n["t"] for n in NOTES):
+                continue
+            before = [n for n in NOTES if n["t"] < t and n["kind"] != "spike"]
+            after = [n for n in NOTES if n["t"] > t and n["kind"] != "spike"]
+            if not before or not after:
+                continue
+            a, c = before[-1], after[0]
+            k = (t - a.get("end_t", a["t"])) / max(0.01, c["t"] - a.get("end_t", a["t"]))
+            x = a.get("end_x", a["x"]) + (c["x"] - a.get("end_x", a["x"])) * max(0.0, min(1.0, k))
+            NOTES.append({"t": round(t, 4), "x": round(clamp(x), 3), "kind": "chain", "lvl": 4, "tag": "hat"})
+    NOTES.sort(key=lambda n: n["t"])
+for b0, b1 in LOUD:
+    for b in range(int(b0), int(math.ceil(b1))):
+        for s16 in (4, 12):
+            t = T(b, s16)
+            for n in NOTES:
+                if abs(n["t"] - t) < S16 * 0.5 and n["kind"] == "tap":
+                    n["ultra_kind"] = "smash"
+        t = T(b, 10)
+        if T(b0) <= t < T(b1) and not any(abs(n["t"] - t) < S16 * 1.5 for n in NOTES):
+            before = [n for n in NOTES if n["t"] < t and n["kind"] != "spike"]
+            after = [n for n in NOTES if n["t"] > t and n["kind"] != "spike"]
+            if before and after:
+                a, c = before[-1], after[0]
+                k = (t - a["t"]) / max(0.01, c["t"] - a["t"])
+                path = a["x"] + (c["x"] - a["x"]) * k
+                NOTES.append({"t": round(t, 4), "x": -0.72 if path > 0 else 0.72, "kind": "spike", "lvl": 4, "tag": "spike"})
+NOTES.sort(key=lambda n: n["t"])
+
+
 def assign_levels():
     """Keep each difficulty's spacing: a note too close to the previous one on its own
     difficulty moves up a level (easy ~ every beat, normal ~ 8ths, hard 8ths+, expert 16ths)."""
     NOTES.sort(key=lambda n: n["t"])
-    gaps = [BEAT * 0.95, BEAT * 0.48, S16 * 1.9, S16 * 0.95]
-    for d in range(4):
+    gaps = [BEAT * 0.95, BEAT * 0.48, S16 * 1.9, S16 * 0.95, S16 * 0.95]
+    for d in range(5):
         last = None
         for n in NOTES:
             if n["lvl"] > d:
@@ -453,6 +492,8 @@ def for_diff(d):
         if n["lvl"] > di:
             continue
         n = dict(n)
+        if d == "ultra" and n.get("ultra_kind"):
+            n["kind"] = n["ultra_kind"]
         floor = KIND_FLOOR.get(n["kind"], 0)
         if di < floor:
             if n["kind"] in ("spike", "chain"):
@@ -531,7 +572,7 @@ def rate(notes, d):
     sp = sorted(max(0, abs(b["x"] - a["x"]) - HALF[d] * 0.6) / max(0.05, b["t"] - a["t"]) for a, b in zip(notes, notes[1:]))
     s85 = sp[int((len(sp) - 1) * 0.85)]
     smash = sum(1 for n in notes if n["kind"] in ("smash", "comet", "prism")) / len(notes)
-    approach = {"easy": 1.55, "normal": 1.32, "hard": 1.12, "expert": 0.96}[d]
+    approach = {"easy": 1.55, "normal": 1.32, "hard": 1.12, "expert": 0.96, "ultra": 0.86}[d]
     r = d85 * 1.55 + s85 * 0.9 + smash * 6 + (0.30 - HALF[d]) * 12 + (1.6 - approach) * 2
     return max(1, min(15, round(r)))
 

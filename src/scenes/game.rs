@@ -164,6 +164,8 @@ pub struct Mods {
     pub mirror: bool,
     /// A human-like player (for video exports): real judging, small misses, ~97% accuracy.
     pub bot: bool,
+    /// Start with the HUD hidden (H shows / hides it during the song).
+    pub hide_ui: bool,
 }
 
 pub struct Launch {
@@ -395,6 +397,8 @@ pub struct Game {
     digit_bump: [Spring; SCORE_DIGITS_MAX],
     last_digits: [u8; SCORE_DIGITS_MAX],
     hud_in: f32,
+    /// HUD hidden (H): it slides out; judgements and toasts stay off.
+    hud_hidden: bool,
     flash: f32,
     flash_color: Color,
     impact: f32,
@@ -664,6 +668,7 @@ impl Game {
             digit_bump: [s0; SCORE_DIGITS_MAX],
             last_digits: [0; SCORE_DIGITS_MAX],
             hud_in: if instant { 1.0 } else { 0.0 },
+            hud_hidden: l.mods.hide_ui,
             flash: 0.0,
             flash_color: WHITE,
             impact: 0.0,
@@ -2190,7 +2195,11 @@ impl Scene for Game {
         }
 
         self.cam_intro += dt;
-        self.hud_in = (self.hud_in + dt * 2.2).min(1.0);
+        // H shows / hides the HUD.
+        if is_key_pressed(KeyCode::H) {
+            self.hud_hidden = !self.hud_hidden;
+        }
+        self.hud_in = if self.hud_hidden { (self.hud_in - dt * 3.0).max(0.0) } else { (self.hud_in + dt * 2.2).min(1.0) };
 
         // Esc always pauses, whatever the bindings say.
         if is_key_pressed(KeyCode::Escape) || crate::keybinds::pressed(&ctx.settings, Action::Pause) {
@@ -2379,12 +2388,21 @@ impl Scene for Game {
         let pulse = (-(beat_pos.rem_euclid(1.0) as f32) * 6.0).exp();
         let energy = self.song.analysis.intensity_at(tj.max(0.0));
         if let Some(v) = &mut self.viz {
+            v.set_dark(self.dark, tj);
             ctx.sfx.muted = true; // the visualizer plays the song alone
             v.update(ctx.dt, tj, &self.song, &self.show, self.beat_len, self.entry.meta.offset);
             v.warm_step(&ctx.gfx, 5.0);
             ctx.gfx.post.grain = if ctx.recording { 0.0 } else { v.grain() };
         }
-        set_court_cam(self.viz.as_ref().map(|v| v.court_cam(ctx.recording)).unwrap_or((0.0, 0.0, 0.0)));
+        // How wild the lane may turn: calm on EASY / NORMAL, up to 45° on HARD / EXPERT,
+        // barrel rolls and upside down on ULTRA.
+        let turns = match self.diff {
+            Difficulty::Easy | Difficulty::Normal => 0,
+            Difficulty::Hard | Difficulty::Expert => 1,
+            Difficulty::Ultra => 2,
+        };
+        let cfx = self.viz.as_ref().map(|v| v.court_cam(ctx.recording, turns)).unwrap_or_default();
+        set_court_cam((cfx.yaw, cfx.lift, cfx.dolly));
         // Post FX.
         let calm = ctx.settings.reduce_flashing;
         ctx.gfx.post.chroma = if ctx.settings.chromatic { 0.15 + if calm { 0.0 } else { self.impact * 2.5 } } else { 0.0 };
@@ -2398,7 +2416,8 @@ impl Scene for Game {
         ctx.gfx.shake = ctx.fx.shake_offset(ctx.time) + self.cam_kick.x + vec2(0.0, (1.0 - intro) * -90.0);
         let build_push = self.show.part_at(tj).map(|(p, k)| if p.section == Section::Build { k * 0.035 } else { 0.0 }).unwrap_or(0.0);
         ctx.gfx.cam_zoom = lerp(1.16, 1.03, intro) * (1.0 + self.cam_zoom.x.max(-0.2) * 0.025 + pulse * 0.004 + build_push);
-        ctx.gfx.cam_rot = self.cam_roll.x * 0.3 + if self.viz.is_some() { (ctx.time * 0.35).sin() * 1.2 } else { 0.0 };
+        ctx.gfx.cam_rot = self.cam_roll.x * 0.3 + if self.viz.is_some() { (ctx.time * 0.35).sin() * 1.2 } else { 0.0 } + cfx.roll;
+        ctx.gfx.cam_flip = cfx.flip;
         if self.viz.is_some() {
             // Visualizer: the camera breathes with the beat and drifts slowly.
             ctx.gfx.cam_zoom *= 1.0 + 0.012 * pulse + 0.01 * (ctx.time * 0.21).sin();
@@ -2492,7 +2511,10 @@ impl Scene for Game {
         };
         let look = StageLook { beat: pulse, energy, lights, beams, floor_y: Some(860.0), sway, tint, backdrop: if has_video { 0.18 } else { 1.0 } };
         if let Some(v) = &self.viz {
+            // The backdrop stays upright; only the lane turns (theme camera roll / flip).
+            g.upright_scene();
             v.draw_world(g, &|p| proj2d(cx, p), ctx.time, pulse, &self.entry.meta.title, &self.entry.meta.artist);
+            g.resume_scene();
         } else {
             ctx.stage.draw(g, &look);
         }
@@ -2592,7 +2614,9 @@ impl Scene for Game {
 
         // Visualizer songs: the lyrics live in the world, flying in down the tunnel.
         if let Some(v) = &self.viz {
-            v.draw_lyrics_3d(g, &|p| proj2d(cx, p), tj, ctx.time);
+            if !v.lyrics_over_dark() {
+                v.draw_lyrics_3d(g, &|p| proj2d(cx, p), tj, ctx.time);
+            }
         }
         // Floor waves: a band of light racing from the paddle line to the horizon.
         g.additive(true);
@@ -2683,6 +2707,15 @@ impl Scene for Game {
             });
             let (pc, _) = p3(self.paddle, 0.0, 0.0);
             g.darkness(0.95 * self.dark, [l0, Some((pc + vec2(0.0, -16.0), 170.0, 0.32))]);
+        }
+        // Themes dress the eclipse their own way (over the darkness, under the balls).
+        if let Some(v) = &self.viz {
+            let light = self.eclipse_at(tj).and_then(|(_, p, _)| p).map(|p| proj2d(cx, p).0);
+            v.draw_eclipse(g, self.dark, light, tj);
+            // Themes whose lyrics are UI (chat, invites) keep them lit through the eclipse.
+            if v.lyrics_over_dark() {
+                v.draw_lyrics_3d(g, &|p| proj2d(cx, p), tj, ctx.time);
+            }
         }
 
         // ---- Landing guides, drawn as light on the floor: each ball's ground track glows
@@ -3173,7 +3206,7 @@ impl Scene for Game {
         draw::text_t(g, sk.label, sk.drive, hb.x - 16.0, ob.y + 3.0, if skinned { 9.0 } else { 12.0 }, 0.3, alpha(dc, 0.8), Align::Right);
 
         // ---- judgement stamps (anchored to the hit point)
-        for p in &self.popups {
+        for p in self.popups.iter().filter(|_| !self.hud_hidden) {
             let base = g.world_to_ui(proj2d(vw / 2.0, p.world).0);
             let k = p.t / 0.62;
             let pop = if k < 0.1 { ease_out_back(k / 0.1) * 1.15 } else { lerp(1.15, 1.0, ease_out_cubic(((k - 0.1) / 0.15).min(1.0))) };
@@ -3204,7 +3237,7 @@ impl Scene for Game {
         }
 
         // ---- toast (overdrive / combo milestones)
-        if let Some((text, bt, col)) = &self.banner {
+        if let Some((text, bt, col)) = self.banner.as_ref().filter(|_| !self.hud_hidden) {
             let k_in = ease_out_back(clamp01(bt / 0.28));
             let k_out = ease_in_cubic(clamp01((bt - 1.45) / 0.3));
             let sub = if text == "OVERDRIVE" { "SCORE ×2  ·  16 BEATS" } else { "KEEP THE RALLY GOING" };

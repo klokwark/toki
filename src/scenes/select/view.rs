@@ -170,7 +170,7 @@ mod tests {
                 moods: moods.iter().map(|m| m.to_string()).collect(),
                 rights_confirmed: false,
             },
-            charts: [Some(ChartInfo { level, notes: 1, fingerprint: 0 }), None, None, None],
+            charts: [Some(ChartInfo { level, notes: 1, fingerprint: 0 }), None, None, None, None],
             authors: Default::default(),
             player: false,
             added: 0,
