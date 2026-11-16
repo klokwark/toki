@@ -58,6 +58,8 @@ enum Cmd {
     Rate { rate: f64, time: f32 },
     Gain { gain: f32, time: f32 },
     Lowpass { hz: f32, time: f32 },
+    /// The window went to the background (true) / came back: muffle + duck the music.
+    Background(bool),
     Sfx { buf: Arc<SoundBuffer>, vol: f32, pan: f32, rate: f32 },
     /// Start a sound exactly when the music reaches `at` seconds.
     SfxAt { buf: Arc<SoundBuffer>, vol: f32, pan: f32, at: f64, id: u64 },
@@ -304,6 +306,12 @@ impl Audio {
         self.send(Cmd::Lowpass { hz, time });
     }
 
+    /// The window is in the background: music fades to muffled and quieter (and back).
+    /// Separate from `set_lowpass`, so scenes keep their own filter.
+    pub fn set_background(&mut self, on: bool) {
+        self.send(Cmd::Background(on));
+    }
+
     pub fn play_sfx(&self, buf: &Arc<SoundBuffer>, vol: f32, pan: f32, rate: f32) {
         if let Some(off) = &self.offline {
             off.sfx.borrow_mut().push((off.now, buf.clone(), vol, pan, rate));
@@ -475,7 +483,32 @@ struct Mixer {
     lp_hz: f32,
     lp_target: f32,
     lp_step: f32,
+    /// Background filter, independent of the scenes' `lp_*`: the lower cutoff wins.
+    bg_hz: f32,
+    bg_target: f32,
+    bg_step: f32,
+    bg_gain: f32,
+    bg_gain_target: f32,
+    bg_gain_step: f32,
+    /// Cutoff the biquad is set to right now (min of the two filters).
+    lp_eff: f32,
     level: f32,
+}
+
+/// Background: music muffled to this cutoff and ducked to this gain, over these times.
+const BG_HZ: f32 = 420.0;
+const BG_GAIN: f32 = 0.6;
+const BG_FADE_OUT: f32 = 0.6;
+const BG_FADE_IN: f32 = 0.35;
+
+/// One 64-frame step of a log-frequency ramp towards `target`.
+fn ramp_log(cur: f32, target: f32, step: f32) -> f32 {
+    let next = (cur.ln() + step).exp();
+    if step == 0.0 || (step > 0.0 && next >= target) || (step < 0.0 && next <= target) {
+        target
+    } else {
+        next
+    }
 }
 
 #[inline]
@@ -634,6 +667,14 @@ impl Mixer {
                     self.lp_step = (self.lp_target.ln() - self.lp_hz.ln()) / blocks;
                 }
             }
+            Cmd::Background(on) => {
+                let (hz, gain, time) = if on { (BG_HZ, BG_GAIN, BG_FADE_OUT) } else { (22000.0, 1.0, BG_FADE_IN) };
+                let blocks = (time * sr as f32 / 64.0).max(1.0);
+                self.bg_target = hz;
+                self.bg_step = (hz.ln() - self.bg_hz.ln()) / blocks;
+                self.bg_gain_target = gain;
+                self.bg_gain_step = (gain - self.bg_gain) / blocks;
+            }
             Cmd::Sfx { buf, vol, pan, rate } => {
                 if self.sfx.len() >= 48 {
                     self.sfx.remove(0);
@@ -670,17 +711,23 @@ impl Mixer {
 
         let mut sum_sq = 0.0f32;
         for f in 0..frames {
-            if f % 64 == 0 && self.lp_hz != self.lp_target {
-                let next = (self.lp_hz.ln() + self.lp_step).exp();
-                self.lp_hz = if (self.lp_step > 0.0 && next >= self.lp_target)
-                    || (self.lp_step < 0.0 && next <= self.lp_target)
-                    || self.lp_step == 0.0
-                {
-                    self.lp_target
-                } else {
-                    next
-                };
-                self.lp.set_lowpass(self.lp_hz, sr as f32, 0.9);
+            if f % 64 == 0 {
+                if self.lp_hz != self.lp_target {
+                    self.lp_hz = ramp_log(self.lp_hz, self.lp_target, self.lp_step);
+                }
+                if self.bg_hz != self.bg_target {
+                    self.bg_hz = ramp_log(self.bg_hz, self.bg_target, self.bg_step);
+                }
+                if self.bg_gain != self.bg_gain_target {
+                    let next = self.bg_gain + self.bg_gain_step;
+                    let done = self.bg_gain_step == 0.0 || (self.bg_gain_step > 0.0 && next >= self.bg_gain_target) || (self.bg_gain_step < 0.0 && next <= self.bg_gain_target);
+                    self.bg_gain = if done { self.bg_gain_target } else { next };
+                }
+                let eff = self.lp_hz.min(self.bg_hz);
+                if eff != self.lp_eff {
+                    self.lp_eff = eff;
+                    self.lp.set_lowpass(eff, sr as f32, 0.9);
+                }
             }
 
             // Fire scheduled sounds exactly at their music position.
@@ -728,12 +775,12 @@ impl Mixer {
                     }
                 }
             }
-            if self.lp_hz < 19500.0 {
+            if self.lp_eff < 19500.0 {
                 ml = self.lp.process(0, ml);
                 mr = self.lp.process(1, mr);
             }
-            ml *= self.music_vol;
-            mr *= self.music_vol;
+            ml *= self.music_vol * self.bg_gain;
+            mr *= self.music_vol * self.bg_gain;
 
             let mut sl = 0.0f32;
             let mut sr_ = 0.0f32;
@@ -809,9 +856,23 @@ fn start_stream(
     let config: cpal::StreamConfig = supported.config();
     let rate = config.sample_rate.0;
     let (tx, rx) = channel();
-    let mut lp = Biquad::new();
-    lp.set_lowpass(20000.0, rate as f32, 0.9);
-    let mixer = Mixer {
+    let mixer = Mixer::new(rx, status, epoch, rate);
+    let stream = match format {
+        cpal::SampleFormat::F32 => build::<f32>(&device, &config, mixer),
+        cpal::SampleFormat::I16 => build::<i16>(&device, &config, mixer),
+        cpal::SampleFormat::U16 => build::<u16>(&device, &config, mixer),
+        cpal::SampleFormat::I32 => build::<i32>(&device, &config, mixer),
+        other => return Err(format!("unsupported sample format {other:?}")),
+    }?;
+    stream.play().map_err(|e| e.to_string())?;
+    Ok((stream, tx, rate))
+}
+
+impl Mixer {
+    fn new(rx: Receiver<Cmd>, status: Arc<Mutex<Status>>, epoch: Instant, rate: u32) -> Mixer {
+        let mut lp = Biquad::new();
+        lp.set_lowpass(20000.0, rate as f32, 0.9);
+        Mixer {
         rx,
         status,
         epoch,
@@ -828,17 +889,39 @@ fn start_stream(
         lp_hz: 22000.0,
         lp_target: 22000.0,
         lp_step: 0.0,
+        bg_hz: 22000.0,
+        bg_target: 22000.0,
+        bg_step: 0.0,
+        bg_gain: 1.0,
+        bg_gain_target: 1.0,
+        bg_gain_step: 0.0,
+        lp_eff: 22000.0,
         level: 0.0,
-    };
-    let stream = match format {
-        cpal::SampleFormat::F32 => build::<f32>(&device, &config, mixer),
-        cpal::SampleFormat::I16 => build::<i16>(&device, &config, mixer),
-        cpal::SampleFormat::U16 => build::<u16>(&device, &config, mixer),
-        cpal::SampleFormat::I32 => build::<i32>(&device, &config, mixer),
-        other => return Err(format!("unsupported sample format {other:?}")),
-    }?;
-    stream.play().map_err(|e| e.to_string())?;
-    Ok((stream, tx, rate))
+        }
+    }
+}
+
+#[cfg(test)]
+mod background_tests {
+    use super::*;
+
+    #[test]
+    fn background_muffles_and_ducks_then_recovers() {
+        let (tx, rx) = channel();
+        let mut m = Mixer::new(rx, Arc::new(Mutex::new(Status::default())), Instant::now(), 48000);
+        let mut out = vec![0.0f32; 48000 * 2]; // one second
+        // A scene filter is on (song select muffles the preview at PLAY): it must survive.
+        tx.send(Cmd::Lowpass { hz: 2000.0, time: 0.0 }).unwrap();
+        tx.send(Cmd::Background(true)).unwrap();
+        m.render(&mut out, 0.0);
+        assert_eq!((m.bg_hz, m.bg_gain), (BG_HZ, BG_GAIN));
+        assert_eq!(m.lp_eff, BG_HZ); // the lower cutoff wins
+        tx.send(Cmd::Background(false)).unwrap();
+        m.render(&mut out, 0.0);
+        assert_eq!((m.bg_hz, m.bg_gain), (22000.0, 1.0));
+        assert_eq!(m.lp_eff, 2000.0); // back to the scene's own filter
+        assert_eq!(m.lp_target, 2000.0);
+    }
 }
 
 fn build<T>(device: &cpal::Device, config: &cpal::StreamConfig, mut mixer: Mixer) -> Result<cpal::Stream, String>

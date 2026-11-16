@@ -10,6 +10,7 @@ mod audio;
 mod chart;
 mod dev;
 mod export;
+mod focus;
 mod icons;
 mod fx;
 mod gfx;
@@ -392,6 +393,8 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
     let mut shot_i = 0;
 
     let mut rec_frame: u64 = 0;
+    // Window in the background: the music fades to muffled + quieter until it's back.
+    let mut focus = focus::Focus::new();
     loop {
         if let (Some(r), Some(cap)) = (recorder.as_mut(), ctx.gfx.capture.clone()) {
             if rec_frame > 0 {
@@ -416,6 +419,11 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             rec_frame += 1;
         }
         ctx.begin_frame();
+        if rec.is_none() {
+            if let Some(f) = focus.update(ctx.dt) {
+                ctx.audio.set_background(!f);
+            }
+        }
         ctx.gfx.post = gfx::PostFx::default();
         ctx.gfx.shake = Vec2::ZERO;
         ctx.gfx.cam_zoom = 1.0;
