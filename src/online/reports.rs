@@ -133,12 +133,12 @@ pub fn error_line(e: &ApiError) -> String {
 }
 
 /// The OS and its version where that's cheap to ask, plus the connected controller's name:
-/// "Windows 11 (build 22631) · Xbox Wireless Controller".
+/// "Windows 11 (build 22631) · x86_64 · Xbox Wireless Controller".
 pub fn os_line(controller: Option<String>) -> String {
     let arch = std::env::consts::ARCH;
     let mut s = match os_version() {
-        Some(v) => format!("{v} ({arch})"),
-        None => format!("{} ({arch})", super::api::os_name()),
+        Some(v) => format!("{v} · {arch}"),
+        None => format!("{} · {arch}", super::api::os_name()),
     };
     if let Some(c) = controller.map(|c| c.trim().to_string()).filter(|c| !c.is_empty()) {
         s += &format!(" · {c}");
@@ -212,13 +212,13 @@ mod tests {
 
     #[test]
     fn bug_body() {
-        let r = Report::bug("  Paddle froze after pause  ", "", "Linux (x86_64) · Xbox Wireless Controller", Some("[    0.10] hi".into()));
+        let r = Report::bug("  Paddle froze after pause  ", "", "Linux · x86_64 · Xbox Wireless Controller", Some("[    0.10] hi".into()));
         let v = json(&r);
         assert_eq!(v["kind"], "bug");
         assert_eq!(v["summary"], "Paddle froze after pause");
         assert_eq!(v["gameVersion"], env!("CARGO_PKG_VERSION"));
         assert!(["macOS", "Windows", "Linux"].contains(&v["platform"].as_str().unwrap()));
-        assert_eq!(v["os"], "Linux (x86_64) · Xbox Wireless Controller");
+        assert_eq!(v["os"], "Linux · x86_64 · Xbox Wireless Controller");
         assert_eq!(v["log"], "[    0.10] hi");
         assert!(v.get("details").is_none(), "empty details are left out");
         assert!(v.get("game_version").is_none() && v.get("targetType").is_none());
@@ -288,8 +288,8 @@ mod tests {
         let s = os_line(Some(" Xbox Wireless Controller ".into()));
         assert!(s.ends_with(" · Xbox Wireless Controller"), "{s}");
         assert!(s.contains(std::env::consts::ARCH));
-        assert!(!os_line(Some("  ".into())).contains('·'));
-        assert!(!os_line(None).contains('·'));
+        assert_eq!(os_line(Some("  ".into())).matches('·').count(), 1);
+        assert_eq!(os_line(None).matches('·').count(), 1);
     }
 
     /// Against the local stand-in API (scratchpad mock3.py, 429 after 8 reports):
