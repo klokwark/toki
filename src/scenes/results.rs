@@ -47,7 +47,7 @@ pub struct Results {
 
 /// Debug entry for `--shot results`.
 pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
-    // QA: TOKI_SHOT_RESULTS=song=<id>,card,rank,failed,auto,fc,ap,tutorial varies the run; `card` saves its card.
+    // QA: TOKI_SHOT_RESULTS=song=<id>,card,rank,failed,auto,practice,fc,ap,tutorial varies the run; `card` saves its card.
     let qa = std::env::var("TOKI_SHOT_RESULTS").unwrap_or_default();
     let id = qa.split(',').find_map(|f| f.trim().strip_prefix("song=")).unwrap_or("rezadead-pretend");
     let e = ctx.lib.find(id).cloned().or_else(|| ctx.lib.songs.first().cloned()).expect("songs");
@@ -94,6 +94,7 @@ pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
                 r.d.timeline.retain(|(x, _)| *x < 0.63);
             }
             "auto" => (r.d.mods.auto, r.d.new_best) = (true, false),
+            "practice" => (r.d.mods.practice, r.d.mods.no_fail, r.d.mods.mirror, r.d.new_best) = (75, true, true, false),
             "fc" => (r.d.full_combo, r.d.counts) = (true, [301, 19, 0, 0]),
             "ap" => {
                 (r.d.full_combo, r.d.counts, r.d.grade, r.d.accuracy) = (true, [320, 0, 0, 0], "SS".into(), 1.0);

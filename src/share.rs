@@ -64,7 +64,7 @@ pub struct Card {
     summary: &'static str,
     counts: [u32; 4],
     max_combo: u32,
-    mods: Vec<&'static str>,
+    mods: Vec<String>,
     new_best: bool,
     auto: bool,
     rank: Option<u64>,
@@ -90,6 +90,24 @@ fn summary(failed: bool, full_combo: bool, counts: [u32; 4], tutorial: bool) -> 
     }
 }
 
+/// Mod tags, as the game's HUD shows them (practice runs are no-fail: PRACTICE says it).
+fn mod_tags(m: &crate::scenes::game::Mods) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    if m.practice > 0 {
+        v.push(if m.practice == 100 { "PRACTICE".into() } else { format!("PRACTICE {}%", m.practice) });
+    }
+    if m.auto {
+        v.push("AUTO".into());
+    }
+    if m.no_fail && m.practice == 0 {
+        v.push("NO FAIL".into());
+    }
+    if m.mirror {
+        v.push("MIRROR".into());
+    }
+    v
+}
+
 /// The name shown on the card: tokigame.com display name, username, or the one remembered
 /// for offline play.
 fn player_name(user: Option<&crate::online::api::User>, remembered: Option<&str>) -> Option<String> {
@@ -105,16 +123,7 @@ impl Card {
         let user = ctx.account.user.clone();
         let player = player_name(user.as_ref(), ctx.settings.account_name.as_deref());
         let avatar = user.as_ref().and_then(|u| u.image.as_deref()).and_then(|p| ctx.online.images.get(p));
-        let mut mods = Vec::new();
-        if d.mods.auto {
-            mods.push("AUTO");
-        }
-        if d.mods.no_fail {
-            mods.push("NO FAIL");
-        }
-        if d.mods.mirror {
-            mods.push("MIRROR");
-        }
+        let mods = mod_tags(&d.mods);
         let e = &d.entry;
         Card {
             title: e.meta.title.clone(),
@@ -1072,6 +1081,15 @@ mod tests {
         assert_eq!(summary(false, true, [10, 1, 0, 0], false), "FULL COMBO");
         assert_eq!(summary(false, false, [10, 1, 0, 2], true), "TUTORIAL CLEAR");
         assert_eq!(summary(false, false, [10, 1, 0, 2], false), "TRACK CLEAR");
+    }
+
+    #[test]
+    fn mod_tags_follow_the_hud() {
+        use crate::scenes::game::Mods;
+        assert!(mod_tags(&Mods::default()).is_empty());
+        assert_eq!(mod_tags(&Mods { practice: 75, no_fail: true, ..Default::default() }), vec!["PRACTICE 75%"]);
+        assert_eq!(mod_tags(&Mods { practice: 100, no_fail: true, mirror: true, ..Default::default() }), vec!["PRACTICE", "MIRROR"]);
+        assert_eq!(mod_tags(&Mods { auto: true, no_fail: true, ..Default::default() }), vec!["AUTO", "NO FAIL"]);
     }
 
     #[test]
