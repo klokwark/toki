@@ -242,6 +242,9 @@ pub struct ResultData {
     pub grade: String,
     pub tutorial: bool,
     pub extra: Extra,
+    /// Random id for this run, sent with the score (and kept in the offline queue) so the
+    /// server stores it once even if an upload is retried.
+    pub run_id: String,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -296,6 +299,11 @@ pub struct Game {
     /// Hit-error bar: recent smash timing errors (ms, age) and all of this run's errors.
     errors: VecDeque<(f32, f32)>,
     smash_errs: Vec<f32>,
+    /// The run has been handed to the results. This scene keeps getting `update()` while the
+    /// transition covers it and the end-of-song timers stay past their mark, so everything that
+    /// ends a run (local best, offset data, the score upload) must happen only once. A restart
+    /// builds a fresh `Game`, so this starts unset for every play.
+    finished: bool,
 
     score: u64,
     shown_score: f64,
@@ -553,6 +561,7 @@ impl Game {
             loop_b: None,
             errors: VecDeque::new(),
             smash_errs: Vec::new(),
+            finished: false,
             score: 0,
             shown_score: 0.0,
             combo: 0,
@@ -1122,12 +1131,17 @@ impl Game {
         .into()
     }
 
-    fn finish(&mut self, ctx: &mut Ctx, failed: bool) -> Box<dyn Scene> {
+    /// End the run and build the results — once. Later calls (the frames until the transition
+    /// swaps scenes) return None and do nothing.
+    fn finish(&mut self, ctx: &mut Ctx, failed: bool) -> Option<Box<dyn Scene>> {
+        if !claim_end(&mut self.finished) {
+            return None;
+        }
         ctx.audio.stop_music(0.8);
         ctx.audio.set_lowpass(22000.0, 0.5);
         ctx.audio.set_music_rate(1.0, 0.0);
         if let Some(back) = self.return_to.take() {
-            return back;
+            return Some(back);
         }
         let total = self.notes.len() as u32;
         let full_combo = !failed && self.counts[3] == 0 && self.judged >= total && total > 0;
@@ -1157,7 +1171,7 @@ impl Game {
                 },
             );
         }
-        Box::new(super::results::Results::new(
+        Some(Box::new(super::results::Results::new(
             ctx,
             ResultData {
                 entry: self.entry.clone(),
@@ -1178,8 +1192,9 @@ impl Game {
                 grade,
                 tutorial: self.tutorial,
                 extra: self.extra,
+                run_id: crate::online::scores::new_run_id(),
             },
-        ))
+        )))
     }
 
     fn restart(&mut self, ctx: &mut Ctx) -> Box<dyn Scene> {
@@ -1943,21 +1958,19 @@ impl Scene for Game {
         let dt = ctx.dt;
         // Controller: A smashes and the stick is the paddle only while the song runs.
         crate::input::set_song_running(matches!(self.phase, Phase::Playing | Phase::Countdown(_)));
-        if let Some(e) = self.want_exit.take() {
-            return Some(match e {
-                Exit::Restart => self.restart(ctx),
+        // Once the run is over, nothing may start another way out.
+        if let Some(e) = self.want_exit.take().filter(|_| !self.finished) {
+            return match e {
+                Exit::Restart => Some(self.restart(ctx)),
                 Exit::Quit => {
+                    self.finished = true;
                     ctx.audio.stop_music(0.3);
                     ctx.audio.set_lowpass(22000.0, 0.3);
                     ctx.audio.set_music_rate(1.0, 0.0);
-                    if let Some(b) = self.return_to.take() {
-                        b
-                    } else {
-                        Box::new(super::select::Select::new(ctx))
-                    }
+                    Some(if let Some(b) = self.return_to.take() { b } else { Box::new(super::select::Select::new(ctx)) })
                 }
                 Exit::Results => self.finish(ctx, false),
-            });
+            };
         }
 
         // Springs (always, so motion settles even while paused).
@@ -2035,7 +2048,7 @@ impl Scene for Game {
                 self.phase = Phase::Failed(ft);
                 self.t += dt as f64 * (1.0 - ft as f64 / 1.6).max(0.0);
                 if ft > 2.6 {
-                    return Some(self.finish(ctx, true));
+                    return self.finish(ctx, true);
                 }
                 return None;
             }
@@ -2054,7 +2067,7 @@ impl Scene for Game {
                 let ct = ct2 - self.clear_at;
                 self.hud_in = (1.0 - (ct - 1.4) / 0.6).clamp(0.0, 1.0);
                 if ct > 2.4 {
-                    return Some(self.finish(ctx, false));
+                    return self.finish(ctx, false);
                 }
                 return None;
             }
@@ -3333,5 +3346,40 @@ impl Scene for LoadThenPlay {
         draw::skew(bar, 6.0, alpha(WHITE, 0.15));
         draw::skew(Rect::new(bar.x, bar.y, bar.w * p, bar.h), 6.0, acc);
         draw::text_t(g, F::UiBold, &format!("{}  -  {}", self.entry.meta.artist.to_uppercase(), self.entry.meta.title.to_uppercase()), g.vw / 2.0, g.vh / 2.0 + 80.0, 16.0, 0.3, TEXT_DIM, Align::Center);
+    }
+}
+
+/// True the first time only: a run ends once, however many frames still ask.
+fn claim_end(finished: &mut bool) -> bool {
+    !std::mem::replace(finished, true)
+}
+
+#[cfg(test)]
+mod finish_tests {
+    use super::claim_end;
+
+    /// One clear = one upload: the old Game is updated every frame until the transition swaps
+    /// scenes (0.32 s, more frames at high refresh rates, fewer on a hitch), and its clear timer
+    /// is past 2.4 s on all of them. Simulates that loop at 240 fps with the real cover time.
+    #[test]
+    fn a_run_ends_once_while_the_transition_keeps_updating_it() {
+        let dt = 1.0 / 240.0;
+        let (mut finished, mut ends, mut ct, mut cover) = (false, 0, 2.3f32, None::<f32>);
+        loop {
+            ct += dt;
+            if ct > 2.4 && claim_end(&mut finished) {
+                ends += 1;
+                cover = Some(0.0); // ctx.go(next): the transition starts
+            }
+            match cover.as_mut() {
+                Some(t) if *t >= 0.32 => break, // swapped: the old scene is gone
+                Some(t) => *t += dt,
+                None => {}
+            }
+        }
+        assert_eq!(ends, 1);
+        // A restart is a fresh Game: its run can end again.
+        let mut fresh = false;
+        assert!(claim_end(&mut fresh));
     }
 }

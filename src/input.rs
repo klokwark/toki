@@ -20,6 +20,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
+use gilrs::ff::{BaseEffect, BaseEffectType, Effect, EffectBuilder, Repeat, Replay, Ticks};
 use gilrs::{Axis, Button, EventType, Gilrs};
 use macroquad::prelude::{KeyCode, Vec2};
 
@@ -55,6 +56,15 @@ struct Pad {
     /// The stick took over the paddle (until the D-pad / keyboard / mouse moves it).
     stick_paddle: bool,
     connected: usize,
+    /// Stick tuning from settings: centre dead zone, and the deflection that reaches the edge.
+    deadzone: f32,
+    reach: f32,
+    /// Rumble effects still playing (dropping one stops it), with the time they end.
+    effects: Vec<(Effect, f64)>,
+    clock: f64,
+    /// A controller was plugged in since the last `take_connected` (menus may offer the
+    /// controller tutorial).
+    just_connected: bool,
 }
 
 thread_local! {
@@ -73,6 +83,11 @@ thread_local! {
         playing: false,
         stick_paddle: false,
         connected: 0,
+        deadzone: DEADZONE,
+        reach: 0.98,
+        effects: Vec::new(),
+        clock: 0.0,
+        just_connected: false,
     });
 }
 
@@ -126,6 +141,7 @@ pub fn song_running() -> bool {
 
 /// Per frame, before the scene: read the controller. `playing`: a song is being played.
 pub fn begin_frame(dt: f32, playing: bool) {
+    BLOCKED.with(|b| b.set(false));
     // Keyboard / mouse use switches the prompts back to keys.
     let m = macroquad::input::mouse_position();
     let moved = LAST_MOUSE.with(|c| {
@@ -142,6 +158,9 @@ pub fn begin_frame(dt: f32, playing: bool) {
             p.last = Device::Keyboard;
             p.stick_paddle = false;
         }
+        p.clock += dt as f64;
+        let now = p.clock;
+        p.effects.retain(|e| e.1 > now);
         let Some(g) = p.gilrs.as_mut() else { return };
         let mut events = Vec::new();
         while let Some(ev) = g.next_event() {
@@ -173,7 +192,7 @@ pub fn begin_frame(dt: f32, playing: bool) {
                 }
                 EventType::AxisChanged(Axis::LeftStickX, v, _) => {
                     p.stick.x = v;
-                    if v.abs() > DEADZONE {
+                    if v.abs() > p.deadzone {
                         p.last = Device::Pad;
                         p.stick_paddle = true;
                     }
@@ -183,6 +202,10 @@ pub fn begin_frame(dt: f32, playing: bool) {
                     if v.abs() > DEADZONE {
                         p.last = Device::Pad;
                     }
+                }
+                EventType::Connected => {
+                    p.just_connected = true;
+                    p.last = Device::Pad;
                 }
                 EventType::Disconnected => {
                     p.held.clear();
@@ -225,13 +248,29 @@ pub fn begin_frame(dt: f32, playing: bool) {
     });
 }
 
+thread_local! {
+    /// This frame's input is withheld from the scene (it is on its way out).
+    static BLOCKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Withhold keys and buttons from the scene for the rest of this frame (`begin_frame` lifts it).
+/// The main loop does this for a scene that already handed over its next one, so a key pressed
+/// while the transition covers it can't start a second way out.
+pub fn block_frame() {
+    BLOCKED.with(|b| b.set(true));
+}
+
+fn blocked() -> bool {
+    BLOCKED.with(|b| b.get())
+}
+
 /// Keyboard or controller.
 pub fn is_key_pressed(k: KeyCode) -> bool {
-    macroquad::input::is_key_pressed(k) || PAD.with(|p| p.borrow().pressed.contains(&k))
+    !blocked() && (macroquad::input::is_key_pressed(k) || PAD.with(|p| p.borrow().pressed.contains(&k)))
 }
 
 pub fn is_key_down(k: KeyCode) -> bool {
-    macroquad::input::is_key_down(k) || PAD.with(|p| p.borrow().held.contains(&k) || p.borrow().nav.contains(&k))
+    !blocked() && (macroquad::input::is_key_down(k) || PAD.with(|p| p.borrow().held.contains(&k) || p.borrow().nav.contains(&k)))
 }
 
 /// What the player used last (prompts show keys or pad buttons).
@@ -260,18 +299,72 @@ pub fn pad_connected() -> bool {
 pub fn paddle_axis() -> Option<f32> {
     PAD.with(|p| {
         let p = p.borrow();
-        (p.stick_paddle && p.connected > 0).then(|| stick_to_paddle(p.stick.x))
+        (p.stick_paddle && p.connected > 0).then(|| stick_to_paddle(p.stick.x, p.deadzone, p.reach))
     })
 }
 
-/// Deadzone in the middle, full range kept: |x| = 1 is still the edge.
-pub fn stick_to_paddle(x: f32) -> f32 {
+/// Dead zone in the middle; deflection `reach` (or more) is the edge.
+pub fn stick_to_paddle(x: f32, deadzone: f32, reach: f32) -> f32 {
     let a = x.abs();
-    if a <= DEADZONE {
+    if a <= deadzone {
         0.0
     } else {
-        (x.signum() * (a - DEADZONE) / (1.0 - DEADZONE - 0.02)).clamp(-1.0, 1.0)
+        (x.signum() * (a - deadzone) / (reach - deadzone).max(0.05)).clamp(-1.0, 1.0)
     }
+}
+
+/// Settings → CONTROLS: stick dead zone and reach.
+pub fn configure(deadzone: f32, reach: f32) {
+    PAD.with(|p| {
+        let mut p = p.borrow_mut();
+        p.deadzone = deadzone.clamp(0.0, 0.4);
+        p.reach = reach.clamp(p.deadzone + 0.1, 1.0);
+    });
+}
+
+/// The controller alone (keyboard bindings live in keybinds.rs).
+pub fn pad_pressed(k: KeyCode) -> bool {
+    !blocked() && PAD.with(|p| p.borrow().pressed.contains(&k))
+}
+
+pub fn pad_down(k: KeyCode) -> bool {
+    !blocked() && PAD.with(|p| p.borrow().held.contains(&k))
+}
+
+/// A controller was plugged in (once per plug-in).
+pub fn take_connected() -> bool {
+    PAD.with(|p| std::mem::take(&mut p.borrow_mut().just_connected))
+}
+
+/// Rumble every connected pad that supports it: `strength` 0..1 for `ms`. Only while the
+/// controller is the device in use. (No force feedback for gamepads on macOS.)
+pub fn rumble(strength: f32, ms: u32) {
+    PAD.with(|p| {
+        let mut p = p.borrow_mut();
+        let p = &mut *p;
+        if p.last != Device::Pad {
+            return;
+        }
+        let Some(g) = p.gilrs.as_mut() else { return };
+        let ids: Vec<_> = g.gamepads().filter(|(_, pad)| pad.is_connected() && pad.is_ff_supported()).map(|(id, _)| id).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let mag = (strength.clamp(0.0, 1.0) * u16::MAX as f32) as u16;
+        let rep = Replay { after: Ticks::from_ms(0), play_for: Ticks::from_ms(ms), with_delay: Ticks::from_ms(0) };
+        let effect = EffectBuilder::new()
+            .add_effect(BaseEffect { kind: BaseEffectType::Strong { magnitude: mag }, scheduling: rep, envelope: Default::default() })
+            .add_effect(BaseEffect { kind: BaseEffectType::Weak { magnitude: mag / 2 }, scheduling: rep, envelope: Default::default() })
+            .repeat(Repeat::For(Ticks::from_ms(ms)))
+            .gamepads(&ids)
+            .finish(g);
+        if let Ok(e) = effect {
+            if e.play().is_ok() {
+                let end = p.clock + ms as f64 / 1000.0 + 0.25;
+                p.effects.push((e, end));
+            }
+        }
+    });
 }
 
 /// A keyboard / mouse action outside this module (e.g. the mouse moved the paddle).
@@ -285,14 +378,17 @@ mod tests {
 
     #[test]
     fn stick_maps_one_to_one_with_a_small_deadzone() {
-        assert_eq!(stick_to_paddle(0.0), 0.0);
-        assert_eq!(stick_to_paddle(0.08), 0.0);
-        assert_eq!(stick_to_paddle(1.0), 1.0);
-        assert_eq!(stick_to_paddle(-1.0), -1.0);
-        assert_eq!(stick_to_paddle(0.99), 1.0); // worn sticks still reach the edge
-        let mid = stick_to_paddle(0.55);
+        let f = |x| stick_to_paddle(x, DEADZONE, 0.98);
+        assert_eq!(f(0.0), 0.0);
+        assert_eq!(f(0.08), 0.0);
+        assert_eq!(f(1.0), 1.0);
+        assert_eq!(f(-1.0), -1.0);
+        assert_eq!(f(0.99), 1.0); // worn sticks still reach the edge
+        let mid = f(0.55);
         assert!(mid > 0.45 && mid < 0.55, "{mid}");
-        assert!(stick_to_paddle(-0.3) < 0.0);
+        assert!(f(-0.3) < 0.0);
+        // Shorter reach: three-quarters of the way already hits the edge.
+        assert_eq!(stick_to_paddle(0.75, DEADZONE, 0.75), 1.0);
     }
 
     #[test]

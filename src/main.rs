@@ -456,7 +456,17 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
         // Dev console open: the scene doesn't see this frame's keys.
         let console = dev::DevConsole::update(&mut ctx);
         if !console {
+            // A scene that already handed over its next one keeps updating (it animates under
+            // the cover) but gets no more input: a key or click now must not start a second
+            // way out. Exits on a condition that stays true are latched in the scenes.
+            if ctx.transition.covering() {
+                input::block_frame();
+                ctx.ui.block_input();
+            }
             if let Some(next) = scene.update(&mut ctx) {
+                if ctx.transition.active && dev::dev_machine() {
+                    eprintln!("[scene] {} asked to leave during a transition (ignored)", scene.name());
+                }
                 ctx.go(next);
             }
         }

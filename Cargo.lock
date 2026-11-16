@@ -2412,6 +2412,7 @@ dependencies = [
  "cpal",
  "dirs",
  "embed-resource",
+ "getrandom 0.3.4",
  "gilrs",
  "image",
  "keyring",

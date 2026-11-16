@@ -174,6 +174,11 @@ pub struct ScoreSubmit {
     pub good: u32,
     pub miss: u32,
     pub failed: bool,
+    /// One id per finished run (8–64 chars): the server stores a run with the same id once,
+    /// so a retry after a lost answer can't add it twice. Queue entries from older versions
+    /// have none and get one before they're sent.
+    #[serde(rename = "runId", default, skip_serializing_if = "String::is_empty")]
+    pub run_id: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -907,7 +912,7 @@ mod tests {
 
     #[test]
     fn score_body_and_result() {
-        let s = ScoreSubmit { song: "rezadead-pretend".into(), difficulty: "hard".into(), score: 1_284_550, accuracy: 96.32, max_combo: 188, perfect: 261, great: 31, good: 21, miss: 7, failed: false };
+        let s = ScoreSubmit { song: "rezadead-pretend".into(), difficulty: "hard".into(), score: 1_284_550, accuracy: 96.32, max_combo: 188, perfect: 261, great: 31, good: 21, miss: 7, failed: false, run_id: String::new() };
         let v: serde_json::Value = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(v["maxCombo"], 188);
         assert_eq!(v["miss"], 7);
@@ -976,7 +981,7 @@ mod tests {
         let player = songs("player", "new", "pretend", None).unwrap();
         assert_eq!(player.len(), 1);
         assert!(player[0].download.as_ref().unwrap().files.iter().any(|f| f.name == "song.json"));
-        let s = ScoreSubmit { song: "rezadead-pretend".into(), difficulty: "hard".into(), score: 777, accuracy: 90.0, max_combo: 1, perfect: 1, great: 0, good: 0, miss: 0, failed: false };
+        let s = ScoreSubmit { song: "rezadead-pretend".into(), difficulty: "hard".into(), score: 777, accuracy: 90.0, max_combo: 1, perfect: 1, great: 0, good: 0, miss: 0, failed: false, run_id: crate::online::scores::new_run_id() };
         let r = submit_score(&s, &t).unwrap();
         assert_eq!(r.rank, Some(4));
         let gone = submit_score(&ScoreSubmit { song: "unknown-song".into(), ..s.clone() }, &t).unwrap_err();

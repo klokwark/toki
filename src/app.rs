@@ -79,6 +79,13 @@ pub struct Transition {
     pub color: Color,
 }
 
+impl Transition {
+    /// The outgoing scene is still on screen, being covered (it already handed over its next).
+    pub fn covering(&self) -> bool {
+        self.active && !self.swapped
+    }
+}
+
 pub struct Ctx {
     pub gfx: Gfx,
     pub audio: Audio,

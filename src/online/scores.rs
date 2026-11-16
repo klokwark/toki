@@ -44,8 +44,37 @@ pub fn save_queue(path: &Path, q: &[ScoreSubmit]) {
     }
 }
 
+/// A fresh run id: 32 random hex chars.
+pub fn new_run_id() -> String {
+    let mut b = [0u8; 16];
+    if getrandom::fill(&mut b).is_err() {
+        // No OS randomness (practically never): std's randomly keyed hasher over the clock.
+        use std::hash::{BuildHasher, Hasher};
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        for (i, chunk) in b.chunks_mut(8).enumerate() {
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_u128(now);
+            h.write_usize(i);
+            chunk.copy_from_slice(&h.finish().to_le_bytes());
+        }
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Give every entry without a usable run id one. True if any changed (the caller saves, so a
+/// retry later sends the same id).
+pub fn fill_run_ids(q: &mut [ScoreSubmit]) -> bool {
+    let mut changed = false;
+    for s in q.iter_mut().filter(|s| !(8..=64).contains(&s.run_id.len())) {
+        s.run_id = new_run_id();
+        changed = true;
+    }
+    changed
+}
+
 /// Add one score to the queue file.
-pub fn enqueue_at(path: &Path, s: ScoreSubmit) -> usize {
+pub fn enqueue_at(path: &Path, mut s: ScoreSubmit) -> usize {
+    fill_run_ids(std::slice::from_mut(&mut s));
     let mut q = load_queue(path);
     q.push(s);
     if q.len() > MAX_QUEUE {
@@ -107,6 +136,10 @@ fn flush_file(path: &Path, token: &Token) -> FlushReport {
     if q.is_empty() {
         return FlushReport::default();
     }
+    // Scores queued by older versions: fix their ids on disk before the first try.
+    if fill_run_ids(&mut q) {
+        save_queue(path, &q);
+    }
     let rep = flush_with(&mut q, |s| submit_score(s, token));
     save_queue(path, &q);
     if rep.uploaded + rep.dropped > 0 {
@@ -150,7 +183,8 @@ pub fn classify(e: &ApiError) -> Outcome {
 
 /// Upload one score (results screen). No token = offline: straight into the queue.
 /// After a successful upload the queue is flushed too.
-pub fn submit_async(s: ScoreSubmit, token: Option<Token>) -> Job<(Outcome, usize)> {
+pub fn submit_async(mut s: ScoreSubmit, token: Option<Token>) -> Job<(Outcome, usize)> {
+    fill_run_ids(std::slice::from_mut(&mut s));
     spawn(move || {
         let path = queue_path();
         let Some(t) = token else {
@@ -187,7 +221,7 @@ mod tests {
     use super::*;
 
     fn entry(song: &str, score: u64) -> ScoreSubmit {
-        ScoreSubmit { song: song.into(), difficulty: "hard".into(), score, accuracy: 95.0, max_combo: 10, perfect: 9, great: 1, good: 0, miss: 0, failed: false }
+        ScoreSubmit { song: song.into(), difficulty: "hard".into(), score, accuracy: 95.0, max_combo: 10, perfect: 9, great: 1, good: 0, miss: 0, failed: false, run_id: String::new() }
     }
 
     fn ok() -> Result<ScoreResult, ApiError> {
@@ -204,7 +238,8 @@ mod tests {
         assert_eq!(enqueue_at(&p, entry("a", 1)), 1);
         assert_eq!(enqueue_at(&p, entry("b", 2)), 2);
         let q = load_queue(&p);
-        assert_eq!(q, vec![entry("a", 1), entry("b", 2)]);
+        assert_eq!(q.iter().map(|s| (s.song.as_str(), s.score)).collect::<Vec<_>>(), vec![("a", 1), ("b", 2)]);
+        assert!(q.iter().all(|s| s.run_id.len() == 32), "queued scores get a run id");
         save_queue(&p, &[]);
         assert!(!p.exists());
         for i in 0..(MAX_QUEUE + 3) {
@@ -262,5 +297,39 @@ mod tests {
         assert!(matches!(classify(&ApiError::Server(404)), Outcome::Dropped(_)));
         assert!(matches!(classify(&ApiError::Rejected { status: 400, code: "invalid_request".into(), file: None }), Outcome::Dropped(_)));
         assert!(matches!(classify(&ApiError::RateLimited), Outcome::Queued(_)));
+    }
+
+    #[test]
+    fn run_ids_are_random_hex_and_survive_the_queue() {
+        let a = new_run_id();
+        assert_eq!(a.len(), 32);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        let many: std::collections::HashSet<String> = (0..2000).map(|_| new_run_id()).collect();
+        assert_eq!(many.len(), 2000);
+
+        // Sent as "runId"; omitted when empty; old queue files without it still load.
+        let mut s = entry("a", 1);
+        assert!(!serde_json::to_string(&s).unwrap().contains("runId"));
+        s.run_id = a.clone();
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(&format!("\"runId\":\"{a}\"")), "{json}");
+        let old: ScoreSubmit = serde_json::from_str(r#"{"song":"x","difficulty":"hard","score":1,"accuracy":90.0,"maxCombo":1,"perfect":1,"great":0,"good":0,"miss":0,"failed":false}"#).unwrap();
+        assert!(old.run_id.is_empty());
+
+        // The queue keeps an entry's id, so every retry sends the same one; entries from older
+        // versions get one, once.
+        let dir = std::env::temp_dir().join(format!("toki-runid-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("q.json");
+        enqueue_at(&p, entry("b", 2));
+        let first = load_queue(&p)[0].run_id.clone();
+        assert_eq!(first.len(), 32);
+        assert_eq!(load_queue(&p)[0].run_id, first);
+        let mut q = vec![old, s.clone()];
+        assert!(fill_run_ids(&mut q));
+        assert_eq!(q[0].run_id.len(), 32);
+        assert_eq!(q[1].run_id, a, "an existing id is never replaced");
+        assert!(!fill_run_ids(&mut q));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

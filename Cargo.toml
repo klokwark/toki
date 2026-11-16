@@ -31,6 +31,8 @@ image = { version = "0.24", default-features = false, features = ["png", "jpeg",
 sha2 = "0.10"
 # Game controllers (Xbox and other SDL-mapped pads) on macOS / Windows / Linux.
 gilrs = "0.11"
+# Run ids for score uploads (OS randomness; already built for the TLS stack).
+getrandom = "0.3"
 
 # Session token storage: macOS Keychain / Windows Credential Manager (falls back to a 0600 file).
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]

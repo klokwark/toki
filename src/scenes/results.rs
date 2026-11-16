@@ -77,6 +77,7 @@ pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
             grade: "S".into(),
             tutorial: false,
             extra: Extra { chain_hit: 40, chain_total: 42, dodge_ok: 5, dodge_total: 6, slide_ok: 3, slide_total: 4 },
+            run_id: String::new(),
         },
         false,
     );
@@ -121,6 +122,7 @@ impl Results {
             good: d.counts[2],
             miss: d.counts[3],
             failed: d.failed,
+            run_id: d.run_id.clone(),
         };
         // Offline or logged out: no token, the score goes straight into the queue.
         (Upload::Sending, Some(scores::submit_async(entry, ctx.account.token().cloned())))

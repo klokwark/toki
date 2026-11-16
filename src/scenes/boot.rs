@@ -34,6 +34,8 @@ pub struct Boot {
     streaks: Vec<(f32, f32, f32, f32)>,
     last_beat: i64,
     leaving: bool,
+    /// The next scene has been handed over (the transition keeps updating this one).
+    left: bool,
     /// A key was pressed but the account check is still running.
     waiting_auth: bool,
     /// The library was empty when the game started (fresh install).
@@ -58,6 +60,7 @@ impl Boot {
             streaks: Vec::new(),
             last_beat: -1,
             leaving: false,
+            left: false,
             waiting_auth: false,
             first_launch: ctx.lib.songs.is_empty(),
             rng: Rng::new(99),
@@ -218,10 +221,16 @@ impl Scene for Boot {
                 ctx.fx.ring(vec2(ctx.gfx.vw / 2.0, ctx.gfx.vh * 0.42), 40.0, ctx.gfx.vw, 0.8, WHITE, 12.0);
             }
         }
-        if self.leaving {
+        if self.leaving && !self.left {
             match ctx.account.status {
-                Status::Online | Status::Offline => return Some(Box::new(super::title::Title::new(ctx))),
-                Status::LoggedOut => return Some(Box::new(super::login::Login::new(ctx))),
+                Status::Online | Status::Offline => {
+                    self.left = true;
+                    return Some(Box::new(super::title::Title::new(ctx)));
+                }
+                Status::LoggedOut => {
+                    self.left = true;
+                    return Some(Box::new(super::login::Login::new(ctx)));
+                }
                 Status::Idle => ctx.account.start_check(),
                 Status::Checking => {}
             }

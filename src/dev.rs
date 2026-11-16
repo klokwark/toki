@@ -33,7 +33,7 @@ pub struct DevConsole {
 }
 
 /// Debug build, `TOKI_DEV=1`, or `<data dir>/dev-console` exists.
-fn dev_machine() -> bool {
+pub fn dev_machine() -> bool {
     cfg!(debug_assertions) || std::env::var("TOKI_DEV").is_ok_and(|v| v == "1") || crate::song::data_dir().join("dev-console").exists()
 }
 

@@ -1156,7 +1156,7 @@ impl Scene for Select {
         // ---------------------------------------------------- chrome
         if ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") && self.loading.is_none() && !block {
             // (Esc itself is handled in update.)
-            if is_mouse_button_pressed(MouseButton::Left) {
+            if ctx.ui.pressed {
                 self.acts.push(Act::Back);
             }
         }

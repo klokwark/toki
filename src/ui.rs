@@ -116,6 +116,15 @@ impl Ui {
         }
     }
 
+    /// Withhold this frame's clicks, wheel and typing (see `input::block_frame`).
+    pub fn block_input(&mut self) {
+        self.pressed = false;
+        self.released = false;
+        self.rpressed = false;
+        self.wheel = 0.0;
+        self.chars.clear();
+    }
+
     pub fn begin(&mut self, g: &Gfx, dt: f32, time: f32) {
         self.dt = dt;
         self.time = time;
