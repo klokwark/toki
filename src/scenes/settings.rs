@@ -24,6 +24,9 @@ pub struct SettingsScene {
     login: bool,
     check_updates: bool,
     install_update: bool,
+    /// REPORT A BUG (ACCOUNT tab).
+    report: Option<super::report::ReportDialog>,
+    open_report: bool,
 }
 
 impl SettingsScene {
@@ -32,7 +35,7 @@ impl SettingsScene {
         let tab = std::env::var("TOKI_SETTINGS_TAB").ok().and_then(|v| v.parse::<usize>().ok()).filter(|t| *t < TABS.len()).unwrap_or(0);
         let mut tab_anim = [0.0; 6];
         tab_anim[tab] = 1.0;
-        SettingsScene { tab, tab_anim, t: 0.0, back: false, calibrate: false, pick_video: false, video_msg: None, logout: false, login: false, check_updates: false, install_update: false }
+        SettingsScene { tab, tab_anim, t: 0.0, back: false, calibrate: false, pick_video: false, video_msg: None, logout: false, login: false, check_updates: false, install_update: false, report: None, open_report: false }
     }
 }
 
@@ -44,6 +47,20 @@ impl Scene for SettingsScene {
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.t += ctx.dt;
         super::title::ensure_menu_music(ctx);
+        // The bug report dialog has the keyboard while it's open.
+        if self.report.as_ref().is_some_and(|r| r.closed()) {
+            self.report = None;
+        }
+        if let Some(r) = &mut self.report {
+            r.update(ctx);
+            return None;
+        }
+        let report_key = is_key_pressed(KeyCode::R) || crate::input::pad_pressed(KeyCode::P);
+        if std::mem::take(&mut self.open_report) || (self.tab == 4 && report_key && !ctx.ui.typing()) {
+            self.report = Some(super::report::ReportDialog::bug(ctx));
+            ctx.play(Sfx::UiSelect);
+            return None;
+        }
         if !ctx.ui.typing() {
             if is_key_pressed(KeyCode::Tab) || is_key_pressed(KeyCode::E) {
                 self.tab = (self.tab + 1) % TABS.len();
@@ -102,6 +119,10 @@ impl Scene for SettingsScene {
     fn draw(&mut self, ctx: &mut Ctx) {
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         let acc = ctx.stage.accent;
+        let real_mouse = ctx.ui.mouse;
+        if self.report.is_some() {
+            ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+        }
         super::screen_title(ctx, 120.0, 150.0, "SETTINGS", "TUNE YOUR SET");
 
         // Tabs (left column).
@@ -233,10 +254,19 @@ impl Scene for SettingsScene {
             ctx.apply_settings();
         }
 
+        ctx.ui.mouse = real_mouse;
+        if let Some(r) = &mut self.report {
+            return r.draw(ctx);
+        }
         if ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
             self.back = true;
         }
-        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("Q E", "TAB"), ("ESC", "SAVE & BACK")]);
+        if self.tab == 4 {
+            let key = if crate::prompts::active() { "P" } else { "R" };
+            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("Q E", "TAB"), (key, "REPORT A BUG"), ("ESC", "SAVE & BACK")]);
+        } else {
+            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("Q E", "TAB"), ("ESC", "SAVE & BACK")]);
+        }
     }
 }
 
@@ -308,7 +338,13 @@ impl SettingsScene {
             }
             _ => {}
         }
-        let _ = acc;
+        // Something broken? Straight to the moderators.
+        let ry = y + 420.0;
+        ui::header(&ctx.gfx, px, ry, pw, "SOMETHING BROKEN?", acc);
+        if ctx.ui.button(&ctx.gfx, "report_bug", Rect::new(px, ry + 34.0, 300.0, 64.0), "REPORT A BUG", false) {
+            self.open_report = true;
+        }
+        draw::text_t(&ctx.gfx, F::Ui, "Tell the tokigame.com team what went wrong. You choose if the game log goes with it.", px + 330.0, ry + 66.0, 16.0, 0.02, TEXT_DIM, Align::Left);
     }
 }
 

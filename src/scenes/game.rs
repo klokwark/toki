@@ -322,6 +322,8 @@ pub struct Game {
 
     phase: Phase,
     pause_sel: usize,
+    /// REPORT A BUG from the pause menu.
+    report: Option<super::report::ReportDialog>,
     popups: Vec<Popup>,
     wall_hits: Vec<(f32, f32)>,
     rail_pulses: Vec<f32>,
@@ -578,6 +580,7 @@ impl Game {
             timeline: Vec::new(),
             phase: if instant { Phase::Playing } else { Phase::Ready(0.0) },
             pause_sel: 0,
+            report: None,
             popups: Vec::new(),
             wall_hits: Vec::new(),
             rail_pulses: Vec::new(),
@@ -2005,7 +2008,15 @@ impl Scene for Game {
                 return None;
             }
             Phase::Paused => {
-                let n = 3;
+                // REPORT A BUG has the keys while it's open (dropped the frame after it closes).
+                if self.report.as_ref().is_some_and(|r| r.closed()) {
+                    self.report = None;
+                }
+                if let Some(r) = &mut self.report {
+                    r.update(ctx);
+                    return None;
+                }
+                let n = 4;
                 if is_key_pressed(KeyCode::Down) || is_key_pressed(KeyCode::S) {
                     self.pause_sel = (self.pause_sel + 1) % n;
                     ctx.play(Sfx::UiScroll);
@@ -2024,6 +2035,9 @@ impl Scene for Game {
                 } else if confirm && self.pause_sel == 2 {
                     ctx.play(Sfx::UiBack);
                     self.want_exit = Some(Exit::Quit);
+                } else if confirm && self.pause_sel == 3 {
+                    ctx.play(Sfx::UiSelect);
+                    self.report = Some(super::report::ReportDialog::bug(ctx));
                 }
                 return None;
             }
@@ -3218,11 +3232,12 @@ impl Scene for Game {
             Phase::Paused => {
                 draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.72));
                 draw::text_fancy(g, F::Hero, "PAUSED", vw / 2.0, 300.0, 110.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
-                let items = ["RESUME", "RESTART", if self.return_to.is_some() { "BACK TO BUILDER" } else { "QUIT" }];
+                let items = ["RESUME", "RESTART", if self.return_to.is_some() { "BACK TO BUILDER" } else { "QUIT" }, "REPORT A BUG"];
+                let mut open_report = false;
                 for (i, it) in items.iter().enumerate() {
                     let y = 470.0 + i as f32 * 90.0;
                     let r = Rect::new(vw / 2.0 - 260.0, y - 34.0, 520.0, 68.0);
-                    let over = r.contains(ctx.ui.mouse);
+                    let over = r.contains(ctx.ui.mouse) && self.report.is_none();
                     if over && ctx.ui.mouse_moved {
                         self.pause_sel = i;
                     }
@@ -3230,7 +3245,8 @@ impl Scene for Game {
                         match i {
                             0 => self.phase = Phase::Countdown(1.2),
                             1 => self.want_exit = Some(Exit::Restart),
-                            _ => self.want_exit = Some(Exit::Quit),
+                            2 => self.want_exit = Some(Exit::Quit),
+                            _ => open_report = true,
                         }
                         ctx.ui.sounds.push(Sfx::UiSelect);
                     }
@@ -3241,6 +3257,13 @@ impl Scene for Game {
                         draw::skew_line(r, 18.0, 1.5, alpha(WHITE, 0.25));
                     }
                     draw::text_t(g, F::Hero, it, vw / 2.0 + 8.0, y, 38.0, 0.02, if sel { WHITE } else { TEXT_DIM }, Align::Center);
+                }
+                if open_report {
+                    self.pause_sel = 3;
+                    self.report = Some(super::report::ReportDialog::bug(ctx));
+                }
+                if let Some(r) = &mut self.report {
+                    r.draw(ctx);
                 }
             }
             Phase::Countdown(l) => {
