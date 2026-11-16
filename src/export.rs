@@ -6,7 +6,8 @@
 //!   logo/*.png        logo art (logo.rs vector recipe)
 //!
 //! Every file is checked against its generator, and the logo images are compared with the
-//! vector logo at the sizes the game draws it. Rebuild afterwards to embed changed files.
+//! vector logo at the sizes the game draws it (`TOKI_EXPORT_CHECK_DIR=<dir>` also saves both
+//! renders as PNGs). Rebuild afterwards to embed changed files.
 //! Opens a small window (the logo is rendered on the GPU).
 
 use std::path::{Path, PathBuf};

@@ -1,0 +1,54 @@
+# assets
+
+Everything in this folder is embedded into the game binary at build time (`include_bytes!`),
+so `Toki.exe` and `Toki.app` need no files next to them and the bundle scripts copy nothing extra.
+
+| Folder | What | Made by |
+|---|---|---|
+| `fonts/` | typefaces (licences next to them) | third-party, SIL OFL |
+| `icon/` | app, window and dock icon | `tools/brand_assets.py appicon` |
+| `sfx/*.mp3` | recorded sound effects | freesound.org, CC0 (`sfx/CREDITS.txt`) |
+| `sfx/synth/*.wav` | Toki's synthesized sound effects | `toki --export-assets` from `src/synth.rs` |
+| `textures/*.png` | glow sprite, lit sphere and its highlight | `toki --export-assets` from `src/gfx/mod.rs` |
+| `logo/*.png` | logo art | `toki --export-assets` from `src/logo.rs` |
+
+## Generated files
+
+The files in `sfx/synth/`, `textures/` and `logo/` used to be computed in code every time the
+game started. The generators are still in the code, reachable only through the export command:
+
+```bash
+cargo run --release -- --export-assets assets   # re-render (needs a display; on Linux: xvfb-run -a)
+cargo build --release                           # embed the new files
+```
+
+The command checks every file it writes: each WAV decodes to exactly the samples its recipe
+makes, each texture PNG to exactly the generated pixels, and the logo images are drawn the way
+the game draws them and compared with the vector logo at the sizes the game uses (title, boot,
+credits, transitions). It says which files changed. `cargo test` also fails if an embedded file
+no longer matches its recipe.
+
+- **`sfx/synth/`**: 48 kHz, stereo, 32-bit float WAV, sample-for-sample what `src/synth.rs`
+  makes (the game used to synthesize them at the sound card's rate; now the mixer resamples the
+  48 kHz files when the device runs at another rate). `hit`, `hit-soft` (paddle hits), `smash`
+  (the CC0 `tennis-smash.mp3` trimmed and layered with a synthesized sub thump), `smash-zap`,
+  `overdrive`, `fail`, `clear`, `grade`, `wall`, `remove` (Song Builder delete tick), `metro`
+  and `metro-accent` (Song Builder metronome).
+- **`textures/`**: `glow.png` (96 px, white with a soft alpha falloff, tinted when drawn),
+  `sphere.png` (128 px, grey lit ball, tinted with the ball's colour) and `sphere-spec.png`
+  (its specular highlight).
+- **`logo/`**: `wordmark.png` is the TOKI lettering, ball-O ring and paddle with their drop
+  shadows at 2 px per logo unit, without the ball: `ball.png` is drawn on top because it pulses
+  on the beat. `mark.png` is the compact mark (ring, dot, paddle) for small spots. The glow
+  (in the song's accent colour) and the spinning sparkle are drawn live. The images are rendered
+  with 4x MSAA at twice the size and box-filtered down, colours are bled into the transparent
+  border so mipmaps don't darken the edges, and every side is a multiple of 16 px. The layout is
+  fixed (`Sheet` in `src/logo.rs`): the art can be repainted at the same size and positions.
+  Re-rendering on another GPU can change edge pixels slightly.
+
+## Not in this folder
+
+Song covers depend on the song. A song without `cover.png` gets a generated cover
+(`src/gfx/cover.rs`); the first time, the game saves it in the song's folder as
+`.generated-cover-<hash>.png` (only in the player's data folder, never inside the app) and loads
+that file afterwards. Renaming or re-analysing the song makes a new one.

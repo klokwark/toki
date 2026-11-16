@@ -75,6 +75,7 @@ toki --regen           # rebuild auto-generated charts only (keeps tempo + score
 toki --reanalyze       # re-detect tempo/offset; regenerates auto charts only
 toki --dump <song-id>  # bar-by-bar rhythm map (add --json for a machine-readable grid)
 toki --analyze <file>  # tempo detection report
+toki --export-assets assets  # dev: re-render the generated sounds, textures, logo art (assets/README.md)
 ```
 
 `tools/pretend_level.py` shows how the hand-made levels for *pretend* are choreographed from the `--dump --json` grid.
@@ -88,7 +89,7 @@ Click place · drag move · right-click delete · <kbd>1</kbd>–<kbd>9</kbd> no
 - Game design, code, art direction: **Liliya** — klokwark.com
 - Music in the dev library: [NoCopyrightSounds](https://ncs.io). **Not included in the repository:** NCS tracks may not be redistributed in a game without a licence from NCS.
 - Fonts: Kanit and Chakra Petch (Cadson Demak), Share Tech Mono (Carrois Apostrophe), SIL Open Font License.
-- Sound effects are synthesized in code (`src/synth.rs`), plus CC0 recordings from freesound.org (tennis smash, whooshes) — see `assets/sfx/CREDITS.txt`.
+- Sound effects: Toki's own synthesized set (recipes in `src/synth.rs`, pre-rendered to `assets/sfx/synth/`), plus CC0 recordings from freesound.org (tennis smash, whooshes) — see `assets/sfx/CREDITS.txt`. How the generated assets are made: `assets/README.md`.
 - Video decoding: [OpenH264](https://github.com/cisco/openh264) (BSD) via the `openh264` crate; MP4 (incl. fragmented/DASH) demuxing in `src/video.rs`.
 - Built with Rust, macroquad, cpal, symphonia, rustfft, serde.
 
@@ -104,6 +105,7 @@ src/
   show.rs        song-structure light shows
   song.rs        library, import, previews, lyrics
   synth.rs sfx.rs  sound design
+  export.rs      --export-assets: renders the generated sounds, textures and logo art into assets/
   gfx/           render pipeline, stage, drawing, covers
   online/        tokigame.com API, session + token store, scores queue, friends, publishing
   update.rs      self-updater (asks tokigame.com, SHA-256-verified downloads)

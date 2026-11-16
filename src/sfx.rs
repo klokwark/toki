@@ -125,7 +125,7 @@ impl SfxBank {
         self.peaks[s as usize]
     }
 
-    /// Raw buffer (e.g. the ambience loop, played on the music bus).
+    /// Raw buffer of a sound (e.g. to play it on the music bus).
     pub fn buffer(&self, s: Sfx) -> Option<Arc<SoundBuffer>> {
         self.bufs[s as usize].clone()
     }

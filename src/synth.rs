@@ -3,8 +3,9 @@
 //!
 //! The game no longer runs these at startup: `toki --export-assets assets/` renders the
 //! shipped set ([`recipe`], listed in `sfx::SYNTH`) to assets/sfx/synth/*.wav (48 kHz,
-//! 32-bit float) and sfx.rs plays those files. Recipes marked `allow(dead_code)` are retired: their slots
-//! play CC0 recordings (assets/sfx/CREDITS.txt); they stay for reference and the render test.
+//! 32-bit float) and sfx.rs plays those files. Recipes marked `allow(dead_code)` are retired:
+//! their slots play CC0 recordings (assets/sfx/CREDITS.txt); they stay for reference and the
+//! render test.
 
 use crate::audio::SoundBuffer;
 use std::f32::consts::TAU;

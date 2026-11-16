@@ -22,4 +22,5 @@ streak-ring.mp3    "ShiningRinging" by NoisyRedFox            https://freesound.
 count-beep.mp3     "beep.wav" by jeckkech                     https://freesound.org/people/jeckkech/sounds/391650/
 editor-click.mp3   "SFX UI Button Click" by suntemple         https://freesound.org/people/suntemple/sounds/253168/
 
-The editor metronome and a few editor ticks are synthesized in code (src/synth.rs).
+Toki's synthesized sounds (hits, overdrive, results, editor metronome and ticks) are in
+synth/*.wav, rendered from src/synth.rs by `toki --export-assets` (see assets/README.md).
