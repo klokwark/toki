@@ -294,6 +294,16 @@ pub fn pad_connected() -> bool {
     PAD.with(|p| p.borrow().connected > 0)
 }
 
+/// Name of the (first) connected controller, e.g. "Xbox Wireless Controller" (bug reports).
+pub fn pad_name() -> Option<String> {
+    PAD.with(|p| {
+        let p = p.borrow();
+        let g = p.gilrs.as_ref()?;
+        let name = g.gamepads().find(|(_, pad)| pad.is_connected()).map(|(_, pad)| pad.name().trim().to_string());
+        name.filter(|n| !n.is_empty())
+    })
+}
+
 /// Paddle position from the left stick, -1 (far left) .. 1 (far right), while the stick drives
 /// the paddle; None when the D-pad, keyboard or mouse took over.
 pub fn paddle_axis() -> Option<f32> {

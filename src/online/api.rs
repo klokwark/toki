@@ -274,6 +274,8 @@ pub fn code_message(code: &str) -> String {
         "too_many_uploads" => "too many uploads — try again in an hour".into(),
         "song_hidden_by_moderators" => "this song was hidden by the moderators".into(),
         "forbidden" => "you can't do that".into(),
+        "too_many_reports" => "too many reports — try again in an hour".into(),
+        "target_not_found" => "it's not there anymore — maybe it was removed already".into(),
         other => other.replace('_', " "),
     }
 }
@@ -599,6 +601,7 @@ mod tests {
         assert_eq!(parse_json::<serde_json::Value>(500, r#"{"error":"boom"}"#).unwrap_err(), ApiError::Server(500));
         assert!(!ApiError::Rejected { status: 409, code: "self".into(), file: None }.is_unreachable());
         assert_eq!(code_message("some_new_code"), "some new code");
+        assert_eq!(code_message("too_many_reports"), "too many reports — try again in an hour");
         assert_eq!(enc("a b/ü"), "a%20b%2F%C3%BC");
     }
 
