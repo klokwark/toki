@@ -1,6 +1,6 @@
 # Signed releases of Toki for macOS (universal) and Windows, published as a GitHub Release with
 # stable asset names, so https://github.com/<repo>/releases/latest/download/<name> always works:
-#   Toki-macOS.dmg  Toki-macOS.zip  Toki-Windows-Setup.exe  latest.json
+#   Toki.dmg (the app)  Toki.exe  latest.json
 #
 # Trigger: push a tag vX.Y.Z that equals the version in Cargo.toml (tags with "-", e.g.
 # v0.2.0-beta.1, become pre-releases that only players with BETA UPDATES on are offered).
@@ -87,14 +87,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build universal Toki.app (arm64 + x86_64, macOS 10.15+)
         run: scripts/bundle_macos.sh
-      - name: Sign, notarize, staple; zip + dmg
+      - name: Sign, notarize, staple -> Toki.dmg
         run: scripts/sign_macos.sh
       - uses: actions/upload-artifact@v4
         with:
           name: macos
           path: |
-            dist/release/Toki-macOS.zip
-            dist/release/Toki-macOS.dmg
+            dist/release/Toki.dmg
             dist/release/macos-signed.txt
 
   windows:
@@ -107,7 +106,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build Toki.exe (icon + version resource from build.rs)
+      - name: Build Toki.exe (icon + version info from build.rs)
         shell: pwsh
         run: |
           cargo build --profile dist
@@ -144,52 +143,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Remove-Item $pfx
 
-      - name: Build the installer (Inno Setup)
-        shell: pwsh
-        run: |
-          choco install innosetup -y --no-progress | Out-Null
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc /Qp "/DVersion=${{ needs.meta.outputs.version }}" "/DSourceDir=$PWD\dist\windows" "/DOutputDir=$PWD\dist\release" installer\toki.iss
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-
-      - name: Sign the installer (Azure Trusted Signing)
-        if: env.HAS_AZURE == 'true'
-        uses: azure/trusted-signing-action@v0
-        with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
-          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
-          files-folder: dist/release
-          files-folder-filter: exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
-      - name: Sign the installer (PFX + signtool)
-        if: env.HAS_AZURE != 'true' && env.HAS_PFX == 'true'
-        shell: pwsh
-        env:
-          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
-          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
-        run: |
-          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
-          $st = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-          & $st.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD dist/release/Toki-Windows-Setup.exe
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Remove-Item $pfx
       - name: Record signing state
         shell: pwsh
         run: |
+          Copy-Item dist/windows/Toki.exe dist/release/Toki.exe
           if ($env:HAS_AZURE -eq 'true' -or $env:HAS_PFX -eq 'true') { "1" | Out-File -NoNewline dist/release/windows-signed.txt }
-          else { Write-Output "::warning::No Windows signing secrets - Toki.exe and the installer are UNSIGNED (SmartScreen will warn)"; "0" | Out-File -NoNewline dist/release/windows-signed.txt }
+          else { Write-Output "::warning::No Windows signing secrets - Toki.exe is UNSIGNED (SmartScreen will warn)"; "0" | Out-File -NoNewline dist/release/windows-signed.txt }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
-            dist/release/Toki-Windows-Setup.exe
+            dist/release/Toki.exe
             dist/release/windows-signed.txt
 
   publish:
@@ -235,9 +199,9 @@ jobs:
           python3 scripts/update_signing.py manifest \
             --version "${{ needs.meta.outputs.version }}" --tag "${{ needs.meta.outputs.tag }}" \
             --repo "${{ steps.s.outputs.repo }}" --notes dist/notes.md --out dist/latest.json \
-            --asset macos-universal=dist/Toki-macOS.zip \
-            --asset windows-x86_64=dist/Toki-Windows-Setup.exe
-          cd dist && sha256sum Toki-macOS.dmg Toki-macOS.zip Toki-Windows-Setup.exe latest.json
+            --asset macos-universal=dist/Toki.dmg \
+            --asset windows-x86_64=dist/Toki.exe
+          cd dist && sha256sum Toki.dmg Toki.exe latest.json
       - uses: softprops/action-gh-release@v2
         with:
           repository: ${{ steps.s.outputs.repo }}
@@ -249,7 +213,6 @@ jobs:
           make_latest: ${{ steps.s.outputs.latest }}
           fail_on_unmatched_files: true
           files: |
-            dist/Toki-macOS.dmg
-            dist/Toki-macOS.zip
-            dist/Toki-Windows-Setup.exe
+            dist/Toki.dmg
+            dist/Toki.exe
             dist/latest.json

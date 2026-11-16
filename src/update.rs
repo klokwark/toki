@@ -5,9 +5,10 @@
 //! release incl. pre-releases, via the GitHub API) and compares versions. Updating downloads the
 //! platform asset, checks its size, SHA-256 and ed25519 signature (public key compiled in from
 //! assets/update_key.pub) and only then installs:
-//! - macOS: unzip Toki.app next to the running bundle, `codesign --verify --deep --strict`,
+//! - macOS: copy Toki.app out of Toki.dmg next to the running bundle, `codesign --verify --deep --strict`,
 //!   swap the bundles (old one → Toki.app.old, deleted on next start), relaunch with `open -n`.
-//! - Windows: run Toki-Windows-Setup.exe silently; the installer restarts the game.
+//! - Windows: the running Toki.exe is renamed to Toki.exe.old (deleted on next start), the new
+//!   one takes its place and is started.
 //! Network errors during checks are silent. Nothing here ever runs during a song.
 
 use std::path::{Path, PathBuf};
@@ -320,7 +321,7 @@ pub fn download(r: &Release, done: Arc<AtomicU64>) -> Result<PathBuf, String> {
 /// QA (`TOKI_FAKE_UPDATE=1 toki --shot title ...`): pretend an update is on offer.
 pub fn qa_fake() -> Option<State> {
     std::env::var("TOKI_FAKE_UPDATE").ok()?;
-    let asset = Asset { url: "https://example.invalid/Toki-macOS.zip".into(), size: 1, sha256: "0".repeat(64), signature: "x".into() };
+    let asset = Asset { url: "https://example.invalid/Toki.dmg".into(), size: 1, sha256: "0".repeat(64), signature: "x".into() };
     Some(State::Available(Release { version: Version::parse("0.2.0").unwrap(), notes: "- Friends, leaderboards and player maps\n- Faster loading".into(), asset, page: String::new() }))
 }
 
@@ -360,11 +361,17 @@ pub fn install(file: &Path, r: &Release) -> Result<Installed, String> {
         let stage = parent.join(format!(".toki-update-{}", r.version));
         let _ = std::fs::remove_dir_all(&stage);
         std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
-        let ok = Command::new("ditto").arg("-x").arg("-k").arg(file).arg(&stage).status().map_err(|e| e.to_string())?.success();
+        // Mount the DMG read-only, copy Toki.app out, unmount.
+        let mnt = stage.join("mnt");
+        let attached = Command::new("hdiutil").args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint"]).arg(&mnt).arg(file).status().map(|s| s.success()).unwrap_or(false);
         let new_app = stage.join("Toki.app");
-        if !ok || !new_app.is_dir() {
+        let copied = attached && Command::new("ditto").arg(mnt.join("Toki.app")).arg(&new_app).status().map(|s| s.success()).unwrap_or(false);
+        if attached {
+            let _ = Command::new("hdiutil").args(["detach", "-quiet", "-force"]).arg(&mnt).status();
+        }
+        if !copied || !new_app.is_dir() {
             let _ = std::fs::remove_dir_all(&stage);
-            return Err("the update archive is broken".into());
+            return Err("the update disk image is broken".into());
         }
         let signed = Command::new("codesign").args(["--verify", "--deep", "--strict"]).arg(&new_app).status().map(|s| s.success()).unwrap_or(false);
         if !signed {
@@ -386,11 +393,21 @@ pub fn install(file: &Path, r: &Release) -> Result<Installed, String> {
     }
     #[cfg(target_os = "windows")]
     {
-        let _ = r;
-        std::process::Command::new(file)
-            .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"])
-            .spawn()
-            .map_err(|e| format!("couldn't start the installer: {e}"))?;
+        // A running .exe can't be overwritten but can be renamed: swap, start the new one, quit.
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let dir = exe.parent().ok_or("no folder")?.to_path_buf();
+        if !writable(&dir) {
+            return Ok(Installed::OpenPage(r.page.clone()));
+        }
+        let old = exe.with_extension("exe.old");
+        let _ = std::fs::remove_file(&old);
+        std::fs::rename(&exe, &old).map_err(|e| format!("couldn't move the old game: {e}"))?;
+        if let Err(e) = std::fs::copy(file, &exe) {
+            let _ = std::fs::rename(&old, &exe);
+            return Err(format!("couldn't write the new game: {e}"));
+        }
+        let _ = std::fs::remove_file(file);
+        std::process::Command::new(&exe).current_dir(&dir).spawn().map_err(|e| format!("couldn't start the new version: {e}"))?;
         Ok(Installed::Restarting)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -415,6 +432,12 @@ pub fn cleanup_old() {
             if old.exists() {
                 let _ = std::fs::remove_dir_all(old);
             }
+        }
+    });
+    #[cfg(target_os = "windows")]
+    std::thread::spawn(|| {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::fs::remove_file(exe.with_extension("exe.old"));
         }
     });
 }
@@ -565,8 +588,8 @@ mod tests {
     fn manifest(ver: &str) -> String {
         format!(
             r#"{{"version":"{ver}","notes":"Faster loading.","pub_date":"2026-11-20T10:00:00Z","platforms":{{
-            "macos-universal":{{"url":"https://github.com/klokwark/toki/releases/download/v{ver}/Toki-macOS.zip","size":10,"sha256":"{}","signature":"c2ln"}},
-            "windows-x86_64":{{"url":"https://example.com/Toki-Windows-Setup.exe","size":20,"sha256":"{}","signature":"c2ln"}}}}}}"#,
+            "macos-universal":{{"url":"https://github.com/klokwark/toki/releases/download/v{ver}/Toki.dmg","size":10,"sha256":"{}","signature":"c2ln"}},
+            "windows-x86_64":{{"url":"https://example.com/Toki.exe","size":20,"sha256":"{}","signature":"c2ln"}}}}}}"#,
             "a".repeat(64),
             "b".repeat(64)
         )
@@ -580,7 +603,7 @@ mod tests {
         let cur = v("0.1.0");
         let r = pick(&m, &cur, "macos-universal", false, None).unwrap();
         assert_eq!(r.version, v("0.1.1"));
-        assert!(r.asset.url.ends_with("Toki-macOS.zip"));
+        assert!(r.asset.url.ends_with("Toki.dmg"));
         assert!(pick(&m, &v("0.1.1"), "macos-universal", false, None).is_none(), "same version");
         assert!(pick(&m, &v("0.2.0"), "macos-universal", false, None).is_none(), "older");
         assert!(pick(&m, &cur, "linux", false, None).is_none(), "no asset for platform");
@@ -612,7 +635,7 @@ mod tests {
     fn signature_verification_rejects_tampering() {
         let sk = SigningKey::from_bytes(&[7u8; 32]);
         let key = sk.verifying_key();
-        let data = b"Toki.app zip bytes".to_vec();
+        let data = b"Toki.dmg bytes".to_vec();
         let sig = base64::engine::general_purpose::STANDARD.encode(sk.sign(&data).to_bytes());
         let asset = Asset { url: "x".into(), size: data.len() as u64, sha256: sha256_hex(&data), signature: sig.clone() };
         assert_eq!(verify(&data, &asset, &key), Ok(()));

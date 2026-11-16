@@ -44,7 +44,7 @@ cargo run --release
 - **Linux:** `sudo apt install libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libxkbcommon-dev libgtk-3-dev libdbus-1-dev`
 - **Windows:** builds out of the box with the MSVC toolchain.
 
-Pushing a tag like `v0.1.0` (must match `Cargo.toml`) runs `.github/workflows/release.yml`: a signed + notarized macOS app (DMG + zip), a signed Windows installer and a signed `latest.json` for the in-game updater, published as a GitHub Release. Secrets and steps: [RELEASING.md](RELEASING.md).
+Pushing a tag like `v0.1.0` (must match `Cargo.toml`) runs `.github/workflows/release.yml`: a signed + notarized `Toki.dmg`, a signed `Toki.exe` and a signed `latest.json` for the in-game updater (test builds: Actions → build → Run workflow), published as a GitHub Release. Secrets and steps: [RELEASING.md](RELEASING.md).
 
 ### Online (tokigame.com)
 

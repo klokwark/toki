@@ -74,5 +74,4 @@ fi
 
 # Ad-hoc signature so Gatekeeper lets it run locally.
 codesign --force --deep -s - "$APP" >/dev/null
-( cd dist && ditto -c -k --keepParent Toki.app "Toki-${VERSION}-macos-universal.zip" )
 echo "Built $APP  ($(lipo -archs "$APP/Contents/MacOS/toki"))"

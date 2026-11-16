@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Sign + notarize dist/Toki.app (built by scripts/bundle_macos.sh), then package
-#   dist/release/Toki-macOS.zip   (for the in-game updater)
-#   dist/release/Toki-macOS.dmg   (drag-to-install, for first installs)
+# Sign + notarize dist/Toki.app (built by scripts/bundle_macos.sh) and put it in
+#   dist/release/Toki.dmg   (one file: what players download and what the updater installs)
 #
 # Secrets (environment), see RELEASING.md:
 #   APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD, APPLE_TEAM_ID            -> Developer ID signing
@@ -78,19 +77,18 @@ else
   codesign --force --deep -s - "$APP"
 fi
 
-rm -f "$OUT/Toki-macOS.zip" "$OUT/Toki-macOS.dmg"
-ditto -c -k --keepParent "$APP" "$OUT/Toki-macOS.zip"
+rm -f "$OUT/Toki.dmg"
 
 STAGE="$TMP/dmg"
 rm -rf "$STAGE" && mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "Toki" -srcfolder "$STAGE" -ov -fs HFS+ -format UDZO "$OUT/Toki-macOS.dmg" >/dev/null
+hdiutil create -volname "Toki" -srcfolder "$STAGE" -ov -fs HFS+ -format UDZO "$OUT/Toki.dmg" >/dev/null
 rm -rf "$STAGE"
 if [ "$SIGNED" = 1 ]; then
-  codesign --force --timestamp --sign "$IDENTITY" "$OUT/Toki-macOS.dmg"
-  notarize "$OUT/Toki-macOS.dmg"
-  xcrun stapler staple "$OUT/Toki-macOS.dmg"
+  codesign --force --timestamp --sign "$IDENTITY" "$OUT/Toki.dmg"
+  notarize "$OUT/Toki.dmg"
+  xcrun stapler staple "$OUT/Toki.dmg"
 fi
 echo "$SIGNED" > "$OUT/macos-signed.txt"
 ls -l "$OUT"

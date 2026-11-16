@@ -1,18 +1,10 @@
-# Compiles + tests Toki for Windows and macOS on every push to main / pull request (or by hand:
-# Actions -> build -> Run workflow, any branch) and keeps the builds as downloadable workflow
-# artifacts (Actions tab -> run -> Artifacts). Test builds only: ad-hoc signed, no installer.
-# Signed releases come from release.yml (push a vX.Y.Z tag).
+# Test build of Toki for macOS + Windows — only when you start it by hand
+# (Actions -> build -> Run workflow), so everyday pushes cost no CI minutes.
+# Artifacts: Toki.dmg (ad-hoc signed app inside) and Toki.exe. Signed releases: release.yml.
 name: build
 
 on:
-  push:
-    branches: ["main"]
-  pull_request:
   workflow_dispatch:
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   windows:
@@ -24,15 +16,14 @@ jobs:
       - name: Test
         run: cargo test
       - name: Build
-        run: cargo build --profile dist
-      - name: Package
         shell: pwsh
         run: |
+          cargo build --profile dist
           New-Item -ItemType Directory -Force -Path pkg | Out-Null
           Copy-Item target/dist/toki.exe pkg/Toki.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: toki-windows-x64
+          name: Toki-Windows
           path: pkg/Toki.exe
 
   macos:
@@ -45,11 +36,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test
-      - name: Build universal Toki.app
-        run: scripts/bundle_macos.sh
-      - name: Zip the app
-        run: ditto -c -k --keepParent dist/Toki.app Toki-macos-universal.zip
+      - name: Build universal Toki.app + Toki.dmg
+        run: |
+          scripts/bundle_macos.sh
+          scripts/sign_macos.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: toki-macos-universal
-          path: Toki-macos-universal.zip
+          name: Toki-macOS
+          path: dist/release/Toki.dmg

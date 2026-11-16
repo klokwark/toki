@@ -1,17 +1,18 @@
 # Releasing Toki
 
-Releases are built by `.github/workflows/release.yml` when you push a tag `vX.Y.Z`. They are
+Nothing runs on GitHub by itself while you develop. Test builds: **Actions → build → Run
+workflow** (gives you `Toki.dmg` and `Toki.exe`). Releases are built by
+`.github/workflows/release.yml` only when you push a tag `vX.Y.Z`. They are
 published as a GitHub Release of **this repository** (it is public, so players can download
 without a GitHub account) with four assets whose names never change:
 
 | Asset | What it is |
 |---|---|
-| `Toki-macOS.dmg` | signed + notarized + stapled disk image (first installs) |
-| `Toki-macOS.zip` | the same `Toki.app`, zipped (used by the in-game updater) |
-| `Toki-Windows-Setup.exe` | signed per-user installer (no admin rights needed) |
+| `Toki.dmg` | the signed + notarized `Toki.app` (a .app is a folder, so the DMG is its one-file form) |
+| `Toki.exe` | the signed game for Windows — no installer, run it from anywhere |
 | `latest.json` | version, notes, and for each platform: url, size, SHA-256, ed25519 signature |
 
-So `https://github.com/klokwark/toki/releases/latest/download/Toki-macOS.dmg` (etc.) always
+So `https://github.com/klokwark/toki/releases/latest/download/Toki.dmg` (etc.) always
 points at the newest stable release — link the website's download buttons there.
 
 ## Cut a release
@@ -91,8 +92,8 @@ public key, and from then on sign with the new seed.
 
 `scripts/sign_macos.sh` imports the certificate into a temporary keychain, signs the binary and
 then the bundle with the hardened runtime and a secure timestamp (no entitlements: the game needs
-none), notarizes with `xcrun notarytool submit --wait`, staples, and builds the zip and the DMG
-(the DMG is signed, notarized and stapled too).
+none), notarizes with `xcrun notarytool submit --wait`, staples, and puts the app into `Toki.dmg`
+(signed, notarized and stapled too).
 
 ### Windows: code signing — one of the two
 
@@ -121,10 +122,7 @@ tokens / cloud HSMs and can't be exported — then use (a) or your CA's cloud si
 | `WINDOWS_CERT_PFX_BASE64` | the .pfx, base64 (`[Convert]::ToBase64String([IO.File]::ReadAllBytes("cert.pfx"))`) |
 | `WINDOWS_CERT_PASSWORD` | its password |
 
-Signing uses SHA-256 with an RFC 3161 timestamp. Both `Toki.exe` and `Toki-Windows-Setup.exe`
-are signed. The installer (Inno Setup, `installer/toki.iss`) installs per user to
-`%LOCALAPPDATA%\Programs\Toki` without admin rights, adds a Start-menu entry and an uninstaller,
-and restarts the game after a silent install (that's how the in-game updater uses it).
+Signing uses SHA-256 with an RFC 3161 timestamp. Both `Toki.exe` and `Toki.exe` is signed (it carries the Toki icon and version info).
 
 ### Optional: publishing somewhere else
 
@@ -147,13 +145,13 @@ The workflow then publishes there, and games built by it check that repo for upd
   Nothing ever happens during a song.
 - The download is checked for size, SHA-256 and the ed25519 signature before anything is
   installed; a mismatch deletes it and shows an error.
-- macOS: the new `Toki.app` is unzipped next to the running one, checked with
+- macOS: the new `Toki.app` is copied out of the DMG next to the running one, checked with
   `codesign --verify --deep --strict`, swapped in (the old one becomes `Toki.app.old` and is
   deleted on the next start), and relaunched. If the folder isn't writable (or macOS runs the app
   from a translocated read-only copy because it was never moved out of Downloads), the release page
   opens instead.
-- Windows: the setup runs with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS` and
-  starts the game again.
+- Windows: the running `Toki.exe` is renamed to `Toki.exe.old` (deleted on the next start), the
+  new one takes its place and starts. If the folder isn't writable, the release page opens.
 
 To try an update end to end: release `v0.1.0`, install it, release `v0.1.1`, start the installed
 `v0.1.0`; it offers `v0.1.1`, installs it and restarts into it. To test rejection, edit one
