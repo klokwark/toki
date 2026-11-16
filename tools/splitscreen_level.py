@@ -108,7 +108,331 @@ LINES = lines()
 
 
 # =================================================================== choreography
-# (filled in below, section by section)
+
+def wt(w):
+    """Word start snapped to the 16th grid."""
+    return snap(w["t"])
+
+
+def dur16(w):
+    return (w["e"] - w["t"]) / S16
+
+
+def shape_x(kind, k, a, b):
+    """Position along a phrase (k 0..1)."""
+    if kind == "sweep":
+        return a + (b - a) * k
+    if kind == "zig":
+        return a if int(round(k * 100)) % 2 == 0 else b
+    if kind == "arc":
+        return a + (b - a) * k + 0.35 * math.sin(math.pi * k) * (1 if b >= a else -1)
+    if kind == "wave":
+        return a + (b - a) * 0.5 + (b - a) * 0.5 * math.sin(k * math.pi * 2.5)
+    return a
+
+
+SPECIAL = {
+    # cleaned word -> kind (placed on the word)
+    "head": "smash", "yet": "smash", "leave": "smash", "night": "smash",
+    "score": "smash", "bored": "smash", "hit": "smash", "up": "smash", "stop": "smash",
+    "page": "curve", "fell": "curve", "dropping": "curve", "unstable": "curve", "side": "curve",
+    "online": "slide", "residue": "slide", "display": "slide", "invite": "slide", "more": "slide",
+    "lose": "slide", "stay": "slide", "day": "slide", "awake": "slide", "need": "slide", "able": "slide",
+}
+
+
+def vocal_line(li, kind, a, b, lvl=1, special=True, step=1):
+    """Notes on the words of lyric line li along a shape from x=a to x=b."""
+    ws = LINES[li]
+    n = len(ws)
+    placed = []
+    for i, w in enumerate(ws):
+        if step > 1 and i % step:
+            continue
+        t = wt(w)
+        k = i / max(1, n - 1)
+        x = shape_x(kind, k if kind != "zig" else i, a, b)
+        if kind == "zig":
+            x = a if i % 2 == 0 else b
+        c = clean(w["w"])
+        nk = SPECIAL.get(c, "tap") if special else "tap"
+        nl = lvl
+        sl = slot_of(t) % 16
+        if sl % 4 == 0:
+            nl = min(nl, 0)
+        elif sl % 2 == 1:
+            nl = max(nl, 2)
+        end = None
+        if nk == "slide":
+            d = dur16(w)
+            nxt = ws[i + 1]["t"] if i + 1 < n else w["e"] + S16 * 2
+            et = min(w["e"], nxt - S16 * 2)
+            if et - t < S16 * 3:
+                nk = "tap"
+            else:
+                end = (snap(et), x + (0.45 if x < 0 else -0.45))
+        placed.append(add(t, x, nk, nl, end, tag=f"L{li}"))
+    return placed
+
+
+def kick_fill(b0, b1, lvl_beat=(0, 1, 0, 1), thresh=1.2):
+    """Taps on kicks where no vocal note is near (x filled in later by flow())."""
+    for b in range(int(b0), int(math.ceil(b1))):
+        for beat in range(4):
+            t = T(b, beat * 4)
+            if t < T(b0) - 1e-6 or t >= T(b1) - 1e-6:
+                continue
+            if g(t, 1) < thresh:
+                continue
+            if any(abs(n["t"] - t) < S16 * 1.6 for n in NOTES):
+                continue
+            if any(n.get("end_t", n["t"]) > t > n["t"] for n in NOTES):
+                continue
+            add(t, 0.0, "tap", lvl_beat[beat], tag="kick")
+
+
+def chain_roll(t0, t1, x0, x1, lvl=2, every=1):
+    k = 0
+    t = t0
+    while t < t1 - 1e-6:
+        if not any(abs(n["t"] - t) < S16 * 0.6 for n in NOTES):
+            add(t, x0 + (x1 - x0) * ((t - t0) / max(0.01, t1 - t0)), "chain", lvl, tag="roll")
+        t += S16 * every
+        k += 1
+
+
+def flow():
+    """Give drum notes positions that keep the paddle moving: away from the last note."""
+    NOTES.sort(key=lambda n: n["t"])
+    prev = None
+    side = 1
+    for n in NOTES:
+        if n["tag"] == "kick" and prev is not None:
+            px = prev.get("end_x", prev["x"])
+            side = -1 if px > 0.15 else (1 if px < -0.15 else -side)
+            n["x"] = round(clamp(px + side * 0.42), 3)
+        if n["kind"] != "spike":
+            prev = n
+
+
+def spikes_around(t, x_safe, lvl=1, width=0.62):
+    for s in (-1, 1):
+        xs = x_safe + s * width
+        if abs(xs) <= LIM:
+            add(t, xs, "spike", lvl, tag="spike")
+
+
+# ---- INTRO (bars 0-3.3): "oh-ah-oh" — two players warming up, mirror pairs.
+for b, (xa, xb) in enumerate([(-0.5, 0.5), (-0.3, 0.3), (-0.6, 0.6)]):
+    add(T(b, 0), xa, "tap", 0)
+    add(T(b, 8), xb, "tap", 0)
+    add(T(b, 4), xa * 0.4, "tap", 2)
+    add(T(b, 12), xb * 0.4, "tap", 2)
+add(T(3, 0), -0.45, "slide", 0, end=(T(3, 6), 0.45))
+
+# ---- VERSE 1 (3.3-11.7): P1 sings on the left, P2 answers mirrored on the right.
+vocal_line(1, "arc", -0.75, 0.1)
+vocal_line(2, "arc", 0.75, -0.1)
+vocal_line(3, "zig", -0.45, 0.45)          # "kee-keeps me up all night": restless
+vocal_line(4, "sweep", 0.7, -0.6)          # "lighting up... display" slides
+kick_fill(4, 11.7, lvl_beat=(0, 2, 1, 2))
+
+# ---- PRE-CHORUS (11.7-19.9): tension, phrases widen; "online" slides across the seam.
+vocal_line(5, "wave", -0.6, 0.2)
+spikes_around(T(12, 8), -0.2, lvl=2)       # "losing all my grip"
+vocal_line(6, "sweep", 0.6, -0.5)
+vocal_line(7, "zig", -0.55, 0.55)
+v8 = vocal_line(8, "sweep", -0.2, 0.6)     # "one more time": three smashes
+for n in v8[-3:]:
+    n["kind"] = "smash"
+    n["lvl"] = min(n["lvl"], 1)
+v9 = vocal_line(9, "sweep", 0.4, -0.3)     # "just send the invite"
+kick_fill(12, 19.9, lvl_beat=(0, 1, 1, 1))
+
+# ---- REFRAIN 1 (19.9-27): lights out — an eclipse, quiet chat, untouchable spikes.
+add(T(20, 0), 0.0, "eclipse", 0)
+vocal_line(10, "sweep", -0.5, 0.3, lvl=1)
+vocal_line(11, "sweep", 0.5, -0.4, lvl=1)
+vocal_line(12, "zig", -0.3, 0.3, lvl=1)
+vocal_line(13, "sweep", 0.45, -0.1, lvl=1)
+v14 = vocal_line(14, "sweep", -0.4, 0.0, lvl=1)
+add(T(26, 0), 0.0, "slide", 0, end=(T(26, 14), 0.0))   # "untouchable": stay in the middle...
+for s16 in (2, 6, 10):
+    spikes_around(T(26, s16), 0.0, lvl=1, width=0.7)   # ...while it is sharp on both sides
+# Build: "it sounded better in my head" rises into the drop.
+vocal_line(15, "sweep", -0.6, 0.5, lvl=1)
+chain_roll(T(27, 12), T(28, 0), 0.5, 0.0, lvl=2)
+
+# ---- CHORUS (28-35.7, 52-59.7): comet on the drop, wide sweeps, smash on the line ends,
+# the invites split like prisms, "next to me" closes in on the middle.
+def chorus(base, li0, mirror):
+    m = -1 if mirror else 1
+    add(T(base, 0), 0.0, "comet", 0)
+    vocal_line(li0 + 1, "sweep", m * -0.7, m * 0.7)
+    v = vocal_line(li0 + 2, "arc", m * 0.7, m * -0.7)
+    for n in v:
+        if clean_tag(n) in ("every", "time"):
+            pass
+    inv = LINES[li0 + 3]
+    for i, w in enumerate(inv[1:]):        # "send the invite" -> prism group
+        add(wt(w), m * (-0.5 + 0.5 * i), "prism", 1, tag="prism")
+    vocal_line(li0 + 4, "sweep", m * 0.6, m * 0.0)
+    vocal_line(li0 + 5, "sweep", m * -0.75, m * 0.0)   # "right here next to me"
+    vocal_line(li0 + 6, "zig", m * -0.55, m * 0.55)
+    inv = LINES[li0 + 7]
+    for i, w in enumerate(inv[1:]):
+        add(wt(w), m * (0.5 - 0.5 * i), "prism", 1, tag="prism")
+    kick_fill(base, base + 7.7, lvl_beat=(0, 1, 0, 1), thresh=0.6)
+
+
+def clean_tag(n):
+    return n["tag"]
+
+
+chorus(28, 14, False)
+chorus(52, 31, True)
+vocal_line(32, "sweep", 0.6, -0.5, lvl=1)  # chorus 2 opens a bar early ("it sounded better")
+
+# ---- VERSE 2 (35.7-43.6, full beat): "on the other side" — verse 1 mirrored, plus drums.
+vocal_line(23, "arc", 0.75, -0.1)
+v24 = vocal_line(24, "zig", 0.5, -0.5)     # "too quick to hit, don't miss a trick"
+for n in v24:
+    pass
+spikes_around(T(38, 6), 0.0, lvl=2, width=0.7)       # "trick"
+vocal_line(25, "zig", -0.75, 0.75)         # "working on my aim": edge to edge
+vocal_line(26, "sweep", 0.8, -0.8)         # "wide awake"
+kick_fill(36, 43.6, lvl_beat=(0, 1, 0, 1), thresh=1.0)
+for b in range(36, 43):                    # snare backbeat smashes (expert)
+    for s16 in (4, 12):
+        t = T(b, s16)
+        if not any(abs(n["t"] - t) < S16 * 1.6 for n in NOTES):
+            add(t, 0.0, "tap", 2, tag="kick")
+
+# ---- REFRAIN 2 (43.6-51): eclipse again, chat, untouchable.
+add(T(44, 0), 0.0, "eclipse", 0)
+vocal_line(27, "sweep", 0.5, -0.3, lvl=1)
+vocal_line(28, "sweep", -0.5, 0.4, lvl=1)
+vocal_line(29, "zig", 0.3, -0.3, lvl=1)
+vocal_line(30, "sweep", -0.45, 0.1, lvl=1)
+vocal_line(31, "sweep", 0.4, 0.0, lvl=1)
+add(T(50, 0), 0.0, "slide", 0, end=(T(50, 14), 0.0))
+for s16 in (2, 6, 10):
+    spikes_around(T(50, s16), 0.0, lvl=1, width=0.6)
+chain_roll(T(51, 12), T(52, 0), -0.5, 0.0, lvl=2)
+
+# ---- REFRAIN 3 (59.7-67, loud): the chat over the full beat.
+vocal_line(40, "sweep", -0.6, 0.5)
+vocal_line(41, "arc", 0.6, -0.5)
+vocal_line(42, "zig", -0.5, 0.5)
+vocal_line(43, "sweep", 0.5, -0.2)
+vocal_line(44, "sweep", -0.4, 0.0)
+add(T(66, 0), 0.0, "slide", 0, end=(T(66, 14), 0.0))
+for s16 in (2, 6, 10):
+    spikes_around(T(66, s16), 0.0, lvl=1, width=0.6)
+kick_fill(60, 66, lvl_beat=(0, 1, 0, 1), thresh=0.9)
+
+# ---- BRIDGE (67-74.9): "but, but, but, yeah" — slow glides across the seam.
+for b0, (xa, xb) in zip((69, 71, 73), ((-0.6, 0.6), (0.6, -0.6), (-0.5, 0.5))):
+    add(T(b0, 0), xa, "slide", 0, end=(T(b0 + 1, 8), xb))
+add(T(74, 12), 0.0, "tap", 0)
+
+# ---- RISE (74.9-83): temperature drops, "turn it up", unstable curves, stuck in between.
+vocal_line(46, "wave", 0.5, -0.5)
+vocal_line(47, "zig", -0.45, 0.45)
+v48 = vocal_line(48, "sweep", -0.1, 0.1)   # "stuck in between": pinned to the middle
+for n in v48:
+    n["x"] = round(0.08 * (1 if n["t"] % 0.5 > 0.25 else -1), 3)
+for n in v48[1:6:2]:
+    spikes_around(n["t"], 0.0, lvl=1, width=0.55)
+v49 = LINES[49]                            # "but I'm playing split screen tonight"
+add(wt(v49[0]), -0.4, "tap", 1)
+add(wt(v49[2]), 0.0, "tap", 1)
+add(wt(v49[3]), -0.5, "prism", 1, tag="prism")
+add(wt(v49[4]), 0.5, "prism", 1, tag="prism")
+add(wt(v49[5]), 0.0, "slide", 0, end=(T(83, 0) - S16 * 2, 0.0))
+kick_fill(75, 82, lvl_beat=(0, 2, 1, 2), thresh=1.2)
+
+# ---- THIRD DROP (83-91.5): everything at once. Comet, prism splits on every
+# "playing split screen tonight", snare smashes, hat chains.
+add(T(83, 0), 0.0, "comet", 0)
+for li in (50, 51):
+    ws = LINES[li]
+    for i, w in enumerate(ws[:3]):
+        add(wt(w), (-0.55, 0.0, 0.55)[i], "prism", 1, tag="prism")
+for b in range(83, 91):
+    for beat in range(4):
+        t = T(b, beat * 4)
+        if any(abs(n["t"] - t) < S16 * 1.6 for n in NOTES):
+            continue
+        add(t, 0.0, "smash" if beat in (1, 3) and b % 2 == 1 else "tap", 0 if beat in (0, 2) else 1, tag="kick")
+    for s16 in (2, 6, 10, 14):
+        t = T(b, s16)
+        if g(t, 2) > 0.7 and not any(abs(n["t"] - t) < S16 * 1.6 for n in NOTES):
+            add(t, 0.0, "tap", 2, tag="kick")
+for b in (86, 90):
+    chain_roll(T(b, 9), T(b + 1, 0), -0.6, 0.6, lvl=3)
+
+# ---- OUTRO (91.5-99): the bridge lines again in half time; the last split, then one.
+vocal_line(52, "wave", -0.5, 0.5, lvl=1)
+vocal_line(53, "zig", 0.45, -0.45, lvl=1)
+v54 = vocal_line(54, "sweep", 0.1, -0.1, lvl=1)
+for n in v54:
+    n["x"] = round(0.08 * (1 if n["t"] % 0.5 > 0.25 else -1), 3)
+for n in v54[1:6:2]:
+    spikes_around(n["t"], 0.0, lvl=1, width=0.55)
+v55 = LINES[55]
+add(wt(v55[0]), 0.4, "tap", 1)
+add(wt(v55[3]), -0.55, "prism", 1, tag="prism")
+add(wt(v55[4]), 0.0, "prism", 1, tag="prism")
+add(wt(v55[4]) + S16 * 2, 0.55, "prism", 1, tag="prism")
+add(wt(v55[5]), 0.0, "smash", 0)
+kick_fill(92, 98, lvl_beat=(0, 2, 1, 2), thresh=1.0)
+
+flow()
+
+# ---- Expert: 16th chain streams on the hats in the loud parts, threading between notes.
+NOTES.sort(key=lambda n: n["t"])
+for b0, b1 in ((28, 35.7), (35.7, 43.6), (52, 59.7), (83, 91)):
+    for b in range(int(b0), int(math.ceil(b1))):
+        for s16 in range(1, 16, 2):
+            t = T(b, s16)
+            if t < T(b0) or t >= T(b1) or g(t, 3) < 0.55:
+                continue
+            if any(abs(n["t"] - t) < S16 * 0.9 for n in NOTES) or any(n.get("end_t", n["t"]) > t > n["t"] for n in NOTES):
+                continue
+            before = [n for n in NOTES if n["t"] < t and n["kind"] != "spike"]
+            after = [n for n in NOTES if n["t"] > t and n["kind"] != "spike"]
+            if not before or not after:
+                continue
+            a, c = before[-1], after[0]
+            k = (t - a.get("end_t", a["t"])) / max(0.01, c["t"] - a.get("end_t", a["t"]))
+            x = a.get("end_x", a["x"]) + (c["x"] - a.get("end_x", a["x"])) * max(0.0, min(1.0, k))
+            NOTES.append({"t": round(t, 4), "x": round(clamp(x), 3), "kind": "chain", "lvl": 3, "tag": "hat"})
+    NOTES.sort(key=lambda n: n["t"])
+
+
+def assign_levels():
+    """Keep each difficulty's spacing: a note too close to the previous one on its own
+    difficulty moves up a level (easy ~ every beat, normal ~ 8ths, hard 8ths+, expert 16ths)."""
+    NOTES.sort(key=lambda n: n["t"])
+    gaps = [BEAT * 0.95, BEAT * 0.48, S16 * 1.9, S16 * 0.95]
+    for d in range(4):
+        last = None
+        for n in NOTES:
+            if n["lvl"] > d:
+                continue
+            if last is not None and n["t"] - last.get("end_t", last["t"]) < gaps[d] - 1e-3 and n["kind"] not in ("spike",):
+                if n["kind"] in ("comet", "eclipse"):
+                    last["lvl"] = max(last["lvl"], d + 1)
+                    last = n
+                    continue
+                n["lvl"] = d + 1
+                continue
+            if n["kind"] != "spike":
+                last = n
+
+
+assign_levels()
 
 
 # =================================================================== per difficulty
@@ -229,3 +553,23 @@ def write(d, notes):
         kinds[n["kind"]] = kinds.get(n["kind"], 0) + 1
     span = notes[-1]["t"] - notes[0]["t"]
     print(f"{d:<7} level {level:>2}  {len(notes):>4} notes  {len(notes) / span:.2f} nps  {kinds}")
+
+
+# =================================================================== write
+for d in DIFFS:
+    notes = for_diff(d)
+    fixed = enforce_reach(notes, d)
+    probs = check(notes, d)
+    write(d, notes)
+    if fixed or probs:
+        print(f"        reach fixes {fixed}; problems {len(probs)}: {probs[:6]}")
+
+# show.json: sections for the stage (eclipses end on the next comet / build).
+parts = [
+    ("intro", 0, 3.3), ("calm", 3.3, 11.7), ("build", 11.7, 19.9), ("break", 19.9, 27), ("build", 27, 28),
+    ("drop", 28, 35.7), ("groove", 35.7, 43.6), ("break", 43.6, 51), ("build", 51, 52), ("drop", 52, 59.7),
+    ("groove", 59.7, 67), ("break", 67, 74.9), ("build", 74.9, 83), ("drop", 83, 91.5), ("outro", 91.5, NBARS + 1),
+]
+show = {"parts": [{"t": round(0.0 if a == 0 else T(a), 4), "end": round(T(b), 4), "section": sct} for sct, a, b in parts], "cues": []}
+json.dump(show, open(f"{OUT}/show.json", "w"), indent=2)
+print(f"show.json: {len(show['parts'])} parts")

@@ -1,0 +1,80 @@
+{
+  "parts": [
+    {
+      "t": 0.0,
+      "end": 6.6608,
+      "section": "intro"
+    },
+    {
+      "t": 6.6608,
+      "end": 22.6291,
+      "section": "calm"
+    },
+    {
+      "t": 22.6291,
+      "end": 38.2172,
+      "section": "build"
+    },
+    {
+      "t": 38.2172,
+      "end": 51.7142,
+      "section": "break"
+    },
+    {
+      "t": 51.7142,
+      "end": 53.6152,
+      "section": "build"
+    },
+    {
+      "t": 53.6152,
+      "end": 68.2528,
+      "section": "drop"
+    },
+    {
+      "t": 68.2528,
+      "end": 83.2707,
+      "section": "groove"
+    },
+    {
+      "t": 83.2707,
+      "end": 97.338,
+      "section": "break"
+    },
+    {
+      "t": 97.338,
+      "end": 99.239,
+      "section": "build"
+    },
+    {
+      "t": 99.239,
+      "end": 113.8766,
+      "section": "drop"
+    },
+    {
+      "t": 113.8766,
+      "end": 127.7538,
+      "section": "groove"
+    },
+    {
+      "t": 127.7538,
+      "end": 142.7717,
+      "section": "break"
+    },
+    {
+      "t": 142.7717,
+      "end": 158.1697,
+      "section": "build"
+    },
+    {
+      "t": 158.1697,
+      "end": 174.3281,
+      "section": "drop"
+    },
+    {
+      "t": 174.3281,
+      "end": 196.1895,
+      "section": "outro"
+    }
+  ],
+  "cues": []
+}
