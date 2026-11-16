@@ -26,6 +26,8 @@ A game by **Liliya** · [klokwark.com](https://klokwark.com)
 | Pause | <kbd>Esc</kbd> |
 | Fullscreen | <kbd>Cmd</kbd>+<kbd>F</kbd> / <kbd>F11</kbd> |
 
+**Song select:** <kbd>Q</kbd>/<kbd>E</kbd> SONGS · PLAYLISTS · PLAYER MAPS · <kbd>O</kbd> sort · <kbd>G</kbd> genre / <kbd>M</kbd> mood filters · <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>F</kbd> (or just type) search · <kbd>F</kbd> favorite · <kbd>P</kbd> add to playlist · <kbd>Tab</kbd> drawer (song board, rankings, friends) · <kbd>↑</kbd><kbd>↓</kbd> song · <kbd>←</kbd><kbd>→</kbd> difficulty · <kbd>Space</kbd>/<kbd>Enter</kbd> play. In the PLAYLISTS grid: <kbd>N</kbd> new, <kbd>R</kbd> rename, <kbd>V</kbd> show on profile, <kbd>Del</kbd> delete; in an own playlist <kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd> reorders and <kbd>Del</kbd> removes a song.
+
 ## Building
 
 Requires Rust (stable, via [rustup](https://rustup.rs)).
@@ -48,7 +50,7 @@ Releases: Actions → release → Run workflow (sets the version, builds `Toki.d
 
 ### Online (tokigame.com)
 
-Players log in with their tokigame.com account (they register on the website). Scores upload after each run (queued offline), song select shows global / friends leaderboards and a PLAYER MAPS tab, the FRIENDS screen has requests, a feed and profiles, and the Song Builder can publish maps. Testing against a local server: `TOKI_API_URL=http://localhost:3000` (songs: `TOKI_SONGS_URL`, `TOKI_NO_DOWNLOAD=1` skips the song sync). The session token lives in the macOS Keychain / Windows Credential Manager.
+Players log in with their tokigame.com account (they register on the website). Scores upload after each run (queued offline). Song select has playlists (favorites, own, featured, genres, moods; cached for offline), PLAYER MAPS, and a drawer with the song board, player rankings and friends. Friends update live over `GET /api/game/events` (server-sent events). The Song Builder publishes maps with a genre and moods. Testing against a local server: `TOKI_API_URL=http://localhost:3000` (songs: `TOKI_SONGS_URL`, `TOKI_NO_DOWNLOAD=1` skips the song sync). The session token lives in the macOS Keychain / Windows Credential Manager.
 
 ## Songs
 
@@ -87,6 +89,7 @@ Click place · drag move · right-click delete · <kbd>1</kbd>–<kbd>9</kbd> no
 
 - Game design, code, art direction: **Liliya** — klokwark.com
 - Music in the dev library: [NoCopyrightSounds](https://ncs.io). **Not included in the repository:** NCS tracks may not be redistributed in a game without a licence from NCS.
+- UI icons: [Game Icons](https://opengameart.org/content/game-icons) by Kenney (kenney.nl), CC0 — see `assets/icons/`.
 - Fonts: Kanit and Chakra Petch (Cadson Demak), Share Tech Mono (Carrois Apostrophe), SIL Open Font License.
 - Sound effects are synthesized in code (`src/synth.rs`), plus CC0 recordings from freesound.org (tennis smash, whooshes) — see `assets/sfx/CREDITS.txt`.
 - Video decoding: [OpenH264](https://github.com/cisco/openh264) (BSD) via the `openh264` crate; MP4 (incl. fragmented/DASH) demuxing in `src/video.rs`.
