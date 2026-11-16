@@ -4,10 +4,13 @@
 
 pub mod api;
 pub mod hub;
+pub mod live;
 pub mod net;
+pub mod playlists;
 pub mod publish;
 pub mod scores;
 mod session;
+pub mod social;
 pub mod token;
 pub mod types;
 

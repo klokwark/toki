@@ -111,6 +111,8 @@ pub struct Ctx {
     pub updater: crate::update::Updater,
     /// Developer console (Cmd/Ctrl+Shift+D, F12).
     pub dev: crate::dev::DevConsole,
+    /// (studio catalog rev, library rev) the song tags were last applied at.
+    tags_at: (u64, u64),
 }
 
 impl Ctx {
@@ -157,6 +159,7 @@ impl Ctx {
             online: crate::online::Online::new(),
             updater: crate::update::Updater::new(),
             dev: Default::default(),
+            tags_at: (0, 0),
         };
         ctx.apply_settings();
         ctx
@@ -193,7 +196,14 @@ impl Ctx {
             // New songs imported: their covers will be generated on demand.
         }
         self.update_music();
-        self.online.poll(&mut self.account, self.time as f64);
+        self.online.poll(&mut self.account, self.time as f64, self.dt);
+        // Server tags (genre / moods) onto the library whenever either side changes.
+        if self.tags_at != (self.online.studio_rev, self.lib.revision) {
+            if self.online.apply_tags(&mut self.lib) {
+                self.lib.revision += 1;
+            }
+            self.tags_at = (self.online.studio_rev, self.lib.revision);
+        }
         if self.account.poll(self.time as f64) {
             // Remember the player name for offline mode (the token itself lives in the keychain).
             let name = self.account.user.as_ref().map(|u| u.username.clone());

@@ -46,7 +46,23 @@ pub struct SongMeta {
     /// "visualizer": the song opens as a lyric visualizer instead of a level.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mode: String,
+    /// Free-text genre ("Jersey Club"). Studio songs get it from tokigame.com (`/api/songs`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub genre: String,
+    /// Moods from the fixed list in `MOODS` (max 5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moods: Vec<String>,
 }
+
+/// The mood tags tokigame.com accepts (same list as NCS), spelled exactly like this.
+pub const MOODS: [&str; 38] = [
+    "Angry", "Chasing", "Dark", "Dramatic", "Dreamy", "Eccentric", "Elegant", "Energetic", "Epic", "Euphoric", "Exciting", "Fear", "Floating", "Funny",
+    "Glamorous", "Gloomy", "Happy", "Heavy", "Hopeful", "Laid Back", "Majestic", "Mysterious", "Negative", "Neutral", "Peaceful", "Positive", "Powerful",
+    "Quirky", "Relaxed", "Restless", "Romantic", "Sad", "Scary", "Sentimental", "Sexy", "Suspense", "Tense", "Weird",
+];
+/// Longest genre text and most moods a song may carry.
+pub const GENRE_MAX: usize = 60;
+pub const MOODS_MAX: usize = 5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ChartInfo {
@@ -65,6 +81,8 @@ pub struct SongEntry {
     pub authors: [Option<String>; 4],
     /// A player map downloaded from tokigame.com (folder = its uuid).
     pub player: bool,
+    /// When the song folder appeared (unix seconds), for "Newest" when the server doesn't know it.
+    pub added: u64,
 }
 
 impl SongEntry {
@@ -105,7 +123,13 @@ impl SongEntry {
         let s = std::fs::read_to_string(dir.join("song.json")).ok()?;
         let meta: SongMeta = serde_json::from_str(&s).ok()?;
         let id = dir.file_name()?.to_string_lossy().to_string();
-        let mut e = SongEntry { id, dir: dir.to_path_buf(), meta, charts: [None; 4], authors: Default::default(), player: false };
+        let added = std::fs::metadata(dir.join("song.json"))
+            .and_then(|m| m.created().or_else(|_| m.modified()))
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut e = SongEntry { id, dir: dir.to_path_buf(), meta, charts: [None; 4], authors: Default::default(), player: false, added };
         if !e.audio_path().exists() {
             return None;
         }
@@ -528,6 +552,8 @@ fn import_audio(src: &Path, dest_root: &Path, in_place: bool, prog: &dyn Fn(f32,
         source: String::new(),
         fingerprint: Vec::new(),
         mode: String::new(),
+        genre: String::new(),
+        moods: Vec::new(),
     };
     let mut meta = meta;
     meta.fingerprint = fingerprint(&a, meta.preview_start, meta.preview_length);

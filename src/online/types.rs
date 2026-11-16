@@ -24,6 +24,20 @@ fn de_opt_str<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Erro
     })
 }
 
+/// A string that may be null / missing.
+fn de_str<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(de_opt_str(d)?.unwrap_or_default())
+}
+
+/// A list of strings that may be null / missing; non-strings are skipped.
+fn de_strs<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(match v {
+        Some(serde_json::Value::Array(a)) => a.into_iter().filter_map(|x| x.as_str().map(str::to_string)).filter(|x| !x.trim().is_empty()).collect(),
+        _ => Vec::new(),
+    })
+}
+
 /// Numbers that may arrive as floats ("score": 1234.0) or be missing.
 fn de_u64<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
     let v = Option::<serde_json::Value>::deserialize(d)?;
@@ -37,14 +51,14 @@ fn de_opt_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> 
 
 // ---------------------------------------------------------------- songs
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct FileEntry {
     pub name: String,
     #[serde(default, deserialize_with = "de_u64")]
     pub size: u64,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct DownloadInfo {
     #[serde(default)]
     pub manifest: String,
@@ -56,8 +70,10 @@ pub struct DownloadInfo {
     pub files: Vec<FileEntry>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct UserRef {
+    #[serde(default, deserialize_with = "de_id", skip_serializing_if = "String::is_empty")]
+    pub id: String,
     #[serde(default)]
     pub username: String,
     #[serde(default, deserialize_with = "de_opt_str")]
@@ -66,7 +82,7 @@ pub struct UserRef {
     pub display_name: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct RemoteSong {
     #[serde(deserialize_with = "de_id")]
     pub id: String,
@@ -94,6 +110,12 @@ pub struct RemoteSong {
     pub charter: Option<UserRef>,
     #[serde(default)]
     pub download: Option<DownloadInfo>,
+    #[serde(default, deserialize_with = "de_str")]
+    pub genre: String,
+    #[serde(default, deserialize_with = "de_strs")]
+    pub moods: Vec<String>,
+    #[serde(default, rename = "createdAt", deserialize_with = "de_str")]
+    pub created_at: String,
 }
 
 impl RemoteSong {
@@ -113,7 +135,7 @@ impl RemoteSong {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct SongsResponse {
     #[serde(default)]
     pub songs: Vec<RemoteSong>,
@@ -121,12 +143,16 @@ pub struct SongsResponse {
 
 /// GET /api/songs?kind=&sort=&q=
 pub fn songs(kind: &str, sort: &str, q: &str, token: Option<&Token>) -> Result<Vec<RemoteSong>, ApiError> {
+    songs_filtered(kind, sort, q, "", "", token)
+}
+
+/// GET /api/songs?kind=&sort=&q=&genre=&mood=
+pub fn songs_filtered(kind: &str, sort: &str, q: &str, genre: &str, mood: &str, token: Option<&Token>) -> Result<Vec<RemoteSong>, ApiError> {
     let mut path = format!("/api/songs?kind={}", enc(kind));
-    if !sort.is_empty() {
-        path += &format!("&sort={}", enc(sort));
-    }
-    if !q.trim().is_empty() {
-        path += &format!("&q={}", enc(q.trim()));
+    for (k, v) in [("sort", sort), ("q", q.trim()), ("genre", genre), ("mood", mood)] {
+        if !v.is_empty() {
+            path += &format!("&{k}={}", enc(v));
+        }
     }
     call_json::<SongsResponse>(Method::Get, &path, token, None).map(|r| r.songs)
 }
@@ -296,6 +322,11 @@ pub struct Friend {
     pub image: Option<String>,
     #[serde(default, rename = "lastPlayed")]
     pub last_played: Option<LastPlayed>,
+    #[serde(default, rename = "displayName", deserialize_with = "de_opt_str")]
+    pub display_name: Option<String>,
+    /// Has an open live-events stream right now.
+    #[serde(default)]
+    pub online: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -385,6 +416,164 @@ struct FeedResponse {
 
 pub fn feed(token: &Token) -> Result<Vec<FeedItem>, ApiError> {
     call_json::<FeedResponse>(Method::Get, "/api/friends/feed", Some(token), None).map(|r| r.feed)
+}
+
+// ---------------------------------------------------------------- playlists
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Playlist {
+    #[serde(deserialize_with = "de_id")]
+    pub id: String,
+    /// favorites | user | curated | genre | mood
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, deserialize_with = "de_str")]
+    pub description: String,
+    #[serde(default, rename = "songCount", deserialize_with = "de_u64")]
+    pub song_count: u64,
+    /// Up to 4 cover URLs for the collage.
+    #[serde(default, deserialize_with = "de_strs")]
+    pub covers: Vec<String>,
+    /// Only on the player's own playlists.
+    #[serde(default, rename = "isPublic", skip_serializing_if = "Option::is_none")]
+    pub is_public: Option<bool>,
+    #[serde(default)]
+    pub owner: Option<UserRef>,
+    #[serde(default, deserialize_with = "de_str")]
+    pub url: String,
+}
+
+impl Playlist {
+    pub fn is_favorites(&self) -> bool {
+        self.kind == "favorites" || self.id == FAVORITES
+    }
+    /// The player's own (favorites or one they made).
+    pub fn is_own(&self) -> bool {
+        self.is_favorites() || self.kind == "user"
+    }
+}
+
+pub const FAVORITES: &str = "favorites";
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct PlaylistsResponse {
+    #[serde(default)]
+    pub playlists: Vec<Playlist>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct PlaylistDetail {
+    #[serde(default)]
+    pub playlist: Playlist,
+    #[serde(default)]
+    pub songs: Vec<RemoteSong>,
+}
+
+#[derive(Deserialize)]
+struct PlaylistResponse {
+    playlist: Playlist,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct SongCount {
+    #[serde(default, rename = "songCount", deserialize_with = "de_u64")]
+    pub song_count: u64,
+}
+
+/// GET /api/playlists (with a token it adds the player's own).
+pub fn playlists(token: Option<&Token>) -> Result<Vec<Playlist>, ApiError> {
+    call_json::<PlaylistsResponse>(Method::Get, "/api/playlists", token, None).map(|r| r.playlists)
+}
+
+/// GET /api/playlists/{id}: the playlist and its songs in order.
+pub fn playlist(id: &str, token: Option<&Token>) -> Result<PlaylistDetail, ApiError> {
+    call_json(Method::Get, &format!("/api/playlists/{}", enc(id)), token, None)
+}
+
+/// POST /api/playlists
+pub fn create_playlist(title: &str, songs: &[String], token: &Token) -> Result<Playlist, ApiError> {
+    let body = serde_json::json!({ "title": title.trim(), "isPublic": false, "songs": songs }).to_string();
+    call_json::<PlaylistResponse>(Method::Post, "/api/playlists", Some(token), Some(body)).map(|r| r.playlist)
+}
+
+/// PATCH /api/playlists/{id} with any of title / isPublic / songs (full new order).
+pub fn patch_playlist(id: &str, patch: serde_json::Value, token: &Token) -> Result<Playlist, ApiError> {
+    call_json::<PlaylistResponse>(Method::Patch, &format!("/api/playlists/{}", enc(id)), Some(token), Some(patch.to_string())).map(|r| r.playlist)
+}
+
+pub fn delete_playlist(id: &str, token: &Token) -> Result<(), ApiError> {
+    call_json::<serde_json::Value>(Method::Delete, &format!("/api/playlists/{}", enc(id)), Some(token), None).map(|_| ())
+}
+
+/// PUT (add at the end) or DELETE a song in a playlist. Returns the new song count.
+pub fn playlist_song(id: &str, song: &str, add: bool, token: &Token) -> Result<u64, ApiError> {
+    let path = format!("/api/playlists/{}/songs/{}", enc(id), enc(song));
+    let m = if add { Method::Put } else { Method::Delete };
+    call_json::<SongCount>(m, &path, Some(token), if add { Some("{}".into()) } else { None }).map(|r| r.song_count)
+}
+
+// ---------------------------------------------------------------- rankings
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct RankedPlayer {
+    #[serde(default, deserialize_with = "de_u64")]
+    pub rank: u64,
+    #[serde(default)]
+    pub user: UserRef,
+    #[serde(default, rename = "totalScore", deserialize_with = "de_u64")]
+    pub total_score: u64,
+    #[serde(default, rename = "sRanks", deserialize_with = "de_u64")]
+    pub s_ranks: u64,
+    #[serde(default, rename = "fullCombos", deserialize_with = "de_u64")]
+    pub full_combos: u64,
+    #[serde(default, rename = "songsPlayed", deserialize_with = "de_u64")]
+    pub songs_played: u64,
+    #[serde(default, rename = "avgAccuracy")]
+    pub avg_accuracy: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Rankings {
+    #[serde(default)]
+    pub players: Vec<RankedPlayer>,
+    #[serde(default)]
+    pub me: Option<RankedPlayer>,
+    #[serde(default, deserialize_with = "de_u64")]
+    pub total: u64,
+}
+
+/// GET /api/rankings?scope=global|friends&limit=&offset=
+pub fn rankings(friends: bool, limit: u32, offset: u64, token: Option<&Token>) -> Result<Rankings, ApiError> {
+    let scope = if friends { "friends" } else { "global" };
+    call_json(Method::Get, &format!("/api/rankings?scope={scope}&limit={limit}&offset={offset}"), token, None)
+}
+
+// ---------------------------------------------------------------- live events
+
+/// `event: friend` — something changed between the player and `user`.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct FriendEvent {
+    /// request | accepted | declined | cancelled | removed
+    #[serde(default, rename = "type")]
+    pub kind: String,
+    /// "me": done by the player (another device / the website), "them": by the other player.
+    #[serde(default)]
+    pub by: String,
+    #[serde(default, rename = "friendshipId", deserialize_with = "de_id")]
+    pub friendship_id: String,
+    #[serde(default)]
+    pub user: UserRef,
+}
+
+/// `event: presence`
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Presence {
+    #[serde(default, rename = "userId", deserialize_with = "de_id")]
+    pub user_id: String,
+    #[serde(default)]
+    pub online: bool,
 }
 
 // ---------------------------------------------------------------- players / profiles
@@ -531,6 +720,22 @@ pub fn parse_iso(s: &str) -> Option<i64> {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146097 + doe - 719468;
     Some(days * 86400 + hh * 3600 + mm * 60 + ss as i64 - off)
+}
+
+/// Unix seconds -> "2026-11-16T08:30:00Z" (for items made locally from live events).
+pub fn iso_from_unix(t: i64) -> String {
+    let (days, secs) = (t.div_euclid(86400), t.rem_euclid(86400));
+    // Civil from days (Howard Hinnant).
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", secs / 3600, secs % 3600 / 60, secs % 60)
 }
 
 /// "just now", "5 min ago", "3 h ago", "2 d ago", "4 w ago".
@@ -700,6 +905,10 @@ mod tests {
         assert_eq!(parse_iso("2026-11-15T21:45:31.500Z"), Some(1794779131));
         assert_eq!(parse_iso("2026-11-15T22:45:31+01:00"), Some(1794779131));
         assert_eq!(parse_iso("garbage"), None);
+        for t in [0, 1794779131, 951782400, 4102444799] {
+            assert_eq!(parse_iso(&iso_from_unix(t)), Some(t));
+        }
+        assert_eq!(iso_from_unix(1794779131), "2026-11-15T21:45:31Z");
         let now = 1794779131;
         assert_eq!(ago("2026-11-15T21:45:00Z", now), "just now");
         assert_eq!(ago("2026-11-15T21:40:31Z", now), "5 min ago");

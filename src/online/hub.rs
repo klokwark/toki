@@ -6,12 +6,16 @@ use std::collections::HashMap;
 
 use super::api::{ApiError, Token};
 use super::net::{poll, spawn, Images, Job};
+use super::playlists::Playlists;
 use super::scores;
 use super::session::{Account, Status};
-use super::types::{self, Board, OnlineBest, RemoteSong};
+use super::social::Social;
+use super::types::{self, Board, OnlineBest, RankedPlayer, RemoteSong};
 
 /// Leaderboards stay fresh this long (seconds).
 pub const BOARD_TTL: f64 = 60.0;
+/// How long a toast stays up.
+pub const TOAST_SECS: f32 = 4.5;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct BoardKey {
@@ -60,6 +64,34 @@ impl PlayerBrowse {
     }
 }
 
+/// Player rankings (`GET /api/rankings`), one slot per scope, paged by scrolling.
+#[derive(Default)]
+pub struct RankSlot {
+    pub players: Vec<RankedPlayer>,
+    pub me: Option<RankedPlayer>,
+    pub total: u64,
+    pub loaded: bool,
+    pub err: Option<ApiError>,
+    at: f64,
+    job: Option<Job<(u64, Result<types::Rankings, ApiError>)>>,
+}
+
+impl RankSlot {
+    pub fn loading(&self) -> bool {
+        self.job.is_some()
+    }
+}
+
+/// Rankings page size.
+pub const RANK_PAGE: u32 = 50;
+
+/// A message for the toast layer.
+pub struct Toast {
+    pub text: String,
+    pub good: bool,
+    pub t: f32,
+}
+
 pub struct Online {
     pub images: Images,
     /// Studio songs known to the server (slug == local folder name).
@@ -78,6 +110,13 @@ pub struct Online {
     /// Queue already flushed since the session went online.
     flushed: bool,
     pub player: PlayerBrowse,
+    /// Bumped when the studio catalog changes (song tags are applied to the library again).
+    pub studio_rev: u64,
+    pub playlists: Playlists,
+    pub social: Social,
+    /// [global, friends]
+    pub rankings: [RankSlot; 2],
+    pub toasts: Vec<Toast>,
 }
 
 fn studio_cache() -> std::path::PathBuf {
@@ -106,20 +145,136 @@ impl Online {
             count_job: Some(scores::count_async()),
             flushed: false,
             player: PlayerBrowse::default(),
+            studio_rev: 1,
+            playlists: Playlists::new(),
+            social: Social::new(),
+            rankings: Default::default(),
+            toasts: Vec::new(),
         }
     }
 
-    pub fn poll(&mut self, account: &mut Account, now: f64) {
+    pub fn toast(&mut self, text: impl Into<String>, good: bool) {
+        let text = text.into();
+        if self.toasts.iter().any(|t| t.text == text) {
+            return;
+        }
+        self.toasts.push(Toast { text, good, t: 0.0 });
+        if self.toasts.len() > 4 {
+            self.toasts.remove(0);
+        }
+    }
+
+    /// Server genre + moods onto the local studio songs (the server can retag songs without a
+    /// re-download). Only when the server actually has tags for the song.
+    pub fn apply_tags(&self, lib: &mut crate::song::Library) -> bool {
+        let mut changed = false;
+        for e in lib.songs.iter_mut().filter(|e| !e.player) {
+            let Some(r) = self.studio.iter().find(|s| s.slug == e.id || s.id == e.id || s.folder() == e.id) else { continue };
+            if r.genre.is_empty() && r.moods.is_empty() {
+                continue;
+            }
+            if e.meta.genre != r.genre || e.meta.moods != r.moods {
+                e.meta.genre = r.genre.clone();
+                e.meta.moods = r.moods.clone();
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// The catalog entry for a local studio song (folder name / slug / id).
+    pub fn studio_song(&self, id: &str) -> Option<&RemoteSong> {
+        self.studio.iter().find(|s| s.slug == id || s.id == id || s.folder() == id)
+    }
+
+    /// Rankings for a scope: fetches the first page when missing or older than BOARD_TTL.
+    pub fn ranking(&mut self, friends: bool, now: f64, token: Option<&Token>) -> &RankSlot {
+        let i = friends as usize;
+        let slot = &mut self.rankings[i];
+        let stale = !slot.loaded || now - slot.at > BOARD_TTL;
+        if stale && slot.job.is_none() && !(friends && token.is_none()) && !(slot.err.is_some() && now - slot.at < 10.0) {
+            slot.at = now;
+            let t = token.cloned();
+            slot.job = Some(spawn(move || (0, types::rankings(friends, RANK_PAGE, 0, t.as_ref()))));
+        }
+        &self.rankings[i]
+    }
+
+    /// Next page (scrolled near the end).
+    pub fn ranking_more(&mut self, friends: bool, token: Option<&Token>) {
+        let slot = &mut self.rankings[friends as usize];
+        if slot.job.is_some() || !slot.loaded || slot.players.len() as u64 >= slot.total {
+            return;
+        }
+        let (t, off) = (token.cloned(), slot.players.len() as u64);
+        slot.job = Some(spawn(move || (off, types::rankings(friends, RANK_PAGE, off, t.as_ref()))));
+    }
+
+    /// Retry after an error.
+    pub fn ranking_retry(&mut self, friends: bool) {
+        let slot = &mut self.rankings[friends as usize];
+        slot.err = None;
+        slot.at = f64::MIN;
+    }
+
+    pub fn poll(&mut self, account: &mut Account, now: f64, dt: f32) {
         self.images.poll();
+        for t in &mut self.toasts {
+            t.t += dt;
+        }
+        self.toasts.retain(|t| t.t < TOAST_SECS);
+        self.playlists.poll(now);
+        if std::mem::take(&mut self.playlists.unauthorized) {
+            account.on_unauthorized();
+        }
+        let online = account.status == Status::Online;
+        self.playlists.flush(account.token(), online);
+        for m in std::mem::take(&mut self.playlists.toasts) {
+            self.toast(m, false);
+        }
+        self.social.poll(account, now);
+        for (m, good) in std::mem::take(&mut self.social.notes) {
+            self.toast(m, good);
+        }
+        let mut rank_err = None;
+        for slot in &mut self.rankings {
+            if let Some((off, r)) = poll(&mut slot.job) {
+                match r {
+                    Ok(page) => {
+                        if off == 0 {
+                            slot.players.clear();
+                        }
+                        // Pages may overlap if ranks moved in between: keep one row per player.
+                        for p in page.players {
+                            if !slot.players.iter().any(|x| x.user.username == p.user.username) {
+                                slot.players.push(p);
+                            }
+                        }
+                        slot.me = page.me;
+                        slot.total = page.total.max(slot.players.len() as u64);
+                        slot.loaded = true;
+                        slot.err = None;
+                    }
+                    Err(e) => {
+                        rank_err = Some(e.clone());
+                        slot.err = Some(e);
+                    }
+                }
+            }
+        }
+        if let Some(e) = rank_err {
+            self.on_error(account, &e);
+        }
         if let Some(r) = poll(&mut self.studio_job) {
             match r {
                 Ok(list) => {
-                    if let Ok(s) = serde_json::to_string(&serde_json::json!({ "songs": list.iter().map(remote_to_json).collect::<Vec<_>>() })) {
+                    if let Ok(s) = serde_json::to_string(&types::SongsResponse { songs: list.clone() }) {
                         let _ = std::fs::create_dir_all(studio_cache().parent().unwrap());
                         let _ = std::fs::write(studio_cache(), s);
                     }
                     self.studio = list;
                     self.studio_loaded = true;
+                    self.studio_rev += 1;
                 }
                 Err(e) => self.on_error(account, &e),
             }
@@ -271,16 +426,6 @@ impl Online {
     pub fn after_upload(&mut self, left: usize) {
         self.pending_scores = left;
     }
-}
-
-/// Minimal JSON of a catalog entry for the offline cache (only what the game reads).
-fn remote_to_json(s: &RemoteSong) -> serde_json::Value {
-    serde_json::json!({
-        "id": s.id, "slug": s.slug, "kind": s.kind, "title": s.title, "artist": s.artist, "bpm": s.bpm,
-        "durationMs": s.duration_ms, "coverUrl": s.cover_url, "difficulties": s.difficulties, "plays": s.plays,
-        "download": s.download.as_ref().map(|d| serde_json::json!({"folder": d.folder, "base": d.base, "manifest": d.manifest,
-            "files": d.files.iter().map(|f| serde_json::json!({"name": f.name, "size": f.size})).collect::<Vec<_>>()})),
-    })
 }
 
 /// "easy" for Difficulty::Easy, ...

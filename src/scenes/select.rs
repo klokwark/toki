@@ -85,10 +85,13 @@ fn stand_in(r: &RemoteSong) -> SongEntry {
             source: String::new(),
             fingerprint: Vec::new(),
             mode: String::new(),
+            genre: r.genre.clone(),
+            moods: r.moods.clone(),
         },
         charts,
         authors: Default::default(),
         player: true,
+        added: crate::online::types::parse_iso(&r.created_at).unwrap_or(0).max(0) as u64,
     }
 }
 
