@@ -651,6 +651,31 @@ pub fn clip_from_sample(sample: &SoundBuffer, sr: f32, max_secs: f32, peak: f32)
     SoundBuffer { samples: out, rate: sr as u32 }
 }
 
+/// Look-ahead peak limiter for a finished clip (interleaved stereo, both channels share the gain):
+/// peaks are brought down by `db` decibels, the gain dips 1.5 ms ahead of each peak and recovers
+/// with a `release` (s) time constant. With the clip normalised afterwards this makes a spiky
+/// recording denser (louder at the same peak) without clipping it.
+pub fn limit(samples: &mut [f32], sr: f32, db: f32, release: f32) {
+    if db <= 0.0 || samples.len() < 4 {
+        return;
+    }
+    let pk = samples.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    let thr = pk * 10f32.powf(-db / 20.0);
+    let mut g: Vec<f32> = samples.chunks(2).map(|f| (thr / f[0].abs().max(f[1].abs()).max(1e-9)).min(1.0)).collect();
+    let kr = 1.0 - (-1.0 / (release * sr)).exp();
+    for i in 1..g.len() {
+        g[i] = g[i].min(g[i - 1] + (1.0 - g[i - 1]) * kr);
+    }
+    let ka = 1.0 - (-1.0 / (0.0015 * sr)).exp();
+    for i in (0..g.len() - 1).rev() {
+        g[i] = g[i].min(g[i + 1] + (1.0 - g[i + 1]) * ka);
+    }
+    for (f, g) in samples.chunks_mut(2).zip(g) {
+        f[0] *= g;
+        f[1] *= g;
+    }
+}
+
 /// Time (s) of the loudest 20 ms window: lets a whoosh be scheduled so its
 /// peak lands exactly on a visual hit.
 pub fn peak_time(b: &SoundBuffer) -> f32 {
