@@ -56,6 +56,10 @@ pub struct SongMeta {
     /// uploaded song.json; tokigame.com won't take a map without it.
     #[serde(default, rename = "rightsConfirmed", skip_serializing_if = "std::ops::Not::not")]
     pub rights_confirmed: bool,
+    /// Only listed on a dev machine (dev mode on, see dev.rs): a level that is not cleared for
+    /// release yet.
+    #[serde(default, rename = "devOnly", skip_serializing_if = "std::ops::Not::not")]
+    pub dev_only: bool,
 }
 
 /// The mood tags tokigame.com accepts (same list as NCS), spelled exactly like this.
@@ -289,6 +293,7 @@ impl Library {
     pub fn rescan(&mut self) {
         let mut songs = Vec::new();
         let roots = self.roots.clone();
+        let dev_mode = crate::dev::dev_machine();
         for root in &roots {
             let Ok(rd) = std::fs::read_dir(root) else { continue };
             let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
@@ -301,6 +306,9 @@ impl Library {
                 if p.is_dir() {
                     if p.join("song.json").exists() {
                         if let Some(e) = SongEntry::load(&p) {
+                            if e.meta.dev_only && !dev_mode {
+                                continue;
+                            }
                             if e.audio_path().exists() && !songs.iter().any(|s: &SongEntry| s.id == e.id) {
                                 songs.push(e);
                             }
@@ -318,6 +326,9 @@ impl Library {
             for p in rd.filter_map(|e| e.ok().map(|e| e.path())) {
                 if p.is_dir() && p.join("song.json").exists() && !self.player_dl.get(&dir_name(&p)).map(|d| d.active()).unwrap_or(false) {
                     if let Some(mut e) = SongEntry::load(&p) {
+                        if e.meta.dev_only && !dev_mode {
+                            continue;
+                        }
                         e.player = true;
                         if !songs.iter().any(|s: &SongEntry| s.id == e.id) {
                             songs.push(e);
@@ -560,6 +571,7 @@ fn import_audio(src: &Path, dest_root: &Path, in_place: bool, prog: &dyn Fn(f32,
         genre: String::new(),
         moods: Vec::new(),
         rights_confirmed: false,
+        dev_only: false,
     };
     let mut meta = meta;
     meta.fingerprint = fingerprint(&a, meta.preview_start, meta.preview_length);

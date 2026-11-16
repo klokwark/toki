@@ -75,6 +75,8 @@ pub struct Settings {
     pub select_sort_key: String,
     /// Hit-sound pack (an id of `sfx::HIT_PACKS`; unknown ids play "toki").
     pub hit_pack: String,
+    /// Play with the HUD hidden (the HIDE UI button on the start screen; H while playing).
+    pub hide_hud: bool,
 }
 
 impl Default for Settings {
@@ -122,6 +124,7 @@ impl Default for Settings {
             select_sort: 0,
             select_sort_key: String::new(),
             hit_pack: "toki".into(),
+            hide_hud: false,
         }
     }
 }

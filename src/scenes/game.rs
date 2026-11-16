@@ -70,6 +70,11 @@ fn proj2d(cx: f32, p: Vec3) -> (Vec2, f32) {
     (vec2(cx + p.x * s, HORIZON_Y.with(|h| h.get()) + (CAM_H + lift - p.y) * s), s)
 }
 
+/// The HIDE UI button on the start screen (bottom right).
+fn hide_ui_btn(vw: f32, vh: f32) -> Rect {
+    Rect::new(vw - 230.0, vh - 84.0, 190.0, 44.0)
+}
+
 /// Where the court floor ends toward the camera: just in front of the eye, so its near edge
 /// is never on screen however the theme camera moves (yawed corners included).
 fn court_near() -> f32 {
@@ -677,7 +682,7 @@ impl Game {
             digit_bump: [s0; SCORE_DIGITS_MAX],
             last_digits: [0; SCORE_DIGITS_MAX],
             hud_in: if instant { 1.0 } else { 0.0 },
-            hud_hidden: l.mods.hide_ui,
+            hud_hidden: l.mods.hide_ui || ctx.settings.hide_hud,
             flash: 0.0,
             flash_color: WHITE,
             impact: 0.0,
@@ -2121,7 +2126,17 @@ impl Scene for Game {
         match self.phase {
             Phase::Ready(rt) => {
                 self.phase = Phase::Ready(rt + dt);
-                let go = rt > 0.35 && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) || crate::keybinds::pressed(&ctx.settings, Action::Smash) || is_mouse_button_pressed(MouseButton::Left));
+                // HIDE UI: the button (or H) toggles it, and the choice is remembered.
+                let on_btn = hide_ui_btn(ctx.gfx.vw, ctx.gfx.vh).contains(ctx.gfx.mouse()) && !crate::prompts::active();
+                if is_key_pressed(KeyCode::H) || (on_btn && is_mouse_button_pressed(MouseButton::Left)) {
+                    self.hud_hidden = !self.hud_hidden;
+                    self.hud_in = if self.hud_hidden { 0.0 } else { 1.0 };
+                    ctx.settings.hide_hud = self.hud_hidden;
+                    ctx.settings.save();
+                    ctx.play(Sfx::UiToggle);
+                }
+                let click = is_mouse_button_pressed(MouseButton::Left) && !on_btn;
+                let go = rt > 0.35 && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) || crate::keybinds::pressed(&ctx.settings, Action::Smash) || click);
                 if go {
                     self.phase = Phase::Playing;
                     // The loading loop sinks under a low-pass as it fades.
@@ -3475,6 +3490,16 @@ impl Scene for Game {
                     (false, false) => "MOUSE / ← →  MOVE      SPACE  SMASH      SHIFT  DASH      ESC  BACK",
                 };
                 draw::text_t(g, F::UiSemi, help, cx, py + 54.0, 16.0, 0.14, alpha(TEXT_DIM, pk), Align::Center);
+                // HIDE UI toggle (remembered; H while playing).
+                let br = hide_ui_btn(vw, vh);
+                let hover = br.contains(g.mouse()) && !pad;
+                let on = self.hud_hidden;
+                let col = if on { acc } else { alpha(WHITE, 0.35 + if hover { 0.3 } else { 0.0 }) };
+                draw::chamfer(br, 8.0, alpha(if on { scale_rgb(acc, 0.25) } else { BG0 }, 0.85 * pk));
+                draw::chamfer_line(br, 8.0, 2.0, alpha(col, pk));
+                let label = if on { "UI HIDDEN" } else { "HIDE UI" };
+                draw::text_t(g, F::UiBold, label, br.x + 18.0, br.y + br.h / 2.0, 15.0, 0.16, alpha(if on { WHITE } else { TEXT }, pk), Align::Left);
+                draw::keycap(g, br.x + br.w - 40.0, br.y + br.h / 2.0, "H", 13.0, alpha(WHITE, 0.8 * pk));
             }
             Phase::Paused => {
                 draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.72));

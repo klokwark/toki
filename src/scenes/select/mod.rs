@@ -191,6 +191,7 @@ fn stand_in(r: &RemoteSong) -> SongEntry {
             genre: r.genre.clone(),
             moods: r.moods.clone(),
             rights_confirmed: false,
+            dev_only: false,
         },
         charts,
         authors: Default::default(),
@@ -1015,7 +1016,6 @@ impl Select {
                     0 => self.mods.no_fail = !self.mods.no_fail,
                     1 => self.mods.auto = !self.mods.auto,
                     2 => self.mods.mirror = !self.mods.mirror,
-                    4 => self.mods.hide_ui = !self.mods.hide_ui,
                     // PRACTICE: off -> 100 % -> 75 % -> 50 % -> off
                     _ => {
                         self.mods.practice = match self.mods.practice {
@@ -1910,11 +1910,11 @@ impl Select {
             100 => "PRACTICE".to_string(),
             p => format!("PRACTICE {p}%"),
         };
-        let names = [("NO FAIL".to_string(), self.mods.no_fail), ("AUTO".to_string(), self.mods.auto), ("MIRROR".to_string(), self.mods.mirror), (practice, self.mods.practice > 0), ("HIDE UI".to_string(), self.mods.hide_ui)];
+        let names = [("NO FAIL".to_string(), self.mods.no_fail), ("AUTO".to_string(), self.mods.auto), ("MIRROR".to_string(), self.mods.mirror), (practice, self.mods.practice > 0)];
         let x0 = r.x + r.w + 24.0;
         let room = ctx.gfx.vw - 30.0 - x0;
-        let widths = [96.0f32, 80.0, 96.0, 150.0, 96.0];
-        let k = (room / (widths.iter().sum::<f32>() + 8.0 * 4.0)).min(1.0);
+        let widths = [96.0f32, 80.0, 96.0, 150.0];
+        let k = (room / (widths.iter().sum::<f32>() + 8.0 * 3.0)).min(1.0);
         let mut mx = x0;
         for (i, (name, on)) in names.iter().enumerate() {
             let mr = Rect::new(mx, r.y + 50.0, widths[i] * k, 40.0);
@@ -1925,8 +1925,6 @@ impl Select {
         }
         if self.mods.practice > 0 {
             draw::text_t(&ctx.gfx, F::UiBold, "NOTHING SAVED · L LOOPS A SECTION", x0, r.y + 106.0, 12.0, 0.2, AMBER, Align::Left);
-        } else if self.mods.hide_ui {
-            draw::text_t(&ctx.gfx, F::UiBold, "H SHOWS / HIDES THE HUD WHILE PLAYING", x0, r.y + 106.0, 12.0, 0.2, TEXT_DIM, Align::Left);
         }
     }
 

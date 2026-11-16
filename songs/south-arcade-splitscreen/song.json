@@ -44,5 +44,6 @@
     186,
     150
   ],
-  "mode": "splitscreen"
+  "mode": "splitscreen",
+  "devOnly": true
 }
