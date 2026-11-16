@@ -44,7 +44,7 @@ cargo run --release
 - **Linux:** `sudo apt install libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libxkbcommon-dev libgtk-3-dev libdbus-1-dev`
 - **Windows:** builds out of the box with the MSVC toolchain.
 
-Pushing a tag like `v0.1.0` (must match `Cargo.toml`) runs `.github/workflows/release.yml`: a signed + notarized `Toki.dmg`, a signed `Toki.exe` and a signed `latest.json` for the in-game updater (test builds: Actions → build → Run workflow), published as a GitHub Release. Secrets and steps: [RELEASING.md](RELEASING.md).
+Releases: Actions → release → Run workflow (sets the version, builds `Toki.dmg` + `Toki.exe`, publishes a GitHub Release that tokigame.com serves to the game's self-updater). Test builds: Actions → build → Run workflow. Details: [RELEASING.md](RELEASING.md).
 
 ### Online (tokigame.com)
 
@@ -106,7 +106,7 @@ src/
   synth.rs sfx.rs  sound design
   gfx/           render pipeline, stage, drawing, covers
   online/        tokigame.com API, session + token store, scores queue, friends, publishing
-  update.rs      in-game updater (GitHub Releases, verified downloads)
+  update.rs      self-updater (asks tokigame.com, SHA-256-verified downloads)
   scenes/        boot, login, title, select, game, results, friends, settings, calibrate, credits, editor
 website/         coming-soon page (Cloudflare Pages)
 ```

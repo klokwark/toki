@@ -27,11 +27,8 @@ ureq = { version = "3", default-features = false, features = ["rustls", "platfor
 webbrowser = "1"
 # Online covers / avatars (PNG, JPEG, WebP), decoded on worker threads.
 image = { version = "0.24", default-features = false, features = ["png", "jpeg", "webp"] }
-# In-game updater: every download is checked against latest.json (size, SHA-256) and an
-# ed25519 signature made with the release key (public half compiled in).
+# Self-updater: downloads from tokigame.com are checked against the announced SHA-256.
 sha2 = "0.10"
-ed25519-dalek = "2"
-base64 = "0.22"
 
 # Session token storage: macOS Keychain / Windows Credential Manager (falls back to a 0600 file).
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]

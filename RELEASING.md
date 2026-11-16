@@ -1,69 +1,54 @@
 # Releasing Toki
 
-Nothing runs on GitHub by itself while you develop. Test builds: **Actions → build → Run
-workflow** (gives you `Toki.dmg` and `Toki.exe`). Releases are built by
-`.github/workflows/release.yml` only when you push a tag `vX.Y.Z`. They are
-published as a GitHub Release of **this repository** (it is public, so players can download
-without a GitHub account) with four assets whose names never change:
+Nothing runs on GitHub by itself while you develop.
 
-| Asset | What it is |
-|---|---|
-| `Toki.dmg` | the signed + notarized `Toki.app` (a .app is a folder, so the DMG is its one-file form) |
-| `Toki.exe` | the signed game for Windows — no installer, run it from anywhere |
-| `latest.json` | version, notes, and for each platform: url, size, SHA-256, ed25519 signature |
+- **Test build:** Actions → **build** → Run workflow → artifacts `Toki-macOS` (Toki.dmg) and
+  `Toki-Windows` (Toki.exe).
+- **Release:** Actions → **release** → Run workflow. Type the version (e.g. `0.1.3`) or leave it
+  empty to use the one in `Cargo.toml`. The workflow sets `Cargo.toml` to that version before
+  building (so the game knows its own version), builds both platforms and publishes a GitHub
+  Release `vX.Y.Z` with two assets: `Toki.dmg` and `Toki.exe`. Pushing a tag `vX.Y.Z` does the same.
+  Versions with a `-` (`0.2.0-beta.1`) become pre-releases (the game's beta channel).
 
-So `https://github.com/klokwark/toki/releases/latest/download/Toki.dmg` (etc.) always
-points at the newest stable release — link the website's download buttons there.
+Release notes: the annotated tag message, else a `## 0.1.3` section in `CHANGELOG.md`.
 
-## Cut a release
+The repository is private on purpose. tokigame.com has the token, picks new releases up from
+here and serves them; the game itself never talks to GitHub and contains no tokens or keys.
 
-1. Bump `version` in `Cargo.toml` (it is the only place the version lives; the game reads it with
-   `env!("CARGO_PKG_VERSION")`). Commit.
-2. Write the notes, either as an annotated tag message or as a `## 0.1.1` section in
-   `CHANGELOG.md` (the tag message wins if both exist).
-3. Tag and push:
-   ```bash
-   git tag -a v0.1.1 -m "Faster loading, friends screen"
-   git push origin v0.1.1
-   ```
-4. Watch **Actions → release**. The tag must equal the Cargo version or the run fails at once.
+Repo → Settings → Actions → General → *Workflow permissions* should be **Read and write** so the
+workflow can create the release.
 
-Pre-releases: tags with a `-` (e.g. `v0.2.0-beta.1`) become GitHub pre-releases. Only players
-with **Settings → Updates → Beta updates** turned on are offered them.
+## How the game updates itself
 
-If any signing secret is missing the workflow still builds everything, but names the release
-"Toki vX.Y.Z (unsigned)", marks it as a pre-release and prints warnings — an unsigned build never
-becomes "latest" and the updater never offers it to regular players.
+1. On start (background thread) and every 6 h while on menus it asks
+   `GET https://tokigame.com/api/game/updates?platform=macos|windows&current=<version>`
+   (`&channel=beta` with *Beta updates* on). No connection / non-200 → silently later.
+2. If `updateAvailable`, the title screen and song select show
+   **update vX.Y.Z available — UPDATE / LATER / SKIP VERSION** (notes in an expandable panel).
+   Never during a song.
+3. UPDATE downloads `https://tokigame.com<download.url>` next to the install (resumes with
+   `Range` if interrupted) and checks size + SHA-256 from the answer. Mismatch → deleted, error,
+   nothing installed.
+4. macOS: Toki.app is copied out of the DMG to `.Toki.app.new`, quarantine is cleared, the running
+   app becomes `.Toki.app.old`, the new one takes its place and starts (`open -n`). Windows:
+   `Toki.exe.new` replaces the running `Toki.exe` (renamed to `Toki.exe.old`) and starts with the
+   same arguments. Leftovers are deleted on the next start.
+5. If the folder isn't writable the game says "download the new version from tokigame.com"; if
+   macOS runs the app from a translocated copy (never moved out of Downloads) it says
+   "move Toki to Applications to enable updates".
 
-## Secrets
+The game does not self-update when it runs under Steam (`SteamAppId` / `SteamGameId`,
+`steam_appid.txt` next to the exe), from the itch.io app (`.itch` folder next to the game), as a
+dev build (macOS outside a `.app`), or with `TOKI_DISABLE_UPDATER=1`. Settings → Updates says
+which. `TOKI_API_URL` points it at another server for testing.
 
-Add them under **GitHub → repository → Settings → Secrets and variables → Actions → New
-repository secret**.
+## Signing (optional)
 
-### Update signing key (required for in-game updates)
+Without certificates the builds are ad-hoc signed (macOS) / unsigned (Windows): first launch needs
+right-click → Open on macOS and "More info → Run anyway" on Windows. Updates installed by the game
+itself don't trigger those prompts again.
 
-| Secret | |
-|---|---|
-| `UPDATE_SIGNING_KEY` | base64 of a 32-byte ed25519 seed |
-
-The game only installs files whose ed25519 signature matches the public key compiled into it
-(`assets/update_key.pub`). Create the pair once, on your own computer:
-
-```bash
-pip3 install cryptography
-python3 scripts/update_signing.py keygen
-```
-
-It writes the **public** key to `assets/update_key.pub` (commit it) and prints the **private** seed
-once: paste it into the `UPDATE_SIGNING_KEY` secret and don't keep other copies. The release
-workflow refuses to publish if the secret doesn't match the committed public key. Builds made
-before the public key was committed can't verify updates (they say so in Settings → Updates), so
-commit the key before the release that players should install first.
-
-Never commit or share the seed. If it leaks, make a new pair, release a version with the new
-public key, and from then on sign with the new seed.
-
-### macOS: signing + notarization (Apple Developer Program, $99/year)
+### Optional — macOS signing + notarization (Apple Developer Program, $99/year)
 
 | Secret | How to get it |
 |---|---|
@@ -95,7 +80,7 @@ then the bundle with the hardened runtime and a secure timestamp (no entitlement
 none), notarizes with `xcrun notarytool submit --wait`, staples, and puts the app into `Toki.dmg`
 (signed, notarized and stapled too).
 
-### Windows: code signing — one of the two
+### Optional — Windows code signing, one of the two
 
 **(a) Azure Trusted Signing / Artifact Signing** (cheapest option today, about $10/month; needs
 an organization or an eligible individual identity validated by Microsoft):
@@ -123,37 +108,3 @@ tokens / cloud HSMs and can't be exported — then use (a) or your CA's cloud si
 | `WINDOWS_CERT_PASSWORD` | its password |
 
 Signing uses SHA-256 with an RFC 3161 timestamp. Both `Toki.exe` and `Toki.exe` is signed (it carries the Toki icon and version info).
-
-### Optional: publishing somewhere else
-
-This repository is public, so nothing else is needed. If it ever goes private, create an empty
-public repo (e.g. `klokwark/toki-releases`, just a README), then add:
-
-| | |
-|---|---|
-| variable `RELEASES_REPO` | `klokwark/toki-releases` (Settings → Secrets and variables → Actions → *Variables*) |
-| secret `RELEASES_TOKEN` | fine-grained token, *Contents: read and write* on that repo only |
-
-The workflow then publishes there, and games built by it check that repo for updates.
-
-## In-game updates
-
-- The game checks `releases/latest/download/latest.json` on start and every 6 hours while on menus
-  (Settings → Updates: *check automatically*, *beta updates*, *check for updates*). Network errors
-  are ignored silently. Beta players get the newest release including pre-releases (GitHub API).
-- A newer version shows a banner on the title screen: **UPDATE / LATER / SKIP THIS VERSION**.
-  Nothing ever happens during a song.
-- The download is checked for size, SHA-256 and the ed25519 signature before anything is
-  installed; a mismatch deletes it and shows an error.
-- macOS: the new `Toki.app` is copied out of the DMG next to the running one, checked with
-  `codesign --verify --deep --strict`, swapped in (the old one becomes `Toki.app.old` and is
-  deleted on the next start), and relaunched. If the folder isn't writable (or macOS runs the app
-  from a translocated read-only copy because it was never moved out of Downloads), the release page
-  opens instead.
-- Windows: the running `Toki.exe` is renamed to `Toki.exe.old` (deleted on the next start), the
-  new one takes its place and starts. If the folder isn't writable, the release page opens.
-
-To try an update end to end: release `v0.1.0`, install it, release `v0.1.1`, start the installed
-`v0.1.0`; it offers `v0.1.1`, installs it and restarts into it. To test rejection, edit one
-byte of an asset in a draft release (or point `TOKI_UPDATE_MANIFEST` at a local `latest.json` with
-a wrong hash/signature): the game refuses to install it.

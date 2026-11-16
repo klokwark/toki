@@ -128,8 +128,8 @@ pub fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
     Rect::new(lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.w, b.w, t), lerp(a.h, b.h, t))
 }
 
-/// A verified update is ready: install it (macOS swaps the app and relaunches, Windows runs the
-/// installer) and quit — or open the release page when this copy can't be replaced.
+/// A verified update is ready: install it (macOS swaps the app bundle, Windows swaps the exe),
+/// restart and quit — or say why this copy can't be replaced.
 pub fn finish_update(ctx: &mut Ctx) {
     use crate::update::{install, Installed, State};
     if !matches!(ctx.updater.state, State::Ready(..)) {
@@ -142,17 +142,15 @@ pub fn finish_update(ctx: &mut Ctx) {
             ctx.settings.save();
             ctx.quit = true;
         }
-        Ok(Installed::OpenPage(url)) => {
-            crate::online::open_in_browser(url);
-            ctx.updater.state = State::Failed("this copy can't update itself here — the download page is open in your browser".into());
-        }
+        Ok(Installed::Message(m)) => ctx.updater.state = State::Failed(m),
         Err(e) => ctx.updater.state = State::Failed(format!("update failed: {e}")),
     }
 }
 
-/// Title screen banner: "update vX.Y.Z available — UPDATE / LATER / SKIP THIS VERSION".
-/// Returns the button clicked (0 update, 1 later, 2 skip, 3 dismiss error).
-pub fn update_banner(ctx: &mut Ctx) -> Option<u8> {
+/// Update banner (title screen, song select — never in a song):
+/// "update vX.Y.Z available — UPDATE / LATER / SKIP THIS VERSION", notes in an expandable panel.
+/// `at`: top-left corner. Returns the button clicked (0 update, 1 later, 2 skip, 3 dismiss, 4 notes).
+pub fn update_banner(ctx: &mut Ctx, at: Vec2, w: f32) -> Option<u8> {
     use crate::update::State;
     let acc = ctx.stage.accent;
     let (title, notes, progress, error) = match &ctx.updater.state {
@@ -166,8 +164,7 @@ pub fn update_banner(ctx: &mut Ctx) -> Option<u8> {
         _ => return None,
     };
     let g = &ctx.gfx;
-    let w = 700.0;
-    let r = Rect::new(g.vw - w - 60.0, 52.0, w, 150.0);
+    let r = Rect::new(at.x, at.y, w, 150.0);
     draw::chamfer(r, 16.0, alpha(hex(0x0d0a1e), 0.94));
     draw::chamfer_line(r, 16.0, 1.5, alpha(if error.is_some() { CORAL } else { AMBER }, 0.9));
     draw_rectangle(r.x, r.y + 16.0, 5.0, r.h - 32.0, if error.is_some() { CORAL } else { AMBER });
@@ -198,8 +195,24 @@ pub fn update_banner(ctx: &mut Ctx) -> Option<u8> {
     if ctx.ui.chip(&ctx.gfx, "upd_later", Rect::new(r.x + 240.0, by + 2.0, 130.0, 36.0), "LATER", false, acc) {
         clicked = Some(1);
     }
-    if ctx.ui.chip(&ctx.gfx, "upd_skip", Rect::new(r.x + 384.0, by + 2.0, 260.0, 36.0), "SKIP THIS VERSION", false, acc) {
+    if ctx.ui.chip(&ctx.gfx, "upd_skip", Rect::new(r.x + 384.0, by + 2.0, 170.0, 36.0), "SKIP VERSION", false, acc) {
         clicked = Some(2);
+    }
+    let open = ctx.updater.notes_open;
+    if ctx.ui.chip(&ctx.gfx, "upd_notes", Rect::new(r.x + 564.0, by + 2.0, 82.0, 36.0), if open { "▲" } else { "NOTES" }, open, acc) {
+        clicked = Some(4);
+    }
+    if open {
+        let lines: Vec<&str> = notes.lines().map(str::trim).filter(|l| !l.is_empty()).take(14).collect();
+        let lines = if lines.is_empty() { vec!["No notes for this version."] } else { lines };
+        let g = &ctx.gfx;
+        let nr = Rect::new(r.x, r.y + r.h + 8.0, w, 24.0 + lines.len() as f32 * 26.0);
+        draw::chamfer(nr, 12.0, alpha(hex(0x0d0a1e), 0.96));
+        draw::chamfer_line(nr, 12.0, 1.0, alpha(AMBER, 0.5));
+        for (i, l) in lines.iter().enumerate() {
+            let t = draw::fit(g, F::Ui, l, 16.0, 0.0, w - 56.0);
+            draw::text_t(g, F::Ui, &t, nr.x + 28.0, nr.y + 24.0 + i as f32 * 26.0, 16.0, 0.0, TEXT, Align::Left);
+        }
     }
     clicked
 }
@@ -210,6 +223,7 @@ pub fn update_banner_click(ctx: &mut Ctx, c: u8) {
     match c {
         0 => ctx.updater.start_download(),
         1 => ctx.updater.later = true,
+        4 => ctx.updater.notes_open = !ctx.updater.notes_open,
         2 => {
             if let State::Available(r) = &ctx.updater.state {
                 ctx.settings.update_skip = Some(r.version.to_string());

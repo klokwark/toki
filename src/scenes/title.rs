@@ -288,7 +288,8 @@ impl Scene for Title {
         super::import_status(ctx);
         draw::text_t(&ctx.gfx, F::Ui, &format!("v{}", crate::update::current_version()), ctx.gfx.vw - 40.0, 30.0, 14.0, 0.2, TEXT_FAINT, Align::Right);
         if self.tut.is_none() && !self.quit_confirm {
-            if let Some(c) = super::update_banner(ctx) {
+            let at = vec2(ctx.gfx.vw - 760.0, 52.0);
+            if let Some(c) = super::update_banner(ctx, at, 700.0) {
                 self.update_click = Some(c);
             }
         }

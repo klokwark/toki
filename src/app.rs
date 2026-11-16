@@ -107,7 +107,7 @@ pub struct Ctx {
     pub account: crate::online::Account,
     /// Online features: catalog, leaderboards, score queue, images.
     pub online: crate::online::Online,
-    /// Game updates from GitHub Releases.
+    /// Self-updater (asks tokigame.com).
     pub updater: crate::update::Updater,
     /// Developer console (Cmd/Ctrl+Shift+D, F12).
     pub dev: crate::dev::DevConsole,

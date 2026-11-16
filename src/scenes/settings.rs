@@ -337,6 +337,12 @@ impl SettingsScene {
         let st = draw::fit(g, F::UiBold, &status.0, 16.0, 0.04, pw - 4.0);
         draw::text_t(g, F::UiBold, &st, px + 4.0, y + 100.0, 16.0, 0.04, status.1, Align::Left);
         let mut ry = y + 130.0;
+        if let Some(why) = crate::update::disabled_reason() {
+            let g = &ctx.gfx;
+            draw::text_t(g, F::UiBold, &why.to_uppercase(), px + 4.0, y + 100.0, 16.0, 0.1, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::Ui, "This copy doesn't update itself.", px + 4.0, ry + 10.0, 15.0, 0.02, TEXT_DIM, Align::Left);
+            return false;
+        }
         let busy = ctx.updater.busy();
         let available = matches!(ctx.updater.state, State::Available(_));
         if available {
@@ -354,8 +360,8 @@ impl SettingsScene {
         ry += 92.0;
         let g = &ctx.gfx;
         let lines = [
-            "Updates come from the official Toki releases and are checked before installing",
-            "(size, checksum and the release signature). Betas may be unstable.",
+            "Updates come from tokigame.com and are checked before installing",
+            "(size and SHA-256 checksum). Betas may be unstable.",
         ];
         for (i, l) in lines.iter().enumerate() {
             draw::text_t(g, F::Ui, l, px + 4.0, ry + i as f32 * 24.0, 15.0, 0.02, TEXT_DIM, Align::Left);

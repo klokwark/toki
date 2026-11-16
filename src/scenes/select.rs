@@ -62,6 +62,7 @@ pub struct Select {
     board_tab_clicked: Option<bool>,
     /// Catalog + online bests requested with a live session.
     asked_online: bool,
+    update_click: Option<u8>,
 }
 
 /// Catalog entry -> a song entry the list can draw (no files yet).
@@ -132,6 +133,7 @@ impl Select {
             board_t: 0.0,
             board_tab_clicked: None,
             asked_online: ctx.account.status == crate::online::Status::Online,
+            update_click: None,
         };
         // Refresh which songs exist online + the player's online bests.
         ctx.online.refresh_catalog(ctx.account.token());
@@ -419,6 +421,13 @@ impl Scene for Select {
             self.rebuild(ctx);
         }
         let typing = ctx.ui.typing();
+        if let Some(c) = self.update_click.take() {
+            super::update_banner_click(ctx, c);
+        }
+        super::finish_update(ctx);
+        if ctx.quit {
+            return None;
+        }
         // Session came online while we're here (or after a re-login): fetch bests + catalog now.
         if !self.asked_online && ctx.account.status == crate::online::Status::Online {
             self.asked_online = true;
@@ -946,6 +955,11 @@ impl Scene for Select {
             self.next_clicked = true;
         }
         self.draw_board(ctx, board_r);
+        if self.loading.is_none() {
+            if let Some(c) = super::update_banner(ctx, vec2(170.0, 14.0), (ctx.gfx.vw * 0.44 - 200.0).clamp(560.0, 680.0)) {
+                self.update_click = Some(c);
+            }
+        }
         super::import_status(ctx);
 
         if let Some((h, _, _)) = &self.loading {
