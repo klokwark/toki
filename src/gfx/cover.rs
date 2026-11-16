@@ -195,6 +195,75 @@ pub fn render(g: &mut Gfx, title: &str, artist: &str, hue: f32, seed: u64, spect
     rt
 }
 
+// ---------------------------------------------------------------- generated cover as a file
+
+/// Bump when the cover design above changes, so covers saved by older versions are redrawn.
+const STYLE: u32 = 1;
+const CACHE_PREFIX: &str = ".generated-cover-";
+
+/// File name of the saved fallback cover for the song as it is now (title, artist, hue,
+/// fingerprint): a renamed or re-analysed song gets a new one. Not `cover.*`, so it is never
+/// mistaken for real cover art (publishing, the visualizer).
+fn cache_name(e: &crate::song::SongEntry) -> String {
+    let m = &e.meta;
+    let mut key = format!("{STYLE}|{}|{}|{}|{:08x}|", e.id, m.title, m.artist, m.hue.to_bits());
+    for b in &m.fingerprint {
+        key.push_str(&format!("{b:02x}"));
+    }
+    format!("{CACHE_PREFIX}{:016x}.png", hash_str(&key))
+}
+
+/// Only songs in the player's own data folder (never inside the app bundle or a dev checkout).
+fn cacheable(e: &crate::song::SongEntry) -> bool {
+    let (Ok(data), Ok(dir)) = (std::fs::canonicalize(crate::song::data_dir()), std::fs::canonicalize(&e.dir)) else { return false };
+    dir.starts_with(data) && dir.join("song.json").is_file()
+}
+
+/// The fallback cover saved on an earlier run, if the song still looks the same.
+pub fn load_generated(e: &crate::song::SongEntry) -> Option<Texture2D> {
+    let path = e.dir.join(cache_name(e));
+    let bytes = std::fs::read(&path).ok()?;
+    match Image::from_file_with_format(&bytes, Some(ImageFormat::Png)) {
+        Ok(img) if img.width as u32 == SIZE && img.height as u32 == SIZE => {
+            let t = Texture2D::from_image(&img);
+            t.set_filter(FilterMode::Linear);
+            Some(t)
+        }
+        _ => {
+            let _ = std::fs::remove_file(&path);
+            None
+        }
+    }
+}
+
+/// Save a cover just made by [`render`] into the song's folder, so later runs load the file
+/// instead of drawing it again (older saved versions are removed). PNG encoding runs on a
+/// worker thread.
+pub fn save_generated(rt: &RenderTarget, e: &crate::song::SongEntry) {
+    if !cacheable(e) {
+        return;
+    }
+    // The cover's draw calls are still batched: run them, then read the pixels back.
+    unsafe { get_internal_gl().flush() };
+    let img = rt.texture.get_texture_data();
+    let (dir, name) = (e.dir.clone(), cache_name(e));
+    std::thread::spawn(move || {
+        let part = dir.join(format!("{name}.part"));
+        let ok = image::save_buffer_with_format(&part, &img.bytes, SIZE, SIZE, image::ColorType::Rgba8, image::ImageFormat::Png).is_ok()
+            && std::fs::rename(&part, dir.join(&name)).is_ok();
+        if !ok {
+            let _ = std::fs::remove_file(&part);
+            return;
+        }
+        for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let n = old.file_name().to_string_lossy().to_string();
+            if n.starts_with(CACHE_PREFIX) && n != name {
+                let _ = std::fs::remove_file(old.path());
+            }
+        }
+    });
+}
+
 /// Load `cover.png` from a song folder if present.
 pub fn load_png(dir: &std::path::Path) -> Option<Texture2D> {
     for name in ["cover.png", "Cover.png", "cover.PNG"] {

@@ -1,6 +1,11 @@
-//! Toki's sound design, synthesized at startup: no sample files.
-//! Small DSP toolkit (oscillators, envelopes, filters, FM bells, reverb)
-//! plus one recipe per sound so the whole set shares one character.
+//! Toki's synthesized sound design: a small DSP toolkit (oscillators, envelopes, filters,
+//! FM bells, reverb) plus one recipe per sound so the whole set shares one character.
+//!
+//! The game no longer runs these at startup: `toki --export-assets assets/` renders the
+//! shipped set ([`recipe`], listed in `sfx::SYNTH`) to assets/sfx/synth/*.wav (48 kHz,
+//! 32-bit float) and sfx.rs plays those files. Recipes marked `allow(dead_code)` are retired:
+//! their slots play CC0 recordings (assets/sfx/CREDITS.txt); they stay for reference and the
+//! render test.
 
 use crate::audio::SoundBuffer;
 use std::f32::consts::TAU;
@@ -187,6 +192,36 @@ fn reverb(b: &mut Buf, wet: f32, size: f32) {
     }
 }
 
+// ====================================================================== shipped set
+
+/// Sample rate of the pre-rendered files in assets/sfx/synth.
+pub const EXPORT_RATE: u32 = 48_000;
+
+/// Render one shipped sound by its file name (assets/sfx/synth/<name>.wav, listed in
+/// `sfx::SYNTH`) at `sr`. Used by `--export-assets` and the tests.
+pub fn recipe(name: &str, sr: f32) -> Option<SoundBuffer> {
+    Some(match name {
+        "hit" => hit(sr),
+        "hit-soft" => hit_soft(sr),
+        // The recorded racket strike (CC0, assets/sfx/CREDITS.txt) layered with a sub thump.
+        "smash" => {
+            let bytes = include_bytes!("../assets/sfx/tennis-smash.mp3").to_vec();
+            let (b, _) = crate::audio::decode_bytes(bytes, Some("mp3")).ok()?;
+            smash_from_sample(&b, sr)
+        }
+        "smash-zap" => smash_zap(sr),
+        "overdrive" => overdrive(sr),
+        "fail" => fail(sr),
+        "clear" => clear(sr),
+        "grade" => grade(sr),
+        "remove" => tick(sr, 880.0),
+        "wall" => wall(sr),
+        "metro" => crate::audio::synth_click(1320.0, 0.08, sr as u32),
+        "metro-accent" => crate::audio::synth_click(1980.0, 0.1, sr as u32),
+        _ => return None,
+    })
+}
+
 // ====================================================================== recipes
 
 pub fn hit(sr: f32) -> SoundBuffer {
@@ -210,6 +245,7 @@ pub fn hit_soft(sr: f32) -> SoundBuffer {
     b.finish(0.75, 0.0)
 }
 
+#[allow(dead_code)]
 pub fn smash(sr: f32) -> SoundBuffer {
     let mut b = Buf::new(0.6, sr);
     b.add(0.0, 0.0, &sweep_sine(0.6, sr, 170.0, 46.0, 0.03, 0.16));
@@ -235,6 +271,7 @@ pub fn smash_zap(sr: f32) -> SoundBuffer {
     b.finish(0.6, 0.0)
 }
 
+#[allow(dead_code)]
 pub fn miss(sr: f32) -> SoundBuffer {
     let mut b = Buf::new(0.32, sr);
     b.add(0.0, 0.0, &sweep_sine(0.32, sr, 230.0, 85.0, 0.06, 0.11));
@@ -245,12 +282,14 @@ pub fn miss(sr: f32) -> SoundBuffer {
     b.finish(0.75, 0.3)
 }
 
+#[allow(dead_code)]
 pub fn ui_hover(sr: f32) -> SoundBuffer {
     let mut b = Buf::new(0.05, sr);
     b.add(0.0, 0.0, &sweep_sine(0.05, sr, 2600.0, 2300.0, 0.005, 0.009));
     b.finish(0.5, 0.0)
 }
 
+#[allow(dead_code)]
 pub fn ui_nav(sr: f32) -> SoundBuffer {
     let mut b = Buf::new(0.08, sr);
     b.add(0.0, 0.0, &bell(0.08, sr, 1180.0, 2.76, 1.6, 0.018));
@@ -268,14 +307,17 @@ fn chime(sr: f32, notes: &[(f32, f32)], tau: f32, len: f32, wet: f32) -> SoundBu
     b.finish(0.85, 0.0)
 }
 
+#[allow(dead_code)]
 pub fn ui_select(sr: f32) -> SoundBuffer {
     chime(sr, &[(0.0, 1046.5), (0.055, 1568.0)], 0.14, 0.5, 0.22)
 }
 
+#[allow(dead_code)]
 pub fn ui_back(sr: f32) -> SoundBuffer {
     chime(sr, &[(0.0, 784.0), (0.05, 523.3)], 0.1, 0.38, 0.15)
 }
 
+#[allow(dead_code)]
 pub fn ui_toggle(sr: f32) -> SoundBuffer {
     let mut b = Buf::new(0.08, sr);
     b.add(0.0, 0.0, &sweep_sine(0.04, sr, 1500.0, 1500.0, 0.01, 0.012));
@@ -283,6 +325,7 @@ pub fn ui_toggle(sr: f32) -> SoundBuffer {
     b.finish(0.6, 0.0)
 }
 
+#[allow(dead_code)]
 pub fn ui_error(sr: f32) -> SoundBuffer {
     let mut b = Buf::new(0.26, sr);
     for at in [0.0f32, 0.12] {
@@ -294,6 +337,7 @@ pub fn ui_error(sr: f32) -> SoundBuffer {
     b.finish(0.6, 0.2)
 }
 
+#[allow(dead_code)]
 pub fn whoosh(sr: f32) -> SoundBuffer {
     let mut b = Buf::new(0.45, sr);
     let mut n = noise(0.45, sr, 21);
@@ -307,6 +351,7 @@ pub fn whoosh(sr: f32) -> SoundBuffer {
     b.finish(0.55, 0.0)
 }
 
+#[allow(dead_code)]
 pub fn combo(sr: f32) -> SoundBuffer {
     chime(sr, &[(0.0, 1046.5), (0.045, 1318.5), (0.09, 1568.0), (0.135, 2093.0)], 0.18, 0.8, 0.28)
 }
@@ -393,6 +438,7 @@ pub fn wall(sr: f32) -> SoundBuffer {
     b.finish(0.5, 0.0)
 }
 
+#[allow(dead_code)]
 pub fn start(sr: f32) -> SoundBuffer {
     let mut b = Buf::new(0.9, sr);
     let mut n = noise(0.35, sr, 41);
@@ -508,6 +554,7 @@ pub fn smash_from_sample(sample: &SoundBuffer, sr: f32) -> SoundBuffer {
 }
 
 /// Overdrive charge-up: soft rising tone + shimmer (kept gentle).
+#[allow(dead_code)]
 pub fn charge(sr: f32) -> SoundBuffer {
     let mut b = Buf::new(0.9, sr);
     let n = (0.85 * sr) as usize;
@@ -532,6 +579,7 @@ pub fn charge(sr: f32) -> SoundBuffer {
 }
 
 /// Dodging a spike: airy swish with a tiny high glint.
+#[allow(dead_code)]
 pub fn dodge(sr: f32) -> SoundBuffer {
     let mut b = Buf::new(0.25, sr);
     let mut n = noise(0.22, sr, 61);
@@ -543,6 +591,7 @@ pub fn dodge(sr: f32) -> SoundBuffer {
 }
 
 /// Soft, loopable backstage pad for the READY card (8 s, seamless).
+#[allow(dead_code)]
 pub fn ambience(sr: f32) -> SoundBuffer {
     let len = 8.0f32;
     let n = (len * sr) as usize;

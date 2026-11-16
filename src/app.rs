@@ -250,7 +250,7 @@ impl Ctx {
 
     fn generate_cover(&mut self, id: &str) {
         let Some(e) = self.lib.find(id).cloned() else { return };
-        let tex = if let Some(t) = cover::load_png(&e.dir) {
+        let tex = if let Some(t) = cover::load_png(&e.dir).or_else(|| cover::load_generated(&e)) {
             t
         } else {
             let spec: Option<Vec<f32>> = if e.meta.fingerprint.len() == BANDS {
@@ -259,6 +259,7 @@ impl Ctx {
                 None
             };
             let rt = cover::render(&mut self.gfx, &e.meta.title, &e.meta.artist, e.meta.hue, hash_str(&e.id), spec.as_deref());
+            cover::save_generated(&rt, &e);
             let t = rt.texture.clone();
             self.cover_rts.push(rt);
             t

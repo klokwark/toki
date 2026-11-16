@@ -1,8 +1,10 @@
-//! Sound effects: Toki's own synthesized set (see synth.rs).
+//! Sound effects: Toki's own synthesized set, pre-rendered to assets/sfx/synth/*.wav by
+//! `toki --export-assets` (recipes in synth.rs), plus CC0 recordings (assets/sfx/CREDITS.txt).
+//! Both are embedded in the binary like the fonts.
 
 use std::sync::Arc;
 
-use crate::audio::{synth_click, Audio, SoundBuffer};
+use crate::audio::{Audio, SoundBuffer};
 use crate::synth;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,7 +35,6 @@ pub enum Sfx {
     MetroAccent,
     Dodge,
     Charge,
-    Ambience,
     WhooshQuick,
     WhooshLight,
     WhooshTrailer,
@@ -42,7 +43,7 @@ pub enum Sfx {
     WhooshFail,
 }
 
-const COUNT: usize = 33;
+const COUNT: usize = 32;
 
 pub struct SfxBank {
     bufs: Vec<Option<Arc<SoundBuffer>>>,
@@ -51,6 +52,24 @@ pub struct SfxBank {
     /// Silences every effect (visualizer songs play the music alone).
     pub muted: bool,
 }
+
+/// The synthesized sounds, rendered from the recipes in synth.rs (`synth::recipe(name)`) at
+/// `synth::EXPORT_RATE` as 32-bit float WAV: file name (assets/sfx/synth/<name>.wav) and bytes.
+pub const SYNTH: [(Sfx, &str, &[u8]); 12] = [
+    (Sfx::Hit, "hit", include_bytes!("../assets/sfx/synth/hit.wav")),
+    (Sfx::HitSoft, "hit-soft", include_bytes!("../assets/sfx/synth/hit-soft.wav")),
+    // SMASH = recorded racket strike (CC0) + synthesized sub thump.
+    (Sfx::Smash, "smash", include_bytes!("../assets/sfx/synth/smash.wav")),
+    (Sfx::SmashZap, "smash-zap", include_bytes!("../assets/sfx/synth/smash-zap.wav")),
+    (Sfx::Overdrive, "overdrive", include_bytes!("../assets/sfx/synth/overdrive.wav")),
+    (Sfx::Fail, "fail", include_bytes!("../assets/sfx/synth/fail.wav")),
+    (Sfx::Clear, "clear", include_bytes!("../assets/sfx/synth/clear.wav")),
+    (Sfx::Grade, "grade", include_bytes!("../assets/sfx/synth/grade.wav")),
+    (Sfx::Remove, "remove", include_bytes!("../assets/sfx/synth/remove.wav")),
+    (Sfx::Wall, "wall", include_bytes!("../assets/sfx/synth/wall.wav")),
+    (Sfx::Metro, "metro", include_bytes!("../assets/sfx/synth/metro.wav")),
+    (Sfx::MetroAccent, "metro-accent", include_bytes!("../assets/sfx/synth/metro-accent.wav")),
+];
 
 /// Decode an embedded recording into a ready-to-play clip.
 fn clip(bytes: &'static [u8], sr: f32, max_secs: f32, peak: f32) -> Option<SoundBuffer> {
@@ -62,39 +81,15 @@ impl SfxBank {
         let sr = rate as f32;
         let mut bufs: Vec<Option<Arc<SoundBuffer>>> = (0..COUNT).map(|_| None).collect();
         let mut set = |s: Sfx, b: SoundBuffer| bufs[s as usize] = Some(Arc::new(b));
-        set(Sfx::Hit, synth::hit(sr));
-        set(Sfx::HitSoft, synth::hit_soft(sr));
-        // SMASH = recorded racket strike (CC0, see assets/sfx/CREDITS.txt) + sub thump.
-        let smash = crate::audio::decode_bytes(include_bytes!("../assets/sfx/tennis-smash.mp3").to_vec(), Some("mp3"))
-            .map(|(b, _)| synth::smash_from_sample(&b, sr))
-            .unwrap_or_else(|_| synth::smash(sr));
-        set(Sfx::Smash, smash);
-        set(Sfx::SmashZap, synth::smash_zap(sr));
-        set(Sfx::Miss, synth::miss(sr));
-        set(Sfx::UiHover, synth::ui_hover(sr));
-        set(Sfx::UiSelect, synth::ui_select(sr));
-        set(Sfx::UiBack, synth::ui_back(sr));
-        set(Sfx::UiToggle, synth::ui_toggle(sr));
-        set(Sfx::UiScroll, synth::ui_nav(sr));
-        set(Sfx::UiError, synth::ui_error(sr));
-        set(Sfx::Glitch, synth::whoosh(sr));
-        set(Sfx::Combo, synth::combo(sr));
-        set(Sfx::Overdrive, synth::overdrive(sr));
-        set(Sfx::Fail, synth::fail(sr));
-        set(Sfx::Clear, synth::clear(sr));
-        set(Sfx::Grade, synth::grade(sr));
-        set(Sfx::Place, synth::tick(sr, 1760.0));
-        set(Sfx::Remove, synth::tick(sr, 880.0));
-        set(Sfx::Count, synth::tick(sr, 1400.0));
-        set(Sfx::Wall, synth::wall(sr));
-        set(Sfx::Start, synth::start(sr));
-        set(Sfx::Metro, synth_click(1320.0, 0.08, rate));
-        set(Sfx::MetroAccent, synth_click(1980.0, 0.1, rate));
-        set(Sfx::Dodge, synth::dodge(sr));
-        set(Sfx::Charge, synth::charge(sr));
-        set(Sfx::Ambience, synth::ambience(sr));
-        // Recorded whooshes (CC0, see assets/sfx/CREDITS.txt) for transitions and results.
-        let whooshes: [(Sfx, &'static [u8], f32); 20] = [
+        // 48 kHz files; the mixer resamples them when the device runs at another rate.
+        for (s, name, bytes) in SYNTH {
+            match crate::audio::decode_bytes(bytes.to_vec(), Some("wav")) {
+                Ok((b, _)) => set(s, b),
+                Err(e) => eprintln!("[sfx] {name}.wav: {e}"),
+            }
+        }
+        // Recorded clips (CC0, see assets/sfx/CREDITS.txt): UI, transitions, results.
+        let clips: [(Sfx, &'static [u8], f32); 20] = [
             (Sfx::UiHover, include_bytes!("../assets/sfx/ui-hover.mp3"), 0.3),
             (Sfx::UiScroll, include_bytes!("../assets/sfx/ui-scroll.mp3"), 0.3),
             (Sfx::UiSelect, include_bytes!("../assets/sfx/ui-confirm.mp3"), 0.9),
@@ -116,9 +111,10 @@ impl SfxBank {
             (Sfx::WhooshClear, include_bytes!("../assets/sfx/whoosh-clear.mp3"), 2.8),
             (Sfx::WhooshFail, include_bytes!("../assets/sfx/whoosh-fail.mp3"), 1.75),
         ];
-        for (s, bytes, len) in whooshes {
-            let b = clip(bytes, sr, len, 0.95).unwrap_or_else(|| synth::whoosh(sr));
-            set(s, b);
+        for (s, bytes, len) in clips {
+            if let Some(b) = clip(bytes, sr, len, 0.95) {
+                set(s, b);
+            }
         }
         let peaks = bufs.iter().map(|b| b.as_ref().map(|b| synth::peak_time(b)).unwrap_or(0.0)).collect();
         SfxBank { bufs, peaks, volume_scale: 1.0, muted: false }
@@ -129,7 +125,7 @@ impl SfxBank {
         self.peaks[s as usize]
     }
 
-    /// Raw buffer (e.g. the ambience loop, played on the music bus).
+    /// Raw buffer of a sound (e.g. to play it on the music bus).
     pub fn buffer(&self, s: Sfx) -> Option<Arc<SoundBuffer>> {
         self.bufs[s as usize].clone()
     }
@@ -184,12 +180,30 @@ fn base_gain(s: Sfx) -> f32 {
         Sfx::MetroAccent => 0.55,
         Sfx::Dodge => 0.4,
         Sfx::Charge => 0.32,
-        Sfx::Ambience => 0.5,
         Sfx::WhooshQuick => 0.5,
         Sfx::WhooshLight => 0.42,
         Sfx::WhooshTrailer => 0.45,
         Sfx::WhooshImpact => 0.62,
         Sfx::WhooshClear => 0.7,
         Sfx::WhooshFail => 0.7,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shipped WAVs are what the recipes in synth.rs render (bit-exact on the machine that
+    /// exported them; other platforms' libm may differ in the last float bits).
+    #[test]
+    fn shipped_sounds_match_recipes() {
+        for (_, name, bytes) in SYNTH {
+            let (file, _) = crate::audio::decode_bytes(bytes.to_vec(), Some("wav")).unwrap_or_else(|e| panic!("{name}.wav: {e}"));
+            let made = synth::recipe(name, synth::EXPORT_RATE as f32).unwrap_or_else(|| panic!("no recipe for {name}"));
+            assert_eq!(file.rate, synth::EXPORT_RATE, "{name}.wav rate");
+            assert_eq!(file.samples.len(), made.samples.len(), "{name}.wav length: re-run toki --export-assets assets");
+            let diff = file.samples.iter().zip(&made.samples).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+            assert!(diff <= 1e-5, "{name}.wav differs from its recipe by {diff}: re-run toki --export-assets assets");
+        }
     }
 }

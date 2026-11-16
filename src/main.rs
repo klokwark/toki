@@ -9,6 +9,7 @@ mod app;
 mod audio;
 mod chart;
 mod dev;
+mod export;
 mod icons;
 mod fx;
 mod gfx;
@@ -259,8 +260,14 @@ fn main() {
         }
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--export-assets") {
+        // Dev: re-render the generated sound effects, textures and logo art (see src/export.rs).
+        let dir = args.get(i + 1).cloned().unwrap_or_else(|| "assets".into());
+        macroquad::Window::from_config(export::window_conf(), export::run(dir.into()));
+        return;
+    }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("Toki - one-paddle rhythm game\n\n  toki            start the game\n  toki --import   import/analyze new songs in songs/ and generate charts, then exit");
+        println!("Toki - one-paddle rhythm game\n\n  toki            start the game\n  toki --import   import/analyze new songs in songs/ and generate charts, then exit\n  toki --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)");
         return;
     }
     let shot = args.iter().position(|a| a == "--shot").map(|i| Shot {
