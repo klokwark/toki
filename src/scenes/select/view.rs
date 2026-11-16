@@ -6,11 +6,27 @@ use std::collections::HashMap;
 
 use crate::song::SongEntry;
 
-/// Sort orders of the SORT chip (index stored in settings).
-pub const SORTS: [&str; 7] = ["DEFAULT", "A-Z", "ARTIST", "BPM", "LEVEL", "LENGTH", "NEWEST"];
+/// Sort orders of the SORT chip. Level numbers are deliberately not shown anywhere in song
+/// select (the owner's call; they came back in 0.3.2 and were removed again in 0.3.3), so
+/// there is no LEVEL sort either.
+pub const SORTS: [&str; 6] = ["DEFAULT", "A-Z", "ARTIST", "BPM", "LENGTH", "NEWEST"];
+/// What settings store (`select_sort_key`), so the list can change without shifting choices.
+pub const SORT_KEYS: [&str; 6] = ["default", "az", "artist", "bpm", "length", "newest"];
 pub const SORT_DEFAULT: usize = 0;
-pub const SORT_LEVEL: usize = 4;
-pub const SORT_NEWEST: usize = 6;
+pub const SORT_NEWEST: usize = 5;
+
+/// The sort to start with: the saved key, or the 0.3.2 index (which still had LEVEL at 4).
+pub fn saved_sort(key: &str, old_index: usize) -> usize {
+    if let Some(i) = SORT_KEYS.iter().position(|k| *k == key) {
+        return i;
+    }
+    match old_index {
+        1..=3 => old_index,
+        5 => 4,
+        6 => 5,
+        _ => SORT_DEFAULT,
+    }
+}
 
 /// Lowercase without accents: "Jéja" -> "jeja", "ÆON" -> "aeon".
 pub fn fold(s: &str) -> String {
@@ -113,7 +129,7 @@ fn count(groups: impl Iterator<Item = Vec<String>>) -> Vec<(String, usize)> {
 }
 
 /// Sort in place. `rank`: position in the server order (Default); `newest`: unix seconds.
-pub fn sort(items: &mut [SongEntry], key: usize, diff: usize, rank: &dyn Fn(&SongEntry) -> usize, newest: &dyn Fn(&SongEntry) -> u64) {
+pub fn sort(items: &mut [SongEntry], key: usize, rank: &dyn Fn(&SongEntry) -> usize, newest: &dyn Fn(&SongEntry) -> u64) {
     let title = |e: &SongEntry| fold(&e.meta.title);
     let by_title = |a: &SongEntry, b: &SongEntry| title(a).cmp(&title(b));
     let f64cmp = |a: f64, b: f64| a.partial_cmp(&b).unwrap_or(Ordering::Equal);
@@ -121,13 +137,8 @@ pub fn sort(items: &mut [SongEntry], key: usize, diff: usize, rank: &dyn Fn(&Son
         1 => items.sort_by(by_title),
         2 => items.sort_by(|a, b| fold(&a.meta.artist).cmp(&fold(&b.meta.artist)).then_with(|| by_title(a, b))),
         3 => items.sort_by(|a, b| f64cmp(a.meta.bpm, b.meta.bpm).then_with(|| by_title(a, b))),
-        // Songs without that difficulty go last.
-        4 => items.sort_by(|a, b| {
-            let l = |e: &SongEntry| e.charts[diff].map(|c| c.level as i32).filter(|l| *l > 0).unwrap_or(i32::MAX);
-            l(a).cmp(&l(b)).then_with(|| by_title(a, b))
-        }),
-        5 => items.sort_by(|a, b| f64cmp(a.meta.duration, b.meta.duration).then_with(|| by_title(a, b))),
-        6 => items.sort_by(|a, b| newest(b).cmp(&newest(a)).then_with(|| by_title(a, b))),
+        4 => items.sort_by(|a, b| f64cmp(a.meta.duration, b.meta.duration).then_with(|| by_title(a, b))),
+        5 => items.sort_by(|a, b| newest(b).cmp(&newest(a)).then_with(|| by_title(a, b))),
         _ => items.sort_by_key(|e| rank(e)),
     }
 }
@@ -207,24 +218,32 @@ mod tests {
     }
 
     #[test]
+    fn saved_sort_survives_the_level_removal() {
+        assert_eq!(saved_sort("newest", 0), SORT_NEWEST);
+        assert_eq!(saved_sort("", 3), 3); // BPM
+        assert_eq!(saved_sort("", 4), SORT_DEFAULT); // LEVEL is gone
+        assert_eq!(saved_sort("", 5), 4); // LENGTH
+        assert_eq!(saved_sort("", 6), SORT_NEWEST);
+        assert_eq!(SORTS.len(), SORT_KEYS.len());
+    }
+
+    #[test]
     fn sort_orders() {
         let ids = |v: &[SongEntry]| v.iter().map(|e| e.id.as_str()).collect::<String>();
         let rank = |e: &SongEntry| match e.id.as_str() { "e" => 0, "c" => 1, _ => 9 };
         let newest = |e: &SongEntry| match e.id.as_str() { "d" => 50, "b" => 40, _ => 0 };
         let mut l = lib();
-        sort(&mut l, 1, 0, &rank, &newest);
+        sort(&mut l, 1, &rank, &newest);
         assert_eq!(ids(&l), "edbac"); // BANE, Feel Good, Hellcat, On & On, So Good
-        sort(&mut l, 2, 0, &rank, &newest);
+        sort(&mut l, 2, &rank, &newest);
         assert_eq!(ids(&l), "abecd"); // Cartoon, Desmeon, Emin, More Plastic, Syn Cole
-        sort(&mut l, 3, 0, &rank, &newest);
+        sort(&mut l, 3, &rank, &newest);
         assert_eq!(ids(&l), "cdeba"); // 87.5, 124, 140, 174 (Hellcat < On & On)
-        sort(&mut l, 4, 0, &rank, &newest);
-        assert_eq!(ids(&l), "cdabe"); // levels 2, 3, 5, 9, then no level
-        sort(&mut l, 5, 0, &rank, &newest);
+        sort(&mut l, 4, &rank, &newest);
         assert_eq!(ids(&l), "ecdab");
-        sort(&mut l, 6, 0, &rank, &newest);
+        sort(&mut l, 5, &rank, &newest);
         assert_eq!(&ids(&l)[..2], "db");
-        sort(&mut l, 0, 0, &rank, &newest);
+        sort(&mut l, 0, &rank, &newest);
         assert_eq!(&ids(&l)[..2], "ec");
     }
 }

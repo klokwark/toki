@@ -1,5 +1,6 @@
 //! Song select: SONGS · PLAYLISTS · PLAYER MAPS. A SORT chip, GENRE / MOOD filters and search
-//! work on every tab; rows show artist, genre, BPM, length, level, grade, ♥ and NEW. The left
+//! work on every tab; rows show artist, genre, BPM, length, difficulty dots, grade, ♥ and NEW.
+//! No level numbers anywhere (deliberate; see view::SORTS). The left
 //! panel shows the selected song; the right-edge drawer holds the song board, rankings and
 //! friends. Keyboard and mouse drive everything.
 
@@ -287,7 +288,7 @@ impl Select {
             scroll: 0.0,
             diff: ctx.settings.last_difficulty.min(3),
             mods: Mods::default(),
-            sort: ctx.settings.select_sort.min(SORTS.len() - 1),
+            sort: view::saved_sort(&ctx.settings.select_sort_key, ctx.settings.select_sort),
             filters: Filters::default(),
             q_edit: String::new(),
             q_applied: String::new(),
@@ -423,7 +424,7 @@ impl Select {
         };
         self.base = src.clone();
         let mut items: Vec<SongEntry> = src.into_iter().filter(|e| self.filters.ok(e)).collect();
-        view::sort(&mut items, self.sort, self.diff, &rank, &newest);
+        view::sort(&mut items, self.sort, &rank, &newest);
         self.items = items;
         if let Some(id) = cur_id {
             if let Some(p) = self.items.iter().position(|e| e.id == id) {
@@ -608,7 +609,7 @@ impl Select {
 
     fn cycle_sort(&mut self, ctx: &mut Ctx) {
         self.sort = (self.sort + 1) % SORTS.len();
-        ctx.settings.select_sort = self.sort;
+        ctx.settings.select_sort_key = view::SORT_KEYS[self.sort].to_string();
         ctx.settings.save();
         if self.tab == Tab::Players {
             self.browse_players(ctx, false);
@@ -833,9 +834,6 @@ impl Select {
 
     fn on_diff(&mut self, ctx: &mut Ctx) {
         ctx.play(Sfx::UiToggle);
-        if self.sort == view::SORT_LEVEL {
-            self.rebuild(ctx);
-        }
     }
 
     /// Keys while a GENRE / MOOD / playlist popover is open.
@@ -1363,7 +1361,7 @@ impl Select {
             }
         }
 
-        // Difficulty tiles with their level.
+        // Difficulty tiles (names only).
         let g = &ctx.gfx;
         let (tw, th, gap) = (128.0, 92.0, 12.0);
         let total = tw * 4.0 + gap * 3.0;
@@ -1392,14 +1390,9 @@ impl Select {
             draw::chamfer(r0, 14.0, mix(alpha(hex(0x0d0a1e), 0.88), col, a));
             draw::chamfer_line(r0, 14.0, 1.5, alpha(mix(col, WHITE, 0.3 * hov), 0.35 + 0.65 * a.max(hov)));
             draw_rectangle(r0.x + 14.0, r0.y, r0.w - 14.0, 4.0, alpha(col, 1.0 - a * 0.6));
+            // Names only: level numbers are deliberately not shown (see view::SORTS).
             let name_col = if info.is_some() { mix(mix(col, WHITE, 0.15), BG0, a) } else { alpha(TEXT_FAINT, 1.0) };
-            draw::text_t(g, F::Hero, d.name(), r0.x + tw / 2.0 + 4.0, r0.y + th / 2.0 - 10.0, 22.0 + 3.0 * a, 0.02, name_col, Align::Center);
-            let lvl = match info {
-                Some(c) if c.level > 0 => format!("LV {}", c.level),
-                Some(_) => "LV ?".to_string(),
-                None => "—".to_string(),
-            };
-            draw::text_t(g, F::UiBold, &lvl, r0.x + tw / 2.0 + 2.0, r0.y + th / 2.0 + 20.0, 16.0, 0.16, alpha(name_col, 0.85), Align::Center);
+            draw::text_t(g, F::Hero, d.name(), r0.x + tw / 2.0 + 4.0, r0.y + th / 2.0 + 2.0, 24.0 + 4.0 * a, 0.02, name_col, Align::Center);
             if a > 0.5 {
                 draw::sparkle(vec2(r0.x + r0.w - 10.0, r0.y + 6.0), 10.0 + beat.pulse * 4.0, ctx.time, WHITE);
             }
@@ -1550,7 +1543,7 @@ impl Select {
                 ctx.ui.hot = ui::id(&format!("row{}", e.id));
                 if ctx.ui.pressed && !ctx.ui.consumed && self.loading.is_none() {
                     // The ♥ of the selected row toggles instead.
-                    let heart_x = r.x + r.w - if wide { 470.0 } else { 300.0 };
+                    let heart_x = r.x + r.w - if wide { 510.0 } else { 340.0 };
                     if selected && (ctx.ui.mouse.x - heart_x).abs() < 16.0 {
                         self.acts.push(Act::Fav);
                     } else {
@@ -1581,26 +1574,24 @@ impl Select {
                 Some(t) => draw_texture_ex(t, tx, ty, alpha(WHITE, fade), DrawTextureParams { dest_size: Some(vec2(ts, ts)), ..Default::default() }),
                 None => draw_rectangle(tx, ty, ts, ts, alpha(mix(BG2, ea, 0.4), fade)),
             }
-            // Right-hand columns: genre · BPM · length · level · grade.
+            // Right-hand columns: genre · BPM · length · difficulty dots · grade.
             let rx = r.x + r.w - 10.0;
             let cy = r.y + r.h / 2.0;
             let grade_x = rx - 24.0;
-            let level_x = rx - 70.0;
-            let len_x = rx - 114.0;
-            let bpm_x = rx - 200.0;
-            let genre_r = rx - 250.0; // right edge of the genre tag
+            let dots_x = rx - 132.0; // four difficulty dots, no level numbers
+            let len_x = rx - 156.0;
+            let bpm_x = rx - 242.0;
+            let genre_r = rx - 292.0; // right edge of the genre tag
             if let Some((b, _)) = Self::best_of(ctx, e, self.diff) {
                 let gc = super::grade_color(&b.grade);
                 draw::text_fancy(g, F::Hero, &b.grade, grade_x, cy, 30.0, 0.0, alpha(WHITE, fade), alpha(gc, fade), alpha(scale_rgb(gc, 0.4), fade), 0.0, Align::Center);
             }
-            let dc = Difficulty::from_index(self.diff).color();
-            match e.charts[self.diff] {
-                Some(c) => {
-                    draw::diamond(vec2(level_x - 22.0, cy), 5.0, alpha(dc, fade));
-                    let l = if c.level > 0 { c.level.to_string() } else { "?".into() };
-                    draw::text_t(g, F::Hero, &l, level_x + 6.0, cy, 26.0, 0.0, alpha(mix(dc, WHITE, 0.3), fade), Align::Center);
+            for d in 0..4 {
+                if e.charts[d].is_some() {
+                    let on = d == self.diff;
+                    let p = vec2(dots_x + d as f32 * 20.0, cy);
+                    draw::diamond(p, if on { 7.5 } else { 4.5 }, alpha(Difficulty::from_index(d).color(), fade * if on { 1.0 } else { 0.5 }));
                 }
-                None => draw::text_t(g, F::UiBold, "—", level_x, cy, 18.0, 0.0, alpha(TEXT_FAINT, fade), Align::Center),
             }
             draw::text_t(g, F::Mono, &fmt_time(e.meta.duration), len_x, cy, 16.0, 0.0, alpha(TEXT, 0.8 * fade), Align::Right);
             let mut text_r = len_x - 70.0;
@@ -1616,7 +1607,7 @@ impl Select {
             }
             // ♥ (favorites) left of the columns.
             let fav = ctx.online.playlists.is_favorite(&e.id);
-            let heart_x = r.x + r.w - if wide { 470.0 } else { 300.0 };
+            let heart_x = r.x + r.w - if wide { 510.0 } else { 340.0 };
             if fav {
                 heart(vec2(heart_x, cy), 18.0, alpha(FUCHSIA, fade), true);
             } else if selected && Self::online_song(ctx, e) {

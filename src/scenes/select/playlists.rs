@@ -500,7 +500,7 @@ impl Select {
         if y < top || y > Self::list_bottom(ctx) {
             return;
         }
-        let heart_x = lx + lw - if wide { 470.0 } else { 300.0 };
+        let heart_x = lx + lw - if wide { 510.0 } else { 340.0 };
         let reorder = self.sort == view::SORT_DEFAULT && !self.filters.active() && self.q_applied.is_empty();
         let mut x = heart_x - 30.0;
         let sel = self.sel;

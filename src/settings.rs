@@ -51,8 +51,10 @@ pub struct Settings {
     pub update_beta: bool,
     /// "SKIP THIS VERSION" on the update banner.
     pub update_skip: Option<String>,
-    /// Song select SORT chip (index into select::view::SORTS).
+    /// 0.3.2's SORT chip index (read once to migrate to `select_sort_key`).
     pub select_sort: usize,
+    /// Song select SORT chip ("default", "az", "artist", "bpm", "length", "newest").
+    pub select_sort_key: String,
 }
 
 impl Default for Settings {
@@ -88,6 +90,7 @@ impl Default for Settings {
             update_beta: false,
             update_skip: None,
             select_sort: 0,
+            select_sort_key: String::new(),
         }
     }
 }
