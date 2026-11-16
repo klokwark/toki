@@ -152,6 +152,12 @@ pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
     Ok(parts)
 }
 
+/// The bundle's song.json says the uploader confirmed the music rights.
+pub fn rights_confirmed(parts: &[Part]) -> bool {
+    let Some(Part { source: Source::Bytes(b), .. }) = parts.iter().find(|p| p.name == "song.json") else { return false };
+    serde_json::from_slice::<serde_json::Value>(b).ok().and_then(|v| v.get("rightsConfirmed").and_then(|r| r.as_bool())).unwrap_or(false)
+}
+
 fn content_type(name: &str) -> &'static str {
     match ext(name).as_str() {
         "json" => "application/json",
@@ -221,6 +227,9 @@ impl PublishError {
 /// (bytes sent, total bytes).
 pub fn publish(dir: &Path, id: Option<&str>, token: &Token, sent: Arc<AtomicU64>, total: Arc<AtomicU64>) -> Result<RemoteSong, PublishError> {
     let parts = collect(dir).map_err(PublishError::Local)?;
+    if !rights_confirmed(&parts) {
+        return Err(PublishError::Local("confirm you're allowed to share this music first".into()));
+    }
     let boundary = format!("----TokiBoundary{:016x}", crate::util::hash_str(&format!("{:?}{}", std::time::SystemTime::now(), dir.display())));
     let body = multipart(&parts, &boundary).map_err(PublishError::Local)?;
     total.store(body.len() as u64, Ordering::Relaxed);
@@ -306,6 +315,11 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(b).unwrap();
         assert_eq!(v["audio"], "audio.mp3");
         assert_eq!(v["bpm"], 120);
+        assert!(!rights_confirmed(&parts), "no tick, no upload");
+        let mut meta: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(d.join("song.json")).unwrap()).unwrap();
+        meta["rightsConfirmed"] = serde_json::json!(true);
+        std::fs::write(d.join("song.json"), meta.to_string()).unwrap();
+        assert!(rights_confirmed(&collect(&d).unwrap()));
         let _ = std::fs::remove_dir_all(&d);
     }
 

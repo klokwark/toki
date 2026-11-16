@@ -116,6 +116,15 @@ pub struct RemoteSong {
     pub moods: Vec<String>,
     #[serde(default, rename = "createdAt", deserialize_with = "de_str")]
     pub created_at: String,
+    /// Player maps are reviewed: "pending", "public", "rejected" or "hidden" (taken down).
+    /// Empty for songs the server says nothing about (studio songs, older answers).
+    #[serde(default, deserialize_with = "de_str")]
+    pub status: String,
+    /// Why a map was rejected / taken down.
+    #[serde(default, rename = "reviewNote", deserialize_with = "de_str")]
+    pub review_note: String,
+    #[serde(default, rename = "submittedAt", deserialize_with = "de_str")]
+    pub submitted_at: String,
 }
 
 impl RemoteSong {
@@ -679,6 +688,26 @@ pub fn song_title(v: &serde_json::Value) -> Option<String> {
 #[derive(Deserialize)]
 struct SongResponse {
     song: RemoteSong,
+    /// POST / PUT answer the review state next to the song.
+    #[serde(default, deserialize_with = "de_str")]
+    status: String,
+    #[serde(default, rename = "reviewNote", deserialize_with = "de_str")]
+    review_note: String,
+    #[serde(default, rename = "submittedAt", deserialize_with = "de_str")]
+    submitted_at: String,
+}
+
+/// `event: map` — a moderator acted on one of the player's maps.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct MapEvent {
+    #[serde(default, deserialize_with = "de_id")]
+    pub id: String,
+    #[serde(default, deserialize_with = "de_str")]
+    pub title: String,
+    #[serde(default, deserialize_with = "de_str")]
+    pub status: String,
+    #[serde(default, deserialize_with = "de_str")]
+    pub note: String,
 }
 
 pub fn my_songs(token: &Token) -> Result<Vec<RemoteSong>, ApiError> {
@@ -690,7 +719,35 @@ pub fn delete_song(id: &str, token: &Token) -> Result<(), ApiError> {
 }
 
 pub(crate) fn parse_song_response(status: u16, body: &str) -> Result<RemoteSong, ApiError> {
-    super::api::parse_json::<SongResponse>(status, body).map(|r| r.song)
+    super::api::parse_json::<SongResponse>(status, body).map(|r| {
+        let mut s = r.song;
+        if s.status.is_empty() {
+            s.status = r.status;
+        }
+        if s.review_note.is_empty() {
+            s.review_note = r.review_note;
+        }
+        if s.submitted_at.is_empty() {
+            s.submitted_at = r.submitted_at;
+        }
+        s
+    })
+}
+
+/// The counter-notice page for a map that was taken down or suspended.
+pub fn counter_notice_url(song_id: &str) -> String {
+    super::api::site_url(&format!("/dmca?song={}#counter", super::api::enc(song_id)))
+}
+
+/// Where rights holders file a copyright notice (a legal process: a page, not an in-game form).
+pub fn copyright_notice_url() -> String {
+    super::api::site_url("/dmca#notice")
+}
+
+/// Offline for everyone and open to a counter-notice: taken down for good ("hidden"), or
+/// "suspended" after a copyright notice while a moderator checks it.
+pub fn disputable(status: &str) -> bool {
+    matches!(status, "hidden" | "suspended")
 }
 
 // ---------------------------------------------------------------- time
@@ -1033,5 +1090,20 @@ mod tests {
         assert_eq!(thousands(12), "12");
         assert_eq!(thousands(100), "100");
         assert_eq!(thousands(1000), "1,000");
+    }
+
+    #[test]
+    fn review_status_comes_with_publish_answers_and_my_maps() {
+        let s = parse_song_response(201, r#"{"song":{"id":"m1","title":"Mine","kind":"player"},"status":"pending","reviewNote":null,"submittedAt":"2026-11-16T10:00:00.000Z"}"#).unwrap();
+        assert_eq!((s.status.as_str(), s.review_note.as_str(), s.submitted_at.as_str()), ("pending", "", "2026-11-16T10:00:00.000Z"));
+        let s = parse_song_response(200, r#"{"song":{"id":"m1","title":"Mine"}}"#).unwrap();
+        assert_eq!(s.status, "", "older answers: no status");
+        let list: SongsResponse = parse_json(200, r#"{"songs":[{"id":"a","title":"A","status":"rejected","reviewNote":"credit missing"},{"id":"b","title":"B","status":"public"}]}"#).unwrap();
+        assert_eq!(list.songs[0].review_note, "credit missing");
+        assert_eq!(list.songs[1].status, "public");
+        let e = parse_song_response(403, r#"{"error":"song_hidden_by_moderators"}"#).unwrap_err();
+        assert_eq!(e.code(), Some("song_hidden_by_moderators"));
+        assert!(counter_notice_url("a b").ends_with("/dmca?song=a%20b#counter"));
+        assert!(disputable("suspended") && disputable("hidden") && !disputable("rejected") && !disputable("public"));
     }
 }

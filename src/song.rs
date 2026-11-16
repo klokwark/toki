@@ -52,6 +52,10 @@ pub struct SongMeta {
     /// Moods from the fixed list in `MOODS` (max 5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moods: Vec<String>,
+    /// The uploader confirmed they may share this music (Song Builder → PUBLISH). Sent in the
+    /// uploaded song.json; tokigame.com won't take a map without it.
+    #[serde(default, rename = "rightsConfirmed", skip_serializing_if = "std::ops::Not::not")]
+    pub rights_confirmed: bool,
 }
 
 /// The mood tags tokigame.com accepts (same list as NCS), spelled exactly like this.
@@ -554,6 +558,7 @@ fn import_audio(src: &Path, dest_root: &Path, in_place: bool, prog: &dyn Fn(f32,
         mode: String::new(),
         genre: String::new(),
         moods: Vec::new(),
+        rights_confirmed: false,
     };
     let mut meta = meta;
     meta.fingerprint = fingerprint(&a, meta.preview_start, meta.preview_length);

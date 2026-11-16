@@ -6,7 +6,7 @@ use super::api::{self, ApiError, Token};
 use super::live::{Live, LiveMsg};
 use super::net::{poll, spawn, Job};
 use super::session::{Account, Status};
-use super::types::{self, iso_from_unix, now_unix, AddFriend, FeedItem, Friend, FriendEvent, Friends, Incoming, Outgoing, Presence};
+use super::types::{self, iso_from_unix, now_unix, AddFriend, FeedItem, Friend, FriendEvent, Friends, Incoming, MapEvent, Outgoing, Presence};
 
 /// Feed items kept in memory.
 const FEED_MAX: usize = 60;
@@ -45,6 +45,9 @@ pub struct Social {
     pub notes: Vec<Note>,
     /// The last add-friend attempt finished OK (screens clear their input).
     pub added: bool,
+    /// Review decisions on the player's maps that arrived live: id -> (status, note). MY MAPS
+    /// shows these over what it loaded.
+    pub map_status: std::collections::HashMap<String, (String, String)>,
 }
 
 impl Social {
@@ -65,6 +68,7 @@ impl Social {
             rev: 0,
             notes: Vec::new(),
             added: false,
+            map_status: std::collections::HashMap::new(),
         }
     }
 
@@ -255,6 +259,25 @@ impl Social {
                 }
                 false
             }
+            "map" => {
+                let Ok(m) = serde_json::from_str::<MapEvent>(data) else { return false };
+                if m.id.is_empty() {
+                    return false;
+                }
+                let title = if m.title.trim().is_empty() { "Your map".to_string() } else { m.title.trim().to_string() };
+                let note = m.note.trim();
+                match m.status.as_str() {
+                    "public" => self.notes.push((format!("Your map {title} is live!"), true)),
+                    "rejected" if note.is_empty() => self.notes.push((format!("{title} was rejected"), false)),
+                    "rejected" => self.notes.push((format!("{title} was rejected: {note}"), false)),
+                    "suspended" => self.notes.push((format!("{title} was suspended after a copyright notice"), false)),
+                    "hidden" if note.is_empty() => self.notes.push((format!("{title} was taken down"), false)),
+                    "hidden" => self.notes.push((format!("{title} was taken down: {note}"), false)),
+                    _ => {}
+                }
+                self.map_status.insert(m.id, (m.status, m.note));
+                true
+            }
             _ => false, // hello / unknown
         }
     }
@@ -410,5 +433,21 @@ mod tests {
         assert_eq!(s.notes[0].0, "@mo beat your score on Hope (+12,340)");
         assert!(!s.apply_event("feed", "not json"));
         assert!(!s.apply_event("hello", r#"{"userId":"u1"}"#));
+    }
+
+    #[test]
+    fn map_review_events_toast_and_update_status() {
+        let mut s = Social::new();
+        assert!(s.apply_event("map", r#"{"id":"m1","title":"Night Drive","status":"public","note":null}"#));
+        assert_eq!(s.notes.pop(), Some(("Your map Night Drive is live!".to_string(), true)));
+        assert!(s.apply_event("map", r#"{"id":"m2","title":"Glass","status":"rejected","note":"credit missing"}"#));
+        assert_eq!(s.notes.pop(), Some(("Glass was rejected: credit missing".to_string(), false)));
+        assert!(s.apply_event("map", r#"{"id":"m2","title":"Glass","status":"pending","note":null}"#));
+        assert!(s.notes.is_empty(), "back in review: no toast");
+        assert!(s.apply_event("map", r#"{"id":"m3","title":"Beat","status":"suspended","note":"A rights holder filed a notice."}"#));
+        assert_eq!(s.notes.pop(), Some(("Beat was suspended after a copyright notice".to_string(), false)));
+        assert_eq!(s.map_status.get("m3").map(|x| x.0.as_str()), Some("suspended"));
+        assert_eq!(s.map_status.get("m2"), Some(&("pending".to_string(), String::new())));
+        assert!(!s.apply_event("map", "{}"));
     }
 }

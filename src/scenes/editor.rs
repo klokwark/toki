@@ -73,6 +73,70 @@ pub struct EditorHub {
     mood_sel: usize,
     /// Esc / Enter already used this frame (closing the picker / leaving the genre field).
     key_eaten: bool,
+    /// The step before an upload (music rights, credit, source).
+    confirm: Option<PublishConfirm>,
+}
+
+/// tokigame.com reviews player maps: before anything is uploaded the player confirms they may
+/// share the music, and sees the credit and source right there.
+struct PublishConfirm {
+    song: String,
+    title: String,
+    updating: bool,
+    tick: bool,
+    credit: String,
+    source: String,
+    /// Keyboard / controller focus: tick, credit, source, guidelines, terms, publish, cancel.
+    sel: usize,
+    t: f32,
+    /// PUBLISH without the tick: the tick row flashes.
+    nudge: f32,
+    act: Option<ConfirmAct>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ConfirmAct {
+    Tick,
+    Field(usize),
+    Link(&'static str),
+    Publish,
+    Cancel,
+}
+
+const CREDIT_FIELD: &str = "pub_credit";
+const SOURCE_FIELD: &str = "pub_source";
+const RIGHTS_TEXT: &str = "I'm allowed to share this music: it's my own track, its license allows it, or I have permission. It's credited, and it's not AI-generated.";
+/// Focus rows: [tick] [credit] [source] [guidelines, terms] [publish, cancel].
+const CONFIRM_ROWS: [&[usize]; 5] = [&[0], &[1], &[2], &[3, 4], &[5, 6]];
+
+fn confirm_act(sel: usize) -> ConfirmAct {
+    match sel {
+        0 => ConfirmAct::Tick,
+        1 => ConfirmAct::Field(0),
+        2 => ConfirmAct::Field(1),
+        3 => ConfirmAct::Link("/guidelines"),
+        4 => ConfirmAct::Link("/terms"),
+        5 => ConfirmAct::Publish,
+        _ => ConfirmAct::Cancel,
+    }
+}
+
+/// Greedy word wrap to `max_w`.
+fn wrap(g: &Gfx, f: F, s: &str, size: f32, tracking: f32, max_w: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut cur = String::new();
+    for w in s.split_whitespace() {
+        let next = if cur.is_empty() { w.to_string() } else { format!("{cur} {w}") };
+        if !cur.is_empty() && draw::measure(g, f, &next, size, tracking) > max_w {
+            lines.push(std::mem::replace(&mut cur, w.to_string()));
+        } else {
+            cur = next;
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
 }
 
 const GENRE_FIELD: &str = "hub_genre";
@@ -99,6 +163,27 @@ struct PublishUi {
     click_maps: bool,
     click_close: bool,
     click_delete: Option<String>,
+    /// "Think this is wrong?" on a taken-down map: open the counter-notice page.
+    click_wrong: Option<String>,
+    /// MY MAPS row under the keyboard / controller.
+    map_sel: usize,
+    /// MY MAPS was loaded once in the background (for the review state of the selected song).
+    maps_tried: bool,
+    /// MY MAPS scroll: the first row shown, and how many fit last frame.
+    maps_first: usize,
+    maps_shown: usize,
+}
+
+/// Badge for a map's review state.
+fn review_badge(status: &str) -> Option<(&'static str, Color)> {
+    match status {
+        "pending" => Some(("IN REVIEW", AMBER)),
+        "rejected" => Some(("REJECTED", CORAL)),
+        "hidden" => Some(("TAKEN DOWN", CORAL)),
+        "suspended" => Some(("SUSPENDED", AMBER)),
+        "public" => Some(("PUBLIC", MINT)),
+        _ => None,
+    }
 }
 
 pub fn debug_editor(ctx: &mut Ctx) -> Box<dyn Scene> {
@@ -132,6 +217,7 @@ impl EditorHub {
             moods_open: false,
             mood_sel: 0,
             key_eaten: false,
+            confirm: None,
         }
     }
 
@@ -205,6 +291,19 @@ impl Scene for EditorHub {
         }
         self.sync_tags(ctx);
         self.key_eaten = false;
+        if self.confirm.is_some() {
+            self.key_eaten = true;
+            self.confirm_keys(ctx);
+            self.confirm_acts(ctx);
+            self.update_online(ctx);
+            return None;
+        }
+        if self.online.maps_open {
+            self.key_eaten = true;
+            self.maps_keys(ctx);
+            self.update_online(ctx);
+            return None;
+        }
         let in_genre = ctx.ui.focus == ui::id(GENRE_FIELD);
         if in_genre && (is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Tab)) {
             self.save_genre(ctx);
@@ -253,13 +352,6 @@ impl Scene for EditorHub {
             self.save_genre(ctx);
         }
         self.update_online(ctx);
-        if self.online.maps_open {
-            if is_key_pressed(KeyCode::Escape) {
-                self.online.maps_open = false;
-                ctx.play(Sfx::UiBack);
-            }
-            return None;
-        }
         let n = ctx.lib.songs.len();
         let typing = ctx.ui.typing();
         if n > 0 {
@@ -349,6 +441,13 @@ impl Scene for EditorHub {
     fn draw(&mut self, ctx: &mut Ctx) {
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         let acc = ctx.stage.accent;
+        // Under an overlay the hub's own widgets must not see the mouse (a click on the
+        // overlay would also press the button beneath it).
+        let real_mouse = ctx.ui.mouse;
+        let overlay = self.online.maps_open || self.moods_open || self.confirm.is_some();
+        if overlay {
+            ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+        }
         super::screen_title(ctx, 120.0, 150.0, "SONG BUILDER", "IMPORT · CHART · TEST");
         self.scroll = damp(self.scroll, self.sel as f32, 12.0, ctx.dt);
         let songs = ctx.lib.songs.clone();
@@ -439,20 +538,303 @@ impl Scene for EditorHub {
         }
         self.draw_publish(ctx, rx, y + 330.0);
         super::import_status(ctx);
-        if self.online.maps_open {
+        ctx.ui.mouse = real_mouse;
+        if self.confirm.is_some() {
+            self.draw_confirm(ctx);
+        } else if self.online.maps_open {
             self.draw_my_maps(ctx);
         } else if self.moods_open {
             self.draw_moods(ctx);
         } else if !ctx.ui.typing() && !self.key_eaten && ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
             self.back = true;
         }
-        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("↑ ↓", "SONG"), ("← →", "DIFFICULTY"), ("G", "GENRE"), ("M", "MOODS"), ("ENTER", "EDIT")]);
+        if !overlay {
+            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("↑ ↓", "SONG"), ("← →", "DIFFICULTY"), ("G", "GENRE"), ("M", "MOODS"), ("ENTER", "EDIT")]);
+        }
     }
 }
 
 impl EditorHub {
     fn say(&mut self, m: impl Into<String>, c: Color) {
         self.online.msg = Some((m.into(), c, 6.0));
+    }
+
+    /// Review state of one of the player's maps: a live decision wins over MY MAPS as loaded.
+    fn map_state(&self, ctx: &Ctx, id: &str) -> (String, String) {
+        if let Some((s, n)) = ctx.online.social.map_status.get(id) {
+            return (s.clone(), n.clone());
+        }
+        match &self.online.maps {
+            Some(Ok(list)) => list.iter().find(|m| m.id == id).map(|m| (m.status.clone(), m.review_note.clone())).unwrap_or_default(),
+            _ => Default::default(),
+        }
+    }
+
+    /// MY MAPS keys: ↑↓ pick a map, Enter disputes a taken-down one, Delete / P (pad Y) deletes,
+    /// Esc closes.
+    fn maps_keys(&mut self, ctx: &mut Ctx) {
+        if is_key_pressed(KeyCode::Escape) {
+            self.online.maps_open = false;
+            ctx.play(Sfx::UiBack);
+            return;
+        }
+        let Some(Ok(list)) = &self.online.maps else { return };
+        let n = list.len();
+        if n == 0 {
+            return;
+        }
+        let before = self.online.map_sel;
+        if is_key_pressed(KeyCode::Down) {
+            self.online.map_sel = (self.online.map_sel + 1).min(n - 1);
+        }
+        if is_key_pressed(KeyCode::Up) {
+            self.online.map_sel = self.online.map_sel.saturating_sub(1);
+        }
+        self.online.map_sel = self.online.map_sel.min(n - 1);
+        if self.online.map_sel != before {
+            ctx.play(Sfx::UiScroll);
+        }
+        let m = &list[self.online.map_sel];
+        let (st, _) = self.map_state(ctx, &m.id);
+        let id = m.id.clone();
+        if (is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter)) && crate::online::types::disputable(&st) {
+            self.online.click_wrong = Some(id.clone());
+        }
+        if is_key_pressed(KeyCode::Delete) || is_key_pressed(KeyCode::Backspace) || is_key_pressed(KeyCode::P) {
+            self.online.click_delete = Some(id);
+        }
+    }
+
+    /// Publish dialog keys: arrows / stick move, Enter / A picks, Esc / B cancels (or leaves a
+    /// text field).
+    fn confirm_keys(&mut self, ctx: &mut Ctx) {
+        let Some(c) = self.confirm.as_mut() else { return };
+        c.t += ctx.dt;
+        c.nudge = (c.nudge - ctx.dt).max(0.0);
+        let typing = ctx.ui.focus == ui::id(CREDIT_FIELD) || ctx.ui.focus == ui::id(SOURCE_FIELD);
+        if typing {
+            if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Tab) {
+                ctx.ui.focus = 0;
+                if is_key_pressed(KeyCode::Tab) || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
+                    c.sel = (c.sel + 1).min(6);
+                }
+            }
+            return;
+        }
+        if is_key_pressed(KeyCode::Escape) {
+            c.act = Some(ConfirmAct::Cancel);
+            return;
+        }
+        let row = CONFIRM_ROWS.iter().position(|r| r.contains(&c.sel)).unwrap_or(0);
+        let col = CONFIRM_ROWS[row].iter().position(|x| *x == c.sel).unwrap_or(0);
+        let before = c.sel;
+        if is_key_pressed(KeyCode::Down) || is_key_pressed(KeyCode::Tab) {
+            let r = CONFIRM_ROWS[(row + 1).min(CONFIRM_ROWS.len() - 1)];
+            c.sel = r[col.min(r.len() - 1)];
+        }
+        if is_key_pressed(KeyCode::Up) {
+            let r = CONFIRM_ROWS[row.saturating_sub(1)];
+            c.sel = r[col.min(r.len() - 1)];
+        }
+        if is_key_pressed(KeyCode::Right) && col + 1 < CONFIRM_ROWS[row].len() {
+            c.sel = CONFIRM_ROWS[row][col + 1];
+        }
+        if is_key_pressed(KeyCode::Left) && col > 0 {
+            c.sel = CONFIRM_ROWS[row][col - 1];
+        }
+        if c.sel != before {
+            ctx.play(Sfx::UiScroll);
+        }
+        if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Space) {
+            c.act = Some(confirm_act(c.sel));
+        }
+    }
+
+    fn confirm_acts(&mut self, ctx: &mut Ctx) {
+        let Some(act) = self.confirm.as_mut().and_then(|c| c.act.take()) else { return };
+        let Some(c) = self.confirm.as_mut() else { return };
+        match act {
+            ConfirmAct::Tick => {
+                c.tick = !c.tick;
+                c.sel = 0;
+                ctx.play(Sfx::UiToggle);
+            }
+            ConfirmAct::Field(i) => {
+                c.sel = 1 + i;
+                ctx.ui.focus = ui::id(if i == 0 { CREDIT_FIELD } else { SOURCE_FIELD });
+                ctx.ui.chars.clear();
+            }
+            ConfirmAct::Link(path) => {
+                ctx.play(Sfx::UiSelect);
+                crate::online::open_in_browser(crate::online::api::site_url(path));
+            }
+            ConfirmAct::Cancel => {
+                ctx.ui.focus = 0;
+                self.confirm = None;
+                ctx.play(Sfx::UiBack);
+            }
+            ConfirmAct::Publish if !c.tick => {
+                c.sel = 0;
+                c.nudge = 0.8;
+                ctx.play(Sfx::UiError);
+            }
+            ConfirmAct::Publish => self.start_publish(ctx),
+        }
+    }
+
+    /// Ticked and confirmed: save the credit, source and the confirmation into song.json, then
+    /// upload.
+    fn start_publish(&mut self, ctx: &mut Ctx) {
+        let Some(c) = self.confirm.take() else { return };
+        ctx.ui.focus = 0;
+        let Some(t) = ctx.account.token().cloned() else {
+            self.say("LOG IN TO PUBLISH", AMBER);
+            return;
+        };
+        let Some(e) = ctx.lib.find_mut(&c.song) else { return };
+        e.meta.credit = c.credit.trim().to_string();
+        e.meta.source = c.source.trim().to_string();
+        e.meta.rights_confirmed = true;
+        if let Err(m) = e.save_meta() {
+            ctx.play(Sfx::UiError);
+            self.say(format!("COULDN'T SAVE SONG.JSON: {}", m.to_uppercase()), CORAL);
+            return;
+        }
+        let dir = e.dir.clone();
+        ctx.lib.revision += 1;
+        let id = publish::saved_id(&dir);
+        let (sent, total) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+        self.online.sent = sent.clone();
+        self.online.total = total.clone();
+        self.online.updating = id.is_some();
+        self.online.job_dir = Some(dir.clone());
+        self.online.job = Some(spawn(move || publish::publish(&dir, id.as_deref(), &t, sent, total)));
+        self.online.msg = None;
+        ctx.play(Sfx::UiSelect);
+    }
+
+    fn draw_confirm(&mut self, ctx: &mut Ctx) {
+        let acc = ctx.stage.accent;
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let Some(c) = self.confirm.as_mut() else { return };
+        let k = ease_out_cubic(clamp01(c.t / 0.25));
+        draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.86 * k));
+        let (w, h) = (1000.0, 700.0);
+        let r = Rect::new((vw - w) / 2.0, (vh - h) / 2.0 + (1.0 - k) * 30.0, w, h);
+        draw::chamfer(r, 24.0, alpha(hex(0x0d0a1e), 0.98));
+        draw::chamfer_line(r, 24.0, 1.5, alpha(acc, 0.8));
+        let x = r.x + 50.0;
+        let iw = w - 100.0;
+        let g = &ctx.gfx;
+        let head = if c.updating { "UPDATE MAP" } else { "PUBLISH MAP" };
+        draw::text_t(g, F::UiBold, head, x, r.y + 52.0, 15.0, 0.4, acc, Align::Left);
+        let title = draw::fit(g, F::Hero, &c.title.to_uppercase(), 40.0, 0.02, iw);
+        draw::text_t(g, F::Hero, &title, x, r.y + 96.0, 40.0, 0.02, WHITE, Align::Left);
+        let review = if c.updating {
+            "Updating sends the map back to review (unless you're a trusted uploader)."
+        } else {
+            "A moderator checks every new map. Until it's approved, only you can play it."
+        };
+        draw::text_t(g, F::Ui, review, x, r.y + 134.0, 17.0, 0.02, TEXT_DIM, Align::Left);
+
+        // Focus outline for keyboard / controller.
+        let focus = |g: &Gfx, rr: Rect, on: bool| {
+            if on {
+                draw::chamfer_line(Rect::new(rr.x - 6.0, rr.y - 6.0, rr.w + 12.0, rr.h + 12.0), 10.0, 1.5, alpha(WHITE, 0.75));
+            }
+            let _ = g;
+        };
+
+        // The rights tick (required).
+        let tr = Rect::new(x, r.y + 166.0, iw, 104.0);
+        let over = ctx.ui.hover(tr);
+        if over && ctx.ui.pressed && !ctx.ui.consumed {
+            ctx.ui.consumed = true;
+            c.act = Some(ConfirmAct::Tick);
+        }
+        let nudge = (c.nudge * 14.0).sin().abs() * clamp01(c.nudge / 0.3);
+        draw::chamfer(tr, 12.0, alpha(mix(hex(0x161230), CORAL, nudge * 0.35), if over { 1.0 } else { 0.85 }));
+        draw::chamfer_line(tr, 12.0, 1.5, if c.tick { alpha(acc, 0.9) } else { alpha(mix(LINE, CORAL, nudge), 1.0) });
+        let bx = Rect::new(tr.x + 24.0, tr.y + tr.h / 2.0 - 20.0, 40.0, 40.0);
+        draw::chamfer(bx, 6.0, if c.tick { acc } else { alpha(WHITE, 0.06) });
+        draw::chamfer_line(bx, 6.0, 2.0, if c.tick { acc } else { alpha(WHITE, 0.5) });
+        if c.tick {
+            crate::icons::draw(crate::icons::Icon::Check, vec2(bx.x + bx.w / 2.0, bx.y + bx.h / 2.0), 30.0, BG0);
+        }
+        let lines = wrap(g, F::UiSemi, RIGHTS_TEXT, 19.0, 0.02, tr.w - 120.0);
+        let ly0 = tr.y + tr.h / 2.0 - (lines.len() as f32 - 1.0) * 14.0;
+        for (i, l) in lines.iter().enumerate() {
+            draw::text_t(g, F::UiSemi, l, tr.x + 88.0, ly0 + i as f32 * 28.0, 19.0, 0.02, WHITE, Align::Left);
+        }
+        focus(g, tr, c.sel == 0);
+
+        // Credit and source, saved into song.json.
+        let fy = r.y + 318.0;
+        draw::text_t(g, F::UiBold, "CREDIT", x, fy - 12.0, 14.0, 0.4, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::UiBold, "SOURCE", x + iw / 2.0 + 10.0, fy - 12.0, 14.0, 0.4, TEXT_DIM, Align::Left);
+        let cr = Rect::new(x, fy, iw / 2.0 - 10.0, 54.0);
+        let sr = Rect::new(x + iw / 2.0 + 10.0, fy, iw / 2.0 - 10.0, 54.0);
+        let opts = |ph: &'static str| FieldOpts { max_chars: 200, placeholder: ph, scene_keys: true, ..FieldOpts::default() };
+        if ctx.ui.text_field_ex(&ctx.gfx, CREDIT_FIELD, cr, "", &mut c.credit, &opts("artist · license")) {
+            c.sel = 1;
+        }
+        if ctx.ui.text_field_ex(&ctx.gfx, SOURCE_FIELD, sr, "", &mut c.source, &opts("link to the song or its license")) {
+            c.sel = 2;
+        }
+        if ctx.ui.focus == ui::id(CREDIT_FIELD) {
+            c.sel = 1;
+        } else if ctx.ui.focus == ui::id(SOURCE_FIELD) {
+            c.sel = 2;
+        }
+        let g = &ctx.gfx;
+        focus(g, cr, c.sel == 1);
+        focus(g, sr, c.sel == 2);
+        let empty = c.credit.trim().is_empty() || c.source.trim().is_empty();
+        let (hint, hc) = if empty {
+            ("Add the artist and where the song is from, or the map will likely be rejected.", AMBER)
+        } else {
+            ("Shown with your map on tokigame.com.", TEXT_DIM)
+        };
+        draw::text_t(g, F::UiSemi, hint, x, fy + 84.0, 16.0, 0.02, hc, Align::Left);
+
+        // The rules, in the browser.
+        let ly = r.y + 470.0;
+        draw::text_t(g, F::UiBold, "THE RULES", x, ly - 12.0, 14.0, 0.4, TEXT_DIM, Align::Left);
+        let gr = Rect::new(x, ly, 300.0, 46.0);
+        let tr2 = Rect::new(x + 316.0, ly, 200.0, 46.0);
+        if ctx.ui.chip(&ctx.gfx, "pub_guidelines", gr, "MAP GUIDELINES", false, acc) {
+            c.act = Some(ConfirmAct::Link("/guidelines"));
+            c.sel = 3;
+        }
+        if ctx.ui.chip(&ctx.gfx, "pub_terms", tr2, "TERMS", false, acc) {
+            c.act = Some(ConfirmAct::Link("/terms"));
+            c.sel = 4;
+        }
+        let g = &ctx.gfx;
+        draw::text_t(g, F::Ui, "opens in your browser", x + 536.0, ly + 23.0, 15.0, 0.02, TEXT_FAINT, Align::Left);
+        focus(g, gr, c.sel == 3);
+        focus(g, tr2, c.sel == 4);
+
+        // Publish / cancel.
+        let by = r.y + h - 128.0;
+        let pr = Rect::new(r.x + w - 50.0 - 560.0, by, 330.0, 62.0);
+        let xr = Rect::new(r.x + w - 50.0 - 210.0, by, 210.0, 62.0);
+        let label = if c.updating { "UPDATE" } else { "PUBLISH" };
+        if ctx.ui.button_ex(&ctx.gfx, "pub_go", pr, label, true, c.tick) || (!c.tick && ctx.ui.hover(pr) && ctx.ui.pressed && !ctx.ui.consumed) {
+            ctx.ui.consumed = true;
+            c.act = Some(ConfirmAct::Publish);
+        }
+        if ctx.ui.button(&ctx.gfx, "pub_cancel", xr, "CANCEL", false) {
+            c.act = Some(ConfirmAct::Cancel);
+        }
+        let g = &ctx.gfx;
+        focus(g, pr, c.sel == 5);
+        focus(g, xr, c.sel == 6);
+        if !c.tick {
+            let nc = mix(TEXT_DIM, CORAL, clamp01(c.nudge / 0.3));
+            draw::text_t(g, F::UiSemi, "Tick the box above to publish.", x, by + 31.0, 16.0, 0.02, nc, Align::Left);
+        }
+        hint_bar(g, r.x + w - 50.0, r.y + h - 38.0, &[("↑ ↓", "MOVE"), ("ENTER", "SELECT"), ("ESC", "CANCEL")]);
     }
 
     /// Why the selected song can't be published (None = it can).
@@ -491,9 +873,16 @@ impl EditorHub {
                         publish::save_id(d, &song.id);
                     }
                     ctx.play(Sfx::UiSelect);
-                    let what = if updating { "UPDATED" } else { "PUBLISHED" };
-                    self.say(format!("{what} · \"{}\" IS LIVE ON TOKIGAME.COM", song.title.to_uppercase()), MINT);
+                    let t = song.title.to_uppercase();
+                    if song.status == "pending" {
+                        self.say(format!("SENT FOR REVIEW · \"{t}\" GOES PUBLIC ONCE A MODERATOR APPROVES IT"), MINT);
+                    } else {
+                        let what = if updating { "UPDATED" } else { "PUBLISHED" };
+                        self.say(format!("{what} · \"{t}\" IS LIVE ON TOKIGAME.COM"), MINT);
+                    }
+                    ctx.online.social.map_status.remove(&song.id);
                     self.online.maps = None;
+                    self.online.maps_tried = false;
                 }
                 Err(PublishError::Api(e)) if updating && (e.code() == Some("not_found") || e == ApiError::Server(404)) => {
                     if let Some(d) = &dir {
@@ -501,6 +890,10 @@ impl EditorHub {
                     }
                     ctx.play(Sfx::UiError);
                     self.say("THE ONLINE COPY IS GONE · PRESS PUBLISH TO UPLOAD IT AGAIN", AMBER);
+                }
+                Err(PublishError::Api(e)) if e.code() == Some("song_hidden_by_moderators") => {
+                    ctx.play(Sfx::UiError);
+                    self.say("THIS MAP WAS TAKEN DOWN BY THE MODERATORS · SEE MY MAPS", CORAL);
                 }
                 Err(e) => {
                     if let PublishError::Api(ApiError::Unauthorized) = &e {
@@ -551,6 +944,17 @@ impl EditorHub {
         }
         // Clicks from the last draw.
         let token = ctx.account.token().cloned();
+        // The review state of published songs comes with MY MAPS: load it once, quietly.
+        if !self.online.maps_tried && self.online.maps.is_none() && self.online.maps_job.is_none() && ctx.account.status == Status::Online {
+            if let Some(t) = token.clone() {
+                self.online.maps_tried = true;
+                self.online.maps_job = Some(spawn(move || crate::online::types::my_songs(&t)));
+            }
+        }
+        if let Some(id) = self.online.click_wrong.take() {
+            ctx.play(Sfx::UiSelect);
+            crate::online::open_in_browser(crate::online::types::counter_notice_url(&id));
+        }
         if std::mem::take(&mut self.online.click_publish) {
             if let Some(e) = ctx.lib.songs.get(self.sel).cloned() {
                 if let Some(why) = Self::publish_blocker(ctx, &e) {
@@ -565,14 +969,21 @@ impl EditorHub {
                             self.say(format!("CAN'T PUBLISH YET: {}", m.to_uppercase()), CORAL);
                         }
                         Ok(_) => {
-                            let (sent, total) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
-                            self.online.sent = sent.clone();
-                            self.online.total = total.clone();
-                            self.online.updating = id.is_some();
-                            self.online.job_dir = Some(e.dir.clone());
-                            let dir = e.dir.clone();
-                            self.online.job = Some(spawn(move || publish::publish(&dir, id.as_deref(), &t, sent, total)));
-                            self.online.msg = None;
+                            let _ = t;
+                            ctx.play(Sfx::UiToggle);
+                            ctx.ui.focus = 0;
+                            self.confirm = Some(PublishConfirm {
+                                song: e.id.clone(),
+                                title: e.meta.title.clone(),
+                                updating: id.is_some(),
+                                tick: false,
+                                credit: e.meta.credit.clone(),
+                                source: e.meta.source.clone(),
+                                sel: 0,
+                                t: 0.0,
+                                nudge: 0.0,
+                                act: None,
+                            });
                         }
                     }
                 }
@@ -669,9 +1080,37 @@ impl EditorHub {
         } else if let Some(why) = blocked {
             draw::text_t(g, F::UiBold, why, rx, ly, 14.0, 0.2, TEXT_DIM, Align::Left);
             ly += 30.0;
-        } else if saved.is_some() {
-            draw::text_t(g, F::Ui, "Published. UPDATE ONLINE uploads your changes and keeps its scores.", rx, ly, 15.0, 0.02, TEXT_DIM, Align::Left);
-            ly += 30.0;
+        } else if let Some(id) = saved.as_deref() {
+            let (st, note) = self.map_state(ctx, id);
+            let note = note.trim().to_string();
+            match st.as_str() {
+                "pending" => {
+                    draw::text_t(g, F::UiBold, "IN REVIEW", rx, ly, 14.0, 0.2, AMBER, Align::Left);
+                    draw::text_t(g, F::Ui, "Only you can play it until a moderator approves it.", rx + 104.0, ly, 15.0, 0.02, TEXT_DIM, Align::Left);
+                    ly += 30.0;
+                }
+                "rejected" => {
+                    let head = if note.is_empty() { "REJECTED".to_string() } else { format!("REJECTED · {note}") };
+                    let head = draw::fit(g, F::UiBold, &head, 14.0, 0.1, 620.0);
+                    draw::text_t(g, F::UiBold, &head, rx, ly, 14.0, 0.1, CORAL, Align::Left);
+                    draw::text_t(g, F::Ui, "Fix it and press UPDATE ONLINE to send it back to review.", rx, ly + 24.0, 15.0, 0.02, TEXT_DIM, Align::Left);
+                    ly += 54.0;
+                }
+                "hidden" | "suspended" => {
+                    let label = if st == "hidden" { "TAKEN DOWN" } else { "SUSPENDED" };
+                    let head = if note.is_empty() { label.to_string() } else { format!("{label} · {note}") };
+                    let head = draw::fit(g, F::UiBold, &head, 14.0, 0.1, 620.0);
+                    draw::text_t(g, F::UiBold, &head, rx, ly, 14.0, 0.1, CORAL, Align::Left);
+                    if ctx.ui.chip(&ctx.gfx, "pub_wrong", Rect::new(rx, ly + 12.0, 260.0, 34.0), "THINK THIS IS WRONG?", false, CORAL) {
+                        self.online.click_wrong = Some(id.to_string());
+                    }
+                    ly += 62.0;
+                }
+                _ => {
+                    draw::text_t(g, F::Ui, "Published. UPDATE ONLINE uploads your changes and keeps its scores.", rx, ly, 15.0, 0.02, TEXT_DIM, Align::Left);
+                    ly += 30.0;
+                }
+            }
         } else {
             draw::text_t(g, F::Ui, "Share this chart: other players find it under PLAYER MAPS.", rx, ly, 15.0, 0.02, TEXT_DIM, Align::Left);
             ly += 30.0;
@@ -743,17 +1182,87 @@ impl EditorHub {
                 draw::text_t(&ctx.gfx, F::UiSemi, "Nothing published yet — pick a song and press PUBLISH MAP.", x, y, 18.0, 0.02, TEXT_DIM, Align::Left)
             }
             Some(Ok(list)) => {
-                for m in list.iter().take(9) {
+                let bottom = pr.y + pr.h - 130.0;
+                // Scroll: wheel over the panel, and the keyboard selection stays in view.
+                if pr.contains(ctx.ui.mouse) && ctx.ui.wheel != 0.0 {
+                    let f = self.online.maps_first as i32 - ctx.ui.wheel.signum() as i32;
+                    self.online.maps_first = f.clamp(0, list.len().saturating_sub(1) as i32) as usize;
+                }
+                self.online.map_sel = self.online.map_sel.min(list.len().saturating_sub(1));
+                if self.online.map_sel < self.online.maps_first {
+                    self.online.maps_first = self.online.map_sel;
+                }
+                let first = self.online.maps_first;
+                if first > 0 {
+                    draw::text_t(&ctx.gfx, F::UiSemi, &format!("{first} more above"), pr.x + pr.w - 60.0, pr.y + 66.0, 15.0, 0.02, TEXT_DIM, Align::Right);
+                }
+                let mut shown = 0;
+                for (i, m) in list.iter().enumerate().skip(first) {
+                    let (st, note) = self.map_state(ctx, &m.id);
+                    let note = note.trim().to_string();
+                    let (line, c) = match st.as_str() {
+                        "pending" => ("Only you can play it until a moderator approves it.".to_string(), AMBER),
+                        "rejected" if note.is_empty() => ("Fix it and upload it again from the Song Builder (UPDATE ONLINE).".to_string(), CORAL),
+                        "rejected" => (format!("{note} · fix it and upload it again (UPDATE ONLINE)."), CORAL),
+                        "hidden" if note.is_empty() => ("Taken down by the moderators.".to_string(), CORAL),
+                        "hidden" => (note.clone(), CORAL),
+                        "suspended" if note.is_empty() => ("Offline after a copyright notice while a moderator checks it.".to_string(), AMBER),
+                        "suspended" => (note.clone(), AMBER),
+                        _ => (String::new(), TEXT_DIM),
+                    };
+                    // The server's note can be a whole sentence: up to two lines.
+                    let mut lines = if line.is_empty() { Vec::new() } else { wrap(&ctx.gfx, F::UiSemi, &line, 14.0, 0.02, 680.0) };
+                    if lines.len() > 2 {
+                        let rest = lines[1..].join(" ");
+                        lines.truncate(1);
+                        lines.push(draw::fit(&ctx.gfx, F::UiSemi, &rest, 14.0, 0.02, 680.0));
+                    }
+                    let rowh = 76.0 + 20.0 * lines.len().max(1) as f32;
+                    if y - 32.0 + rowh > bottom && shown > 0 {
+                        break;
+                    }
+                    shown += 1;
+                    let row = Rect::new(x - 20.0, y - 32.0, pr.w - 60.0, rowh - 4.0);
+                    if row.contains(ctx.ui.mouse) && ctx.ui.mouse_moved {
+                        self.online.map_sel = i;
+                    }
+                    if i == self.online.map_sel {
+                        draw::chamfer(row, 10.0, alpha(WHITE, 0.05));
+                        draw::chamfer_line(row, 10.0, 1.5, alpha(acc, 0.5));
+                    }
                     let g = &ctx.gfx;
-                    let t = draw::fit(g, F::UiBold, &m.title.to_uppercase(), 22.0, 0.04, 560.0);
+                    let t = draw::fit(g, F::UiBold, &m.title.to_uppercase(), 22.0, 0.04, 480.0);
                     draw::text_t(g, F::UiBold, &t, x, y, 22.0, 0.04, WHITE, Align::Left);
+                    if let Some((badge, c)) = review_badge(&st) {
+                        let bx = x + draw::measure(g, F::UiBold, &t, 22.0, 0.04) + 16.0;
+                        let bw = draw::measure(g, F::UiBold, badge, 12.0, 0.2) + 20.0;
+                        let br = Rect::new(bx, y - 12.0, bw, 24.0);
+                        draw::skew(br, 5.0, alpha(c, 0.18));
+                        draw::skew_line(br, 5.0, 1.0, alpha(c, 0.8));
+                        draw::text_t(g, F::UiBold, badge, br.x + br.w / 2.0, y, 12.0, 0.2, c, Align::Center);
+                    }
                     let diffs = m.difficulties.iter().map(|d| d.to_uppercase()).collect::<Vec<_>>().join(" · ");
                     draw::text_t(g, F::Ui, &format!("{}  ·  {} plays  ·  {}", m.artist, thousands(m.plays), diffs), x, y + 26.0, 14.0, 0.04, TEXT_DIM, Align::Left);
+                    for (k, l) in lines.iter().enumerate() {
+                        draw::text_t(g, F::UiSemi, l, x, y + 48.0 + k as f32 * 20.0, 14.0, 0.02, c, Align::Left);
+                    }
+                    if crate::online::types::disputable(&st) && ctx.ui.chip(&ctx.gfx, &format!("wrong{}", m.id), Rect::new(pr.x + pr.w - 290.0, y + 26.0, 230.0, 32.0), "THINK THIS IS WRONG?", false, CORAL) {
+                        self.online.map_sel = i;
+                        self.online.click_wrong = Some(m.id.clone());
+                    }
                     let confirm = self.online.confirm_id.as_deref() == Some(m.id.as_str()) && self.online.confirm > 0.0;
                     if ctx.ui.chip(&ctx.gfx, &format!("del{}", m.id), Rect::new(pr.x + pr.w - 230.0, y - 16.0, 170.0, 36.0), if confirm { "SURE?" } else { "DELETE" }, confirm, CORAL) {
                         self.online.click_delete = Some(m.id.clone());
                     }
-                    y += 64.0;
+                    y += rowh;
+                }
+                self.online.maps_shown = shown;
+                if shown > 0 && self.online.map_sel >= first + shown {
+                    self.online.maps_first = (self.online.map_sel + 1 - shown).min(list.len() - 1);
+                }
+                let below = list.len().saturating_sub(first + shown);
+                if below > 0 {
+                    draw::text_t(&ctx.gfx, F::UiSemi, &format!("{below} more below · ↓ or scroll"), x, y - 14.0, 15.0, 0.02, TEXT_DIM, Align::Left);
                 }
             }
         }
@@ -763,6 +1272,17 @@ impl EditorHub {
         if ctx.ui.button(&ctx.gfx, "maps_close", Rect::new(pr.x + pr.w - 230.0, pr.y + pr.h - 96.0, 180.0, 60.0), "CLOSE", false) {
             self.online.click_close = true;
         }
+        let hidden_sel = match &self.online.maps {
+            Some(Ok(list)) => list.get(self.online.map_sel).map(|m| crate::online::types::disputable(&self.map_state(ctx, &m.id).0)).unwrap_or(false),
+            _ => false,
+        };
+        let mut hints = vec![("↑ ↓", "MAP")];
+        if hidden_sel {
+            hints.push(("ENTER", "DISPUTE"));
+        }
+        hints.push(("P", "DELETE"));
+        hints.push(("ESC", "CLOSE"));
+        hint_bar(&ctx.gfx, pr.x + pr.w - 270.0, pr.y + pr.h - 66.0, &hints);
     }
 }
 

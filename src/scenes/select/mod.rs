@@ -176,6 +176,7 @@ fn stand_in(r: &RemoteSong) -> SongEntry {
             mode: String::new(),
             genre: r.genre.clone(),
             moods: r.moods.clone(),
+            rights_confirmed: false,
         },
         charts,
         authors: Default::default(),

@@ -29,6 +29,11 @@ fn host_of(url: &str) -> String {
     s.split('/').next().unwrap_or(s).to_string()
 }
 
+/// A page on the website (guidelines, terms, copyright…), opened in the browser.
+pub fn site_url(path: &str) -> String {
+    format!("{}{path}", base_url())
+}
+
 pub fn register_url() -> String {
     format!("{}/register", base_url())
 }
