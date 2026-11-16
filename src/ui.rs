@@ -176,6 +176,17 @@ impl Ui {
         before != self.knav_focus && self.knav_focus.is_some()
     }
 
+    /// Take this frame's clicks, wheel and typing out (give them back with `put_input`).
+    pub fn take_input(&mut self) -> (bool, bool, bool, f32, Vec<char>) {
+        let s = (self.pressed, self.released, self.rpressed, self.wheel, std::mem::take(&mut self.chars));
+        self.block_input();
+        s
+    }
+
+    pub fn put_input(&mut self, s: (bool, bool, bool, f32, Vec<char>)) {
+        (self.pressed, self.released, self.rpressed, self.wheel, self.chars) = s;
+    }
+
     /// Withhold this frame's clicks, wheel and typing (see `input::block_frame`).
     pub fn block_input(&mut self) {
         self.pressed = false;

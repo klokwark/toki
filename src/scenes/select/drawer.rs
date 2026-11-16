@@ -220,6 +220,10 @@ impl Drawer {
 
     /// Per frame: animation, the clicks of the last draw, data the open tab needs.
     pub fn update(&mut self, ctx: &mut Ctx, song: Option<(String, usize)>) {
+        // A hidden ADD FRIEND field must not keep the keyboard (Enter would still send it).
+        if (!self.open || self.tab != 2) && ctx.ui.focus == ui::id(ADD) {
+            ctx.ui.focus = 0;
+        }
         self.t = (self.t + ctx.dt / 0.2 * if self.open { 1.0 } else { -1.0 }).clamp(0.0, 1.0);
         OPEN.store(self.open, std::sync::atomic::Ordering::Relaxed);
         TAB.store(self.tab, std::sync::atomic::Ordering::Relaxed);

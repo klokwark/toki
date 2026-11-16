@@ -85,7 +85,7 @@ enum Act {
     ClearMood(String),
     ClearFilters,
     ClearSearch,
-    Row(usize),
+    Row(String),
     Diff(usize),
     Mod(usize),
     Fav,
@@ -718,6 +718,7 @@ impl Select {
         let Some(kind) = self.pop.as_ref().map(|p| p.kind) else { return };
         let opts = self.pop_options();
         let Some((label, _, on)) = opts.get(i).cloned() else { return };
+        let label_kept = label.clone();
         match kind {
             PopKind::Genre => {
                 self.filters.genre = if on { None } else { Some(label) };
@@ -734,6 +735,12 @@ impl Select {
         }
         ctx.play(Sfx::UiToggle);
         self.filters_changed(ctx);
+        // The list re-sorts by count: keep the cursor on the mood just toggled.
+        if let Some(j) = self.pop_options().iter().position(|o| o.0 == label_kept) {
+            if let Some(p) = self.pop.as_mut() {
+                p.sel = j;
+            }
+        }
     }
 
     // ------------------------------------------------------------ input
@@ -755,8 +762,10 @@ impl Select {
         let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
         let alt = is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt);
         let cmd = is_key_down(KeyCode::LeftSuper) || is_key_down(KeyCode::RightSuper) || is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
-        // Search: "/" or Ctrl/Cmd+F, or just start typing a letter that isn't a shortcut.
-        if is_key_pressed(KeyCode::Slash) || (cmd && is_key_pressed(KeyCode::F)) {
+        // Search: "/" or Ctrl+F (Cmd+F is fullscreen everywhere), or just start typing a letter
+        // that isn't a shortcut.
+        let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
+        if is_key_pressed(KeyCode::Slash) || (ctrl && is_key_pressed(KeyCode::F)) {
             ctx.ui.focus = ui::id(SEARCH);
             ctx.ui.chars.clear();
             return None;
@@ -957,7 +966,9 @@ impl Select {
                     self.q_edit.clear();
                     ctx.ui.focus = 0;
                 }
-                Act::Row(i) => {
+                Act::Row(id) => {
+                    // By id: the list may have been rebuilt since the click (a server answer).
+                    let Some(i) = self.items.iter().position(|e| e.id == id) else { continue };
                     if i == self.sel {
                         return self.start(ctx);
                     }
@@ -1628,7 +1639,9 @@ impl Select {
                     if selected && (ctx.ui.mouse.x - heart_x).abs() < 16.0 {
                         self.acts.push(Act::Fav);
                     } else {
-                        self.acts.push(Act::Row(*pos));
+                        if let Some(e) = self.items.get(*pos) {
+                            self.acts.push(Act::Row(e.id.clone()));
+                        }
                     }
                     ctx.ui.consumed = true;
                 }

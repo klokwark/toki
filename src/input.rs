@@ -275,6 +275,11 @@ pub fn block_frame() {
     BLOCKED.with(|b| b.set(true));
 }
 
+/// Undo `block_frame` for the rest of this frame (the dev console takes its keys back).
+pub fn unblock_frame() {
+    BLOCKED.with(|b| b.set(false));
+}
+
 pub fn blocked() -> bool {
     BLOCKED.with(|b| b.get())
 }

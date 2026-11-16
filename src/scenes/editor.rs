@@ -423,6 +423,11 @@ impl Scene for EditorHub {
             }
         }
         if (std::mem::take(&mut self.open) || (!typing && is_key_pressed(KeyCode::Enter))) && n > 0 {
+            // A genre still being typed is kept (the click on EDIT CHART doesn't commit it).
+            self.save_genre(ctx);
+            if ctx.ui.focus == ui::id(GENRE_FIELD) {
+                ctx.ui.focus = 0;
+            }
             let e = ctx.lib.songs[self.sel].clone();
             ctx.settings.last_song = Some(e.id.clone());
             ctx.settings.last_difficulty = self.diff;

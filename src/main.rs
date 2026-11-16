@@ -535,8 +535,21 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
         ctx.gfx.begin_ui();
         // TOKI_REC_CLEAN=1: recordings without the HUD (score, streak, song card, judgements),
         // just the stage, for banners and key art.
+        // Dev console open (or closing this frame): the scene draws without this frame's keys
+        // and clicks (its BACK must not take the Esc that closed the console); the console gets
+        // them back for its own field.
+        let stash = if console {
+            input::block_frame();
+            Some(ctx.ui.take_input())
+        } else {
+            None
+        };
         if !(ctx.recording && std::env::var("TOKI_REC_CLEAN").is_ok()) {
             scene.draw(&mut ctx);
+        }
+        if let Some(s) = stash {
+            input::unblock_frame();
+            ctx.ui.put_input(s);
         }
         if let Some(p) = &pad_prompt {
             p.draw(&ctx);

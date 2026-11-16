@@ -73,6 +73,8 @@ pub struct Title {
     flash: Option<(String, f32)>,
     /// Update banner click from the last draw.
     update_click: Option<u8>,
+    /// The first-run prompt closed this frame (its Enter isn't also the action button's).
+    tut_closed: bool,
     last: Option<Last>,
     /// Dashboard numbers (worked out once).
     cleared: usize,
@@ -122,6 +124,7 @@ impl Title {
             tut,
             flash: None,
             update_click: None,
+            tut_closed: false,
             last,
             cleared,
             s_ranks,
@@ -243,10 +246,12 @@ impl Scene for Title {
         }
         // The prompt eats this frame's keys (Esc = "not now" must not also open QUIT GAME?).
         let had_prompt = self.tut.is_some();
+        self.tut_closed = false;
         if let Some(next) = self.update_tutorial_prompt(ctx) {
             return Some(next);
         }
         if had_prompt {
+            self.tut_closed = self.tut.is_none();
             return None;
         }
         if self.quit_confirm {
@@ -385,7 +390,7 @@ impl Scene for Title {
                 self.update_click = Some(c);
             }
         }
-        if ui::next_button(&mut ctx.ui, &ctx.gfx, label, acc) && !self.quit_confirm && self.tut.is_none() {
+        if ui::next_button(&mut ctx.ui, &ctx.gfx, label, acc) && !self.quit_confirm && self.tut.is_none() && !self.tut_closed {
             self.next_clicked = true;
         }
         if let Some((m, t)) = &self.flash {
@@ -483,7 +488,7 @@ impl Title {
         let card = Rect::new(x0, 300.0, w, 296.0);
         let focus = self.card_k;
         let over = card.contains(ctx.ui.mouse) && self.last.is_some();
-        if over && ctx.ui.pressed && !ctx.ui.consumed {
+        if over && ctx.ui.pressed && !ctx.ui.consumed && !self.quit_confirm && self.tut.is_none() {
             ctx.ui.consumed = true;
             self.card_clicked = true;
             ctx.ui.sounds.push(Sfx::UiSelect);

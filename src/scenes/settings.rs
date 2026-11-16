@@ -38,6 +38,8 @@ pub struct SettingsScene {
     preview_t: f32,
     pad_tutorial: bool,
     apply_offset: bool,
+    /// Key capture ended this frame (its Esc must not also leave Settings).
+    capture_ended: bool,
     /// REPORT A BUG (ACCOUNT tab).
     report: Option<super::report::ReportDialog>,
     open_report: bool,
@@ -66,6 +68,7 @@ impl SettingsScene {
             preview_t: 0.0,
             pad_tutorial: false,
             apply_offset: false,
+            capture_ended: false,
             report: None,
             open_report: false,
         }
@@ -78,6 +81,16 @@ impl SettingsScene {
     /// CONTROLS: the next key pressed goes into the slot being captured.
     fn update_capture(&mut self, ctx: &mut Ctx) {
         let Some((a, slot)) = self.capture else { return };
+        // Keys meant for something else this frame (a prompt over Settings) aren't bound.
+        if crate::input::blocked() {
+            return;
+        }
+        // A controller can't type a key: B cancels.
+        if crate::input::pad_pressed(KeyCode::Escape) {
+            self.capture = None;
+            ctx.play(Sfx::UiBack);
+            return;
+        }
         let Some(k) = macroquad::input::get_last_key_pressed() else {
             if ctx.ui.pressed || ctx.ui.rpressed {
                 self.capture = None;
@@ -172,8 +185,10 @@ impl Scene for SettingsScene {
             return None;
         }
         // Waiting for a key: it gets everything.
+        self.capture_ended = false;
         if self.capture.is_some() {
             self.update_capture(ctx);
+            self.capture_ended = self.capture.is_none();
             return None;
         }
         if !ctx.ui.typing() {
@@ -426,7 +441,7 @@ impl Scene for SettingsScene {
         if let Some(r) = &mut self.report {
             return r.draw(ctx);
         }
-        if self.capture.is_none() && ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
+        if self.capture.is_none() && !self.capture_ended && ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
             self.back = true;
         }
         let report_key = if crate::prompts::active() { "P" } else { "R" };
