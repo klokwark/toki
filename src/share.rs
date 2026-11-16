@@ -3,7 +3,8 @@
 //!
 //! The card is drawn with the game's drawing code into an offscreen target at twice its size
 //! (whatever the window size), read back, then box-filtered down, PNG-encoded and written on a
-//! worker thread into Pictures/Toki (the data folder when there is no Pictures folder).
+//! worker thread into Pictures/Toki (the data folder's `cards` when there is no Pictures folder
+//! or it can't be written). OPEN FOLDER then shows the file in Finder / Explorer.
 
 use std::path::{Path, PathBuf};
 
@@ -582,7 +583,8 @@ fn save(img: Image, name: String) -> Result<Saved, String> {
     let (w, h) = (img.width as usize, img.height as usize);
     let rgb = shrink(&img.bytes, w, h, 4, SS, 3);
     let (ow, oh) = (w / SS, h / SS);
-    let mut err = String::from("no folder to save in");
+    // The first failure (Pictures) is the one worth showing.
+    let mut err: Option<String> = None;
     for dir in card_dirs() {
         match write_png(&dir, &name, &rgb, ow as u32, oh as u32) {
             Ok(path) => {
@@ -591,11 +593,11 @@ fn save(img: Image, name: String) -> Result<Saved, String> {
             }
             Err(e) => {
                 eprintln!("[share] {}: {e}", dir.display());
-                err = e;
+                err.get_or_insert(format!("{}: {e}", pretty_dir(&dir, dirs::home_dir().as_deref())));
             }
         }
     }
-    Err(err)
+    Err(err.unwrap_or_else(|| "no folder to save in".into()))
 }
 
 /// Show the saved card in the file manager (Finder / Explorer select it).
