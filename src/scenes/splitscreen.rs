@@ -2163,6 +2163,11 @@ impl SplitLayer {
             let total: f32 = row.iter().map(|i| widths[*i]).sum::<f32>() + space * (row.len().saturating_sub(1)) as f32;
             let mut x = vw / 2.0 - total / 2.0;
             let yy = y0 + ri as f32 * row_h;
+            // A soft dark backing so white type reads on the brightest sky.
+            let shown = row.iter().any(|&i| t >= l.words[i].t - 0.02);
+            if shown {
+                draw::glow_ellipse_raw(g, vec2(vw / 2.0, yy), total * 0.62 + size, size * 1.15, alpha(NAVY, 0.62 * fade));
+            }
             for &i in row {
                 let w = &l.words[i];
                 let age = (t - w.t) as f32;
@@ -2179,6 +2184,8 @@ impl SplitLayer {
                 let out = 1.0 - fade;
                 let mid = x + widths[i] / 2.0 - vw / 2.0;
                 let dx = mid.signum() * ease_in_cubic(out) * vw * 0.25;
+                let sh = (size * 0.045).max(1.5);
+                draw::text_t(g, f, &words[i], x + dx + sh, yy + dy + sh * 1.3, size, 0.02, alpha(NAVY, 0.85 * fade * k), Align::Left);
                 draw::text_t(g, f, &words[i], x + dx, yy + dy, size, 0.02, alpha(col, fade * k), Align::Left);
                 if k < 1.0 {
                     g.additive(true);
@@ -2254,6 +2261,7 @@ impl SplitLayer {
         let widths: Vec<f32> = full.iter().map(|s| draw::measure(g, ff, s, small, 0.06)).collect();
         let total: f32 = widths.iter().sum::<f32>() + sp * (full.len().saturating_sub(1)) as f32;
         let ly = base_y + 150.0;
+        draw::glow_ellipse_raw(g, vec2(vw / 2.0, ly), total * 0.62 + 40.0, small * 1.4, alpha(NAVY, 0.6 * (1.0 - line_out)));
         let mut xx = vw / 2.0 - total / 2.0;
         let mut slots = Vec::with_capacity(full.len());
         for (i, s) in full.iter().enumerate() {
@@ -2330,6 +2338,9 @@ impl SplitLayer {
         }
         let size = size * scale;
         let fade = 1.0 - line_out;
+        // A soft dark backing so the white word holds against the brightest sky.
+        let word_w = draw::measure(g, f, &text, size, 0.0) * sx;
+        draw::glow_ellipse_raw(g, pos + vec2(0.0, size * 0.05), word_w * 0.68 + size * 0.5, size * 0.95, alpha(NAVY, 0.72 * fade));
         // Extrusion: stacked copies sliding toward a vanishing point below, deep blue to bright.
         let vp = vec2(vw / 2.0, base_y + 265.0);
         let layers = 12;
@@ -2340,10 +2351,17 @@ impl SplitLayer {
             self.word_at(g, f, &text, p, size * (1.0 - k * 0.04), rot, sx, alpha(c, fade));
         }
         let flash = 1.0 - clamp01(age / 0.18);
+        // Thin dark outline, then the face.
+        let o = (size * 0.022).max(1.5);
+        for d in [vec2(-o, 0.0), vec2(o, 0.0), vec2(0.0, -o), vec2(0.0, o)] {
+            self.word_at(g, f, &text, pos + d, size, rot, sx, alpha(NAVY, 0.8 * fade));
+        }
         self.word_at(g, f, &text, pos, size, rot, sx, alpha(mix(ICE, WHITE, flash), fade));
-        g.additive(true);
-        draw::glow_ellipse_raw(g, pos, size * 2.4 * sx, size * 0.75, alpha(AZURE, 0.22 * fade + 0.3 * flash));
-        g.additive(false);
+        if flash > 0.0 {
+            g.additive(true);
+            draw::glow_ellipse_raw(g, pos, size * 1.8 * sx, size * 0.6, alpha(AZURE, 0.3 * flash * fade));
+            g.additive(false);
+        }
     }
 
     /// One word centred at `p`, rotated, squashed horizontally by `sx` (drawn letter by letter
