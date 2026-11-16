@@ -474,7 +474,8 @@ impl Select {
             ctx.play(Sfx::UiError);
             return;
         }
-        if ctx.account.token().is_none() {
+        // Logged in = online or offline with a saved session (offline changes are queued).
+        if !matches!(ctx.account.status, Status::Online | Status::Offline) {
             ctx.online.toast("Log in to keep favorites", false);
             ctx.play(Sfx::UiError);
             return;

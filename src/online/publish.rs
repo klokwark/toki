@@ -51,6 +51,25 @@ fn mb(n: u64) -> String {
 
 /// Collect + check the files of a song folder. song.json is rewritten so its `audio` field
 /// names the bundle's audio file (`audio.<ext>`).
+/// Genre: trimmed, at most 60 characters. Moods: only the fixed list, no repeats, at most 5.
+fn normalize_tags(meta: &mut serde_json::Value) {
+    use crate::song::{GENRE_MAX, MOODS, MOODS_MAX};
+    if let Some(g) = meta.get("genre").and_then(|g| g.as_str()).map(|g| g.trim().chars().take(GENRE_MAX).collect::<String>()) {
+        meta["genre"] = serde_json::Value::String(g);
+    }
+    if let Some(list) = meta.get("moods").and_then(|m| m.as_array()).cloned() {
+        let mut out: Vec<String> = Vec::new();
+        for m in list.iter().filter_map(|m| m.as_str()) {
+            if let Some(known) = MOODS.iter().find(|k| k.eq_ignore_ascii_case(m.trim())) {
+                if !out.iter().any(|x| x == known) && out.len() < MOODS_MAX {
+                    out.push(known.to_string());
+                }
+            }
+        }
+        meta["moods"] = serde_json::json!(out);
+    }
+}
+
 pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
     let song_json = std::fs::read_to_string(dir.join("song.json")).map_err(|_| "song.json is missing".to_string())?;
     let mut meta: serde_json::Value = serde_json::from_str(&song_json).map_err(|e| format!("song.json is broken: {e}"))?;
@@ -73,6 +92,7 @@ pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
     }
     let audio_name = format!("audio.{aext}");
     meta["audio"] = serde_json::Value::String(audio_name.clone());
+    normalize_tags(&mut meta);
     let mut parts = vec![Part { name: "song.json".into(), source: Source::Bytes(serde_json::to_vec_pretty(&meta).unwrap_or_default()) }];
     parts.push(Part { name: audio_name, source: Source::File(audio_path, audio_size) });
 
@@ -247,6 +267,18 @@ pub fn forget_id(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn tags_are_normalized() {
+        let mut m = serde_json::json!({ "genre": "  Jersey Club  ", "moods": ["epic", "Epic", "Nope", "Dark", "Sad", "Happy", "Weird", "Tense"] });
+        super::normalize_tags(&mut m);
+        assert_eq!(m["genre"], "Jersey Club");
+        assert_eq!(m["moods"], serde_json::json!(["Epic", "Dark", "Sad", "Happy", "Weird"]));
+        let mut long = serde_json::json!({ "genre": "x".repeat(80) });
+        super::normalize_tags(&mut long);
+        assert_eq!(long["genre"].as_str().unwrap().len(), 60);
+    }
+
     use super::*;
 
     fn song_dir(tag: &str) -> PathBuf {

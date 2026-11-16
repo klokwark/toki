@@ -32,7 +32,8 @@ pub struct Social {
     pub feed_err: Option<ApiError>,
     feed_job: Option<Job<Result<Vec<FeedItem>, ApiError>>>,
     add_job: Option<Job<Result<AddFriend, ApiError>>>,
-    actions: Vec<Job<Result<String, ApiError>>>,
+    /// (request, what it was for the error toast)
+    actions: Vec<(Job<Result<String, ApiError>>, &'static str)>,
     live: Option<Live>,
     live_key: u64,
     pub live_state: LiveState,
@@ -141,15 +142,16 @@ impl Social {
         }
         let mut i = 0;
         while i < self.actions.len() {
-            let mut slot = Some(self.actions.remove(i));
+            let (job, what) = self.actions.remove(i);
+            let mut slot = Some(job);
             match poll(&mut slot) {
                 None if slot.is_some() => {
-                    self.actions.insert(i, slot.unwrap());
+                    self.actions.insert(i, (slot.unwrap(), what));
                     i += 1;
                 }
                 r => {
                     if let Some(Err(e)) = r {
-                        self.notes.push((e.message(), false));
+                        self.notes.push((format!("Couldn't {what}: {}", e.message()), false));
                     }
                     // Reconcile with the server either way.
                     self.reload(account.token());
@@ -315,7 +317,7 @@ impl Social {
             }
         }
         let id = id.to_string();
-        self.actions.push(spawn(move || types::answer_friend(&id, true, &t).map(|_| String::new())));
+        self.actions.push((spawn(move || types::answer_friend(&id, true, &t).map(|_| String::new())), "accept the request"));
         self.rev += 1;
     }
 
@@ -325,7 +327,7 @@ impl Social {
             d.incoming.retain(|r| r.id != id);
         }
         let id = id.to_string();
-        self.actions.push(spawn(move || types::answer_friend(&id, false, &t).map(|_| String::new())));
+        self.actions.push((spawn(move || types::answer_friend(&id, false, &t).map(|_| String::new())), "decline the request"));
         self.rev += 1;
     }
 
@@ -336,7 +338,7 @@ impl Social {
             d.outgoing.retain(|r| r.id != id);
         }
         let id = id.to_string();
-        self.actions.push(spawn(move || types::remove_friend(&id, &t).map(|_| String::new())));
+        self.actions.push((spawn(move || types::remove_friend(&id, &t).map(|_| String::new())), "cancel the request"));
         self.rev += 1;
     }
 
@@ -347,7 +349,7 @@ impl Social {
             d.friends.retain(|f| f.username != username);
         }
         let id = friendship_id.to_string();
-        self.actions.push(spawn(move || types::remove_friend(&id, &t).map(|_| String::new())));
+        self.actions.push((spawn(move || types::remove_friend(&id, &t).map(|_| String::new())), "remove the friend"));
         self.rev += 1;
     }
 }

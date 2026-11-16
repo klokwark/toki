@@ -10,7 +10,7 @@ use crate::gfx::Gfx;
 use crate::sfx::Sfx;
 use crate::song::{load_async, LoadHandle, LoadedSong, SongEntry};
 use crate::ui::theme::*;
-use crate::ui::{self, hint_bar};
+use crate::ui::{self, hint_bar, FieldOpts};
 use crate::util::*;
 use macroquad::prelude::*;
 
@@ -63,7 +63,17 @@ pub struct EditorHub {
     video_pick: bool,
     video_clear: bool,
     online: PublishUi,
+    /// Genre being typed for `tags_for` (saved to song.json on Enter / leaving the field / publish).
+    genre: String,
+    tags_for: String,
+    /// The mood picker overlay and its keyboard cursor.
+    moods_open: bool,
+    mood_sel: usize,
+    /// Esc / Enter already used this frame (closing the picker / leaving the genre field).
+    key_eaten: bool,
 }
+
+const GENRE_FIELD: &str = "hub_genre";
 
 /// Song Builder → tokigame.com: publish / update / unpublish, and the MY MAPS list.
 #[derive(Default)]
@@ -102,7 +112,73 @@ pub fn debug_editor(ctx: &mut Ctx) -> Box<dyn Scene> {
 impl EditorHub {
     pub fn new(ctx: &mut Ctx) -> EditorHub {
         let sel = ctx.settings.last_song.as_ref().and_then(|id| ctx.lib.songs.iter().position(|s| &s.id == id)).unwrap_or(0);
-        EditorHub { sel, diff: ctx.settings.last_difficulty.min(3), loading: None, open: false, back: false, import: false, folder: false, scroll: sel as f32, msg: None, video_pick: false, video_clear: false, online: PublishUi::default() }
+        EditorHub {
+            sel,
+            diff: ctx.settings.last_difficulty.min(3),
+            loading: None,
+            open: false,
+            back: false,
+            import: false,
+            folder: false,
+            scroll: sel as f32,
+            msg: None,
+            video_pick: false,
+            video_clear: false,
+            online: PublishUi::default(),
+            genre: String::new(),
+            tags_for: String::new(),
+            moods_open: false,
+            mood_sel: 0,
+            key_eaten: false,
+        }
+    }
+
+    /// Studio songs take their tags from tokigame.com, and downloaded player maps from their
+    /// author: only the player's own songs are tagged here.
+    fn tags_locked(ctx: &Ctx, e: &SongEntry) -> bool {
+        e.player || (ctx.online.studio_known(&e.id) == Some(true) && publish::saved_id(&e.dir).is_none())
+    }
+
+    /// Keep the genre box on the selected song; write a pending genre to its song.json.
+    fn sync_tags(&mut self, ctx: &mut Ctx) {
+        let cur = ctx.lib.songs.get(self.sel).map(|e| e.id.clone()).unwrap_or_default();
+        if cur != self.tags_for {
+            self.save_genre(ctx);
+            self.tags_for = cur.clone();
+            self.genre = ctx.lib.find(&cur).map(|e| e.meta.genre.clone()).unwrap_or_default();
+        }
+    }
+
+    fn save_genre(&mut self, ctx: &mut Ctx) {
+        let id = self.tags_for.clone();
+        let g: String = self.genre.trim().chars().take(crate::song::GENRE_MAX).collect();
+        if let Some(e) = ctx.lib.find_mut(&id) {
+            if e.meta.genre != g {
+                e.meta.genre = g;
+                if e.save_meta().is_ok() {
+                    ctx.lib.revision += 1;
+                }
+            }
+        }
+    }
+
+    /// Toggle a mood on the selected song (max 5), saved right away.
+    fn toggle_mood(&mut self, ctx: &mut Ctx, m: &str) {
+        let Some(e) = ctx.lib.songs.get_mut(self.sel) else { return };
+        if let Some(i) = e.meta.moods.iter().position(|x| x == m) {
+            e.meta.moods.remove(i);
+        } else if e.meta.moods.len() >= crate::song::MOODS_MAX {
+            ctx.play(Sfx::UiError);
+            self.say("5 MOODS MAX · TURN ONE OFF FIRST", AMBER);
+            return;
+        } else {
+            e.meta.moods.push(m.to_string());
+        }
+        let ok = e.save_meta().is_ok();
+        if ok {
+            ctx.lib.revision += 1;
+        }
+        ctx.play(Sfx::UiToggle);
     }
 }
 
@@ -125,6 +201,55 @@ impl Scene for EditorHub {
             }
             return None;
         }
+        self.sync_tags(ctx);
+        self.key_eaten = false;
+        let in_genre = ctx.ui.focus == ui::id(GENRE_FIELD);
+        if in_genre && (is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Tab)) {
+            self.save_genre(ctx);
+            ctx.ui.focus = 0;
+            self.key_eaten = true;
+            return None;
+        }
+        if self.moods_open {
+            self.key_eaten = true;
+            let n = crate::song::MOODS.len();
+            let cols = 5;
+            if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
+                self.moods_open = false;
+                ctx.play(Sfx::UiBack);
+            }
+            if is_key_pressed(KeyCode::Right) {
+                self.mood_sel = (self.mood_sel + 1).min(n - 1);
+            }
+            if is_key_pressed(KeyCode::Left) {
+                self.mood_sel = self.mood_sel.saturating_sub(1);
+            }
+            if is_key_pressed(KeyCode::Down) {
+                self.mood_sel = (self.mood_sel + cols).min(n - 1);
+            }
+            if is_key_pressed(KeyCode::Up) {
+                self.mood_sel = self.mood_sel.saturating_sub(cols);
+            }
+            if is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) {
+                let m = crate::song::MOODS[self.mood_sel];
+                self.toggle_mood(ctx, m);
+            }
+            return None;
+        }
+        let locked = ctx.lib.songs.get(self.sel).map(|e| Self::tags_locked(ctx, e)).unwrap_or(true);
+        if !ctx.ui.typing() && !locked && is_key_pressed(KeyCode::M) {
+            self.moods_open = true;
+            ctx.play(Sfx::UiToggle);
+            return None;
+        }
+        if !ctx.ui.typing() && !locked && is_key_pressed(KeyCode::G) {
+            ctx.ui.focus = ui::id(GENRE_FIELD);
+            ctx.ui.chars.clear();
+            return None;
+        }
+        if self.online.click_publish {
+            self.save_genre(ctx);
+        }
         self.update_online(ctx);
         if self.online.maps_open {
             if is_key_pressed(KeyCode::Escape) {
@@ -134,22 +259,23 @@ impl Scene for EditorHub {
             return None;
         }
         let n = ctx.lib.songs.len();
+        let typing = ctx.ui.typing();
         if n > 0 {
-            if is_key_pressed(KeyCode::Down) && self.sel + 1 < n {
+            if !typing && is_key_pressed(KeyCode::Down) && self.sel + 1 < n {
                 self.sel += 1;
                 ctx.play(Sfx::UiScroll);
             }
-            if is_key_pressed(KeyCode::Up) && self.sel > 0 {
+            if !typing && is_key_pressed(KeyCode::Up) && self.sel > 0 {
                 self.sel -= 1;
                 ctx.play(Sfx::UiScroll);
             }
             self.sel = self.sel.min(n - 1);
         }
-        if is_key_pressed(KeyCode::Right) {
+        if !typing && is_key_pressed(KeyCode::Right) {
             self.diff = (self.diff + 1).min(3);
             ctx.play(Sfx::UiToggle);
         }
-        if is_key_pressed(KeyCode::Left) {
+        if !typing && is_key_pressed(KeyCode::Left) {
             self.diff = self.diff.saturating_sub(1);
             ctx.play(Sfx::UiToggle);
         }
@@ -202,7 +328,7 @@ impl Scene for EditorHub {
                 self.msg = None;
             }
         }
-        if (std::mem::take(&mut self.open) || is_key_pressed(KeyCode::Enter)) && n > 0 {
+        if (std::mem::take(&mut self.open) || (!typing && is_key_pressed(KeyCode::Enter))) && n > 0 {
             let e = ctx.lib.songs[self.sel].clone();
             ctx.settings.last_song = Some(e.id.clone());
             ctx.settings.last_difficulty = self.diff;
@@ -313,10 +439,12 @@ impl Scene for EditorHub {
         super::import_status(ctx);
         if self.online.maps_open {
             self.draw_my_maps(ctx);
-        } else if ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
+        } else if self.moods_open {
+            self.draw_moods(ctx);
+        } else if !ctx.ui.typing() && !self.key_eaten && ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
             self.back = true;
         }
-        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("↑ ↓", "SONG"), ("← →", "DIFFICULTY"), ("ENTER", "EDIT")]);
+        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("↑ ↓", "SONG"), ("← →", "DIFFICULTY"), ("G", "GENRE"), ("M", "MOODS"), ("ENTER", "EDIT")]);
     }
 }
 
@@ -506,8 +634,27 @@ impl EditorHub {
         if ctx.ui.button(&ctx.gfx, "mymaps", Rect::new(rx + 350.0, y + 26.0, 170.0, 58.0), "MY MAPS", false) {
             self.online.click_maps = true;
         }
+        // Tags for PLAYER MAPS: genre (free text) and up to 5 moods.
+        let ty = y + 100.0;
+        let busy_tags = busy || Self::tags_locked(ctx, &e);
+        ctx.ui.text_field_ex(
+            &ctx.gfx,
+            GENRE_FIELD,
+            Rect::new(rx, ty, 330.0, 50.0),
+            "",
+            &mut self.genre,
+            &FieldOpts { max_chars: crate::song::GENRE_MAX, placeholder: "GENRE  (G)  e.g. Jersey Club", enabled: !busy_tags, scene_keys: true, ..FieldOpts::default() },
+        );
+        let mood_label = if e.meta.moods.is_empty() { "MOODS (M)".to_string() } else { format!("MOODS {}/5", e.meta.moods.len()) };
+        if ctx.ui.button_ex(&ctx.gfx, "moods", Rect::new(rx + 350.0, ty, 170.0, 50.0), &mood_label, false, !busy_tags) {
+            self.moods_open = true;
+        }
+        if !e.meta.moods.is_empty() {
+            let line = draw::fit(&ctx.gfx, F::UiSemi, &e.meta.moods.join(" · "), 14.0, 0.06, 520.0);
+            draw::text_t(&ctx.gfx, F::UiSemi, &line, rx + 2.0, ty + 66.0, 14.0, 0.06, TEXT_DIM, Align::Left);
+        }
         let g = &ctx.gfx;
-        let mut ly = y + 116.0;
+        let mut ly = y + 200.0;
         if self.online.job.is_some() {
             let (s, t) = (self.online.sent.load(Ordering::Relaxed), self.online.total.load(Ordering::Relaxed).max(1));
             let k = (s as f64 / t as f64).clamp(0.0, 1.0) as f32;
@@ -537,6 +684,44 @@ impl EditorHub {
                 self.online.click_unpublish = true;
             }
         }
+    }
+
+    /// The 38 moods as toggle chips (max 5 on).
+    fn draw_moods(&mut self, ctx: &mut Ctx) {
+        let acc = ctx.stage.accent;
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let Some(e) = ctx.lib.songs.get(self.sel).cloned() else { return };
+        draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.82));
+        let cols = 5;
+        let (cw, ch, gap) = (200.0, 50.0, 12.0);
+        let rows = crate::song::MOODS.len().div_ceil(cols);
+        let w = cols as f32 * (cw + gap) - gap + 80.0;
+        let h = rows as f32 * (ch + gap) + 190.0;
+        let r = Rect::new((vw - w) / 2.0, (vh - h) / 2.0, w, h);
+        draw::chamfer(r, 22.0, alpha(hex(0x0d0a1e), 0.98));
+        draw::chamfer_line(r, 22.0, 1.5, alpha(acc, 0.8));
+        let title = draw::fit(&ctx.gfx, F::Hero, &format!("MOODS · {}", e.meta.title.to_uppercase()), 32.0, 0.02, w - 80.0);
+        draw::text_t(&ctx.gfx, F::Hero, &title, r.x + 40.0, r.y + 50.0, 32.0, 0.02, WHITE, Align::Left);
+        draw::text_t(&ctx.gfx, F::UiSemi, &format!("Pick up to 5 · {} picked · players filter PLAYER MAPS by these", e.meta.moods.len()), r.x + 40.0, r.y + 86.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+        let mut toggled = None;
+        for (i, m) in crate::song::MOODS.iter().enumerate() {
+            let c = Rect::new(r.x + 40.0 + (i % cols) as f32 * (cw + gap), r.y + 112.0 + (i / cols) as f32 * (ch + gap), cw, ch);
+            let on = e.meta.moods.iter().any(|x| x == m);
+            if ctx.ui.chip(&ctx.gfx, &format!("mood_{m}"), c, &m.to_uppercase(), on, acc) {
+                self.mood_sel = i;
+                toggled = Some(*m);
+            }
+            if i == self.mood_sel {
+                draw::chamfer_line(Rect::new(c.x - 4.0, c.y - 4.0, c.w + 8.0, c.h + 8.0), 8.0, 1.5, alpha(WHITE, 0.7));
+            }
+        }
+        if let Some(m) = toggled {
+            self.toggle_mood(ctx, m);
+        }
+        if ctx.ui.button(&ctx.gfx, "moods_done", Rect::new(r.x + r.w - 260.0, r.y + r.h - 76.0, 220.0, 54.0), "DONE", true) {
+            self.moods_open = false;
+        }
+        hint_bar(&ctx.gfx, r.x + r.w - 300.0, r.y + r.h - 49.0, &[("← → ↑ ↓", "MOVE"), ("SPACE", "TOGGLE"), ("ESC", "DONE")]);
     }
 
     fn draw_my_maps(&mut self, ctx: &mut Ctx) {
