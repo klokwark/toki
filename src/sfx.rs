@@ -413,7 +413,9 @@ mod tests {
             assert_eq!(file.rate, synth::EXPORT_RATE, "{name}.wav rate");
             assert_eq!(file.samples.len(), made.samples.len(), "{name}.wav length: re-run toki --export-assets assets");
             let diff = file.samples.iter().zip(&made.samples).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
-            assert!(diff <= 1e-5, "{name}.wav differs from its recipe by {diff}: re-run toki --export-assets assets");
+            // 5e-4 ≈ 16 steps of 16-bit audio: libm differences (macOS shows ~1e-4) pass,
+            // a changed recipe doesn't.
+            assert!(diff <= 5e-4, "{name}.wav differs from its recipe by {diff}: re-run toki --export-assets assets");
         }
     }
 
