@@ -722,6 +722,36 @@ impl VizLayer {
 
 /// The visualizer a song asks for (`mode` in song.json): "visualizer" (She Likes a Boy's
 /// Y2K tunnel) or "gothic" (the cathedral nave).
+/// How a theme dresses the HUD: faces, colours and labels (the default is the classic look).
+#[derive(Clone, Copy)]
+pub struct Skin {
+    /// Score and streak numbers.
+    pub digits: F,
+    pub digit_scale: f32,
+    /// Small labels (LIFE, accuracy, ...).
+    pub label: F,
+    /// Song title on the card.
+    pub title: F,
+    /// Judgement stamps.
+    pub judge: F,
+    pub judge_scale: f32,
+    pub streak: &'static str,
+    pub life: &'static str,
+    pub drive: &'static str,
+    /// Digit gradient (top, bottom) and outline.
+    pub top: Color,
+    pub bottom: Color,
+    pub shade: Color,
+    pub bar: Color,
+    pub bar_off: Color,
+    pub drive_col: Color,
+    /// PERFECT / GREAT / GOOD / MISS (PERFECT on the left and right half of the court).
+    pub perfect: (Color, Color),
+    pub great: Color,
+    pub good: Color,
+    pub miss: Color,
+}
+
 pub enum Viz {
     Slab(VizLayer),
     Goth(super::gothic::GothLayer),
@@ -834,6 +864,54 @@ impl Viz {
             Viz::Slab(v) => v.word_hits(t0, t1),
             Viz::Goth(v) => v.word_hits(t0, t1),
             Viz::Split(v) => v.word_hits(t0, t1),
+        }
+    }
+
+    /// The theme's HUD look (None = classic).
+    pub fn skin(&self) -> Option<Skin> {
+        match self {
+            Viz::Split(v) => Some(v.skin()),
+            _ => None,
+        }
+    }
+
+    /// Ball colour override (x = landing position).
+    pub fn ball_color(&self, kind: crate::chart::NoteKind, x: f32) -> Option<Color> {
+        match self {
+            Viz::Split(v) => v.ball_color(kind, x),
+            _ => None,
+        }
+    }
+
+    /// Prism shard colour override.
+    pub fn shard_color(&self, idx: u8, n: u8) -> Option<Color> {
+        match self {
+            Viz::Split(v) => Some(v.shard_color(idx, n)),
+            _ => None,
+        }
+    }
+
+    /// Comet colours (glow, core, trail head, trail end) override.
+    pub fn comet_cols(&self) -> Option<[Color; 4]> {
+        match self {
+            Viz::Split(_) => Some(super::splitscreen::COMET_COLS),
+            _ => None,
+        }
+    }
+
+    /// Draw a ball the theme's way; false = use the classic ball.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_ball(&self, g: &Gfx, c: Vec2, r: f32, col: Color, kind: crate::chart::NoteKind, fade: f32, spin: f32) -> bool {
+        match self {
+            Viz::Split(v) => v.draw_ball(g, c, r, col, kind, fade, spin),
+            _ => false,
+        }
+    }
+
+    /// Extra court decoration over the floor. `pf(u, d)`: court point (across, depth 0..1).
+    pub fn draw_court(&self, g: &Gfx, pf: &dyn Fn(f32, f32) -> Vec2, t: f64) {
+        if let Viz::Split(v) = self {
+            v.draw_court(g, pf, t);
         }
     }
 

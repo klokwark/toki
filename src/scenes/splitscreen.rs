@@ -32,6 +32,10 @@ const ICE: Color = hex(0xdaf6ff);
 /// Player one (left) and player two (right).
 pub const P1: Color = hex(0x39c6ff);
 pub const P2: Color = hex(0x8f7dff);
+/// Smash balls stay pink-magenta (players know them by colour), cooled toward the palette.
+const SMASH: Color = hex(0xff4fd2);
+/// Comet: glow, core, trail head, trail end — an ice comet instead of fire.
+pub const COMET_COLS: [Color; 4] = [hex(0x63e4ff), hex(0xf2fcff), hex(0xe8fbff), hex(0x1748ff)];
 
 // Display faces (gfx::Fonts::display).
 const AUDIOWIDE: u8 = 0;
@@ -48,6 +52,10 @@ const ZEN: u8 = 21;
 enum Part {
     Intro,
     Verse,
+    /// Pre-chorus (losing all my grip ... just send the invite).
+    Pre,
+    /// Verse 2 over the full beat ("now I'm on the other side").
+    Verse2,
     Refrain,
     Build,
     Chorus,
@@ -58,23 +66,23 @@ enum Part {
     Tail,
 }
 
-/// The song in bars of 4 beats (126.25 BPM): (from, to, part).
+/// The song in bars of 4 beats (126.25 BPM, from the word timings): (from, to, part).
 const PARTS: [(f32, f32, Part); 15] = [
-    (0.0, 8.0, Part::Intro),
-    (8.0, 20.0, Part::Verse),
-    (20.0, 27.0, Part::Refrain),
+    (0.0, 3.3, Part::Intro),
+    (3.3, 11.7, Part::Verse),
+    (11.7, 19.9, Part::Pre),
+    (19.9, 27.0, Part::Refrain),
     (27.0, 28.0, Part::Build),
-    (28.0, 36.0, Part::Chorus),
-    (36.0, 44.0, Part::Post),
-    (44.0, 51.0, Part::Verse),
+    (28.0, 35.7, Part::Chorus),
+    (35.7, 43.6, Part::Verse2),
+    (43.6, 51.0, Part::Refrain),
     (51.0, 52.0, Part::Build),
-    (52.0, 60.0, Part::Chorus),
-    (60.0, 68.0, Part::Post),
-    (68.0, 76.0, Part::Bridge),
-    (76.0, 83.0, Part::Rise),
-    (83.0, 92.0, Part::Outro),
-    (92.0, 99.0, Part::Tail),
-    (99.0, 200.0, Part::Tail),
+    (52.0, 59.7, Part::Chorus),
+    (59.7, 67.0, Part::Post),
+    (67.0, 74.9, Part::Bridge),
+    (74.9, 83.0, Part::Rise),
+    (83.0, 91.5, Part::Outro),
+    (91.5, 200.0, Part::Tail),
 ];
 
 fn part_at(bar: f32) -> (Part, f32, f32, f32) {
@@ -643,7 +651,11 @@ pub struct SplitLayer {
     msaa: i32,
     kw: Vec<(f64, Kw)>,
     between_t: Option<f64>,
+    between_ts: Vec<f64>,
     split_cues: Vec<f64>,
+    temp_ts: Vec<f64>,
+    /// When the last word ends (the panes merge for good).
+    last_end: f64,
     /// Ice crystals for the bridge: (start, end, depth 0..1 along the growth).
     frost_lines: Vec<(Vec2, Vec2, f32)>,
     /// Song time of the first recorded frame (the edit's hook runs on video time).
@@ -654,6 +666,10 @@ impl SplitLayer {
     pub fn new(entry: &SongEntry, g: &Gfx) -> SplitLayer {
         let lines = load_lines(entry);
         let (kw, between_t, split_cues) = find_cues(&lines);
+        let words_of = |w: &str| -> Vec<f64> { lines.iter().flat_map(|l| l.words.iter()).filter(|x| clean(&x.text).starts_with(w)).map(|x| x.t).collect() };
+        let between_ts = words_of("between");
+        let temp_ts = words_of("temperature");
+        let last_end = lines.last().map(|l| l.end).unwrap_or(f64::MAX);
         let alpha_b = BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::OneMinusValue(BlendValue::SourceAlpha));
         let add_b = BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::One);
         // Glyph warm-up: every face at the raster sizes the lyrics use.
@@ -700,7 +716,10 @@ impl SplitLayer {
             msaa: g.msaa,
             kw,
             between_t,
+            between_ts,
             split_cues,
+            temp_ts,
+            last_end,
             frost_lines: build_frost(),
             edit_t0: std::cell::Cell::new(None),
         }
@@ -741,6 +760,8 @@ impl SplitLayer {
         let (yaw, lift, dolly) = match part {
             Part::Intro => ((tt * 0.23).sin() * 0.05, 0.25 * (1.0 - k), 0.45 * (1.0 - ease_out_cubic(k))),
             Part::Verse => ((tt * 0.31).sin() * 0.045, 0.06 * (tt * 0.4).sin(), 0.05),
+            Part::Pre => ((tt * 0.37).sin() * 0.05, 0.08 - 0.1 * k, 0.05 - 0.1 * k),
+            Part::Verse2 => (-(tt * 0.31).sin() * 0.045, 0.0, -0.03),
             Part::Refrain => ((tt * 0.2).sin() * 0.07, 0.18, 0.2),
             Part::Build => (0.0, 0.1 * (1.0 - k), -0.12 * k),
             Part::Chorus => ((tt * 0.5).sin() * 0.03, -0.04, -0.06 - 0.04 * self.slam),
@@ -774,11 +795,13 @@ impl SplitLayer {
         self.energy = damp(self.energy, a.intensity_at(t), 3.0, dt);
         let bar = self.bar_f(t);
         let (part, _, _, k) = part_at(bar);
-        let loud = matches!(part, Part::Chorus | Part::Post | Part::Outro);
+        let loud = matches!(part, Part::Chorus | Part::Post | Part::Outro | Part::Verse2);
         self.color_amt = damp(self.color_amt, if loud { 1.0 } else { 0.0 }, 3.0, dt);
         self.night = damp(self.night, if matches!(part, Part::Refrain | Part::Bridge) { 1.0 } else { 0.0 }, 1.5, dt);
-        let frost_on = matches!(part, Part::Bridge) || (part == Part::Rise && k < 0.4);
-        self.frost = damp(self.frost, if frost_on { 1.0 } else { 0.0 }, 0.8, dt);
+        // "When the temperature's dropping": ice for the next few bars (bridge and outro).
+        let frost_on = self.temp_ts.iter().any(|tt| t >= *tt - 0.3 && t < *tt + 7.5);
+        let _ = k;
+        self.frost = damp(self.frost, if frost_on { 1.0 } else { 0.0 }, if frost_on { 1.4 } else { 0.7 }, dt);
         self.flash = (self.flash - dt * 2.2).max(0.0);
         self.slam = (self.slam - dt * 3.0).max(0.0);
         let bi = bar.floor() as i64;
@@ -887,9 +910,22 @@ impl SplitLayer {
                 l.gap = 4.0 + 10.0 * clamp01(bar / 2.0) * (1.0 - clamp01((bar - 4.0) / 1.0));
             }
             Part::Verse => {
-                l.angle = 0.1 * (tt * 0.35).sin() + if a >= 40.0 { PI * 0.5 } else { 0.0 };
+                l.angle = 0.1 * (tt * 0.35).sin();
                 l.off = vec2(60.0 * (tt * 0.27).sin(), 0.0);
                 l.gap = 6.0 + 6.0 * self.kick;
+            }
+            Part::Pre => {
+                // Tension: the seam leans further each phrase and kicks with the snare.
+                l.angle = (0.08 + 0.14 * k) * (tt * 0.5).sin();
+                l.off = vec2(80.0 * (tt * 0.31).sin() * k, 0.0);
+                l.gap = 6.0 + 10.0 * self.snare * k;
+            }
+            Part::Verse2 => {
+                // "On the other side": a horizontal seam that flips the players every two bars.
+                let flips = ((bar - a) / 2.0).floor();
+                let whip = ease_out_back(clamp01(((bar - a) / 2.0).fract() * 8.0));
+                l.angle = PI * 0.5 + (flips - 1.0 + whip) * PI;
+                l.gap = 5.0 + 8.0 * self.kick;
             }
             Part::Refrain => {
                 // Waiting for player 2: the panes drift apart, a dark gap opens between them.
@@ -913,7 +949,7 @@ impl SplitLayer {
                 l.tear = ease_out_cubic(clamp01((bar - a) * 2.0));
                 l.gap = 5.0 + 8.0 * self.kick;
             }
-            Part::Bridge | Part::Rise => {
+            Part::Bridge | Part::Rise | Part::Outro => {
                 // "...stuck in between": the seam appears and freezes mid-screen; then each
                 // "playing split screen tonight" adds a player: two, three, four.
                 let between = self.between_t.unwrap_or(self.time_of_bar(73.0));
@@ -938,18 +974,35 @@ impl SplitLayer {
                 if l.n >= 2 && t >= cues[0] {
                     l.angle = 0.04 * (tt * 3.0).sin();
                 }
+                if part == Part::Outro {
+                    // The third drop: the cross of seams turns with the music.
+                    l.angle = (bar - a) * PI / 16.0;
+                }
                 let _ = k;
             }
-            Part::Outro => {
-                l.n = 4;
-                l.angle = (bar - a) * PI / 16.0;
-                l.gap = 6.0 + 14.0 * self.kick;
-            }
             Part::Tail => {
-                let lb = bar - 92.0;
-                l.n = if lb < 3.0 { 4 } else if lb < 5.0 { 2 } else { 1 };
-                l.angle = PI * 0.56;
+                // Outro lines: four players, frozen to two on "stuck in between", four again
+                // for the last "split screen tonight", one screen when the song ends.
+                l.n = 4;
+                l.angle = PI * 0.25 * (tt * 0.2).sin();
                 l.gap = 6.0;
+                if let Some(b2) = self.between_ts.iter().copied().find(|b| *b > self.time_of_bar(91.0)) {
+                    if t >= b2 {
+                        l.n = 2;
+                        l.angle = 0.0;
+                        l.tear = 1.0;
+                    }
+                }
+                if let Some(c) = self.split_cues.iter().copied().find(|c| *c > self.time_of_bar(91.0)) {
+                    if t >= c {
+                        l.n = 4;
+                        l.tear = ease_out_cubic(clamp01(((t - c) as f32) / 0.35));
+                        l.angle = 0.0;
+                    }
+                }
+                if t >= self.last_end {
+                    l.n = 1;
+                }
             }
         }
         let _ = beat_in_bar;
@@ -983,7 +1036,7 @@ impl SplitLayer {
             }
             (Part::Intro, _) => {
                 // Crane up from the floor toward each wing.
-                let k = ease_in_out_cubic(clamp01(bar / 8.0));
+                let k = ease_in_out_cubic(clamp01(bar / 3.3));
                 let pos = vec3(side * lerp(2.0, 7.0, k), lerp(0.5, 4.2, k), lerp(34.0, 23.0, k));
                 Rig { pos, target: vec3(side * lerp(0.8, 3.6, k), lerp(4.5, 3.4, k), 0.0), roll: side * 0.04, fov: 0.88 }
             }
@@ -1004,7 +1057,7 @@ impl SplitLayer {
             _ => {
                 // Verses / post-chorus: each player orbits their own wing (mirrored).
                 // Verse 2 ("on the other side"): the cameras swap sides.
-                let swap = if part == Part::Verse && a >= 40.0 { -1.0 } else { 1.0 };
+                let swap = if part == Part::Verse2 { -1.0 } else { 1.0 };
                 let s = side * swap;
                 let ang = s * (0.3 + 0.22 * (t * 0.21).sin());
                 let dist = 23.0 + 2.0 * (t * 0.13).cos();
@@ -1026,7 +1079,7 @@ impl SplitLayer {
         let beat_ph = ((self.t - self.off) / self.beat) as f32;
         // open: 0 folded .. 1 spread; flap: angle offset.
         let open = match part {
-            Part::Intro => ease_in_out_cubic(clamp01((bar - 2.0) / 6.0)) * 0.8,
+            Part::Intro => ease_in_out_cubic(clamp01((bar - 0.5) / 3.0)) * 0.8,
             Part::Refrain | Part::Bridge => 0.55,
             Part::Build => 0.8 - 0.4 * k,
             Part::Chorus | Part::Outro => 1.0,
@@ -1389,9 +1442,9 @@ impl SplitLayer {
         }
         // Title card in the intro, split across the seam.
         let bar = self.bar_f(self.t);
-        if bar < 6.0 && bar > -2.0 {
-            let k_in = ease_out_cubic(clamp01((bar - 0.6) * 1.5));
-            let k_out = 1.0 - clamp01((bar - 4.5) * 1.0);
+        if bar < 3.4 && bar > -2.0 {
+            let k_in = ease_out_cubic(clamp01((bar - 0.4) * 1.5));
+            let k_out = 1.0 - clamp01((bar - 2.6) * 1.4);
             let a = k_in * k_out;
             let y = vh * 0.22;
             let up = title.to_uppercase();
@@ -1674,6 +1727,164 @@ impl SplitLayer {
         // Cards sit on top, unsplit (system UI).
         self.draw_cards(g, t);
         self.draw_moments(g, t);
+    }
+
+    // ------------------------------------------------------------ court, balls, HUD
+
+    /// Arcade HUD: wide techno digits, pixel labels, P1/P2 colours.
+    pub fn skin(&self) -> super::visualizer::Skin {
+        super::visualizer::Skin {
+            digits: F::Disp(ZEN),
+            digit_scale: 0.78,
+            label: F::Disp(PRESS),
+            title: F::Disp(KRONA),
+            judge: F::Disp(BUNGEE),
+            judge_scale: 0.78,
+            streak: "COMBO",
+            life: "HP",
+            drive: "DRIVE",
+            top: ICE,
+            bottom: mix(P1, CYAN, 0.4),
+            shade: DEEP,
+            bar: CYAN,
+            bar_off: alpha(ICE, 0.1),
+            drive_col: P2,
+            perfect: (mix(P1, ICE, 0.35), mix(P2, ICE, 0.35)),
+            great: CYAN,
+            good: hex(0x7d9cff),
+            miss: hex(0xff3d6e),
+        }
+    }
+
+    /// Balls take the colour of the half they land in: P1 left, P2 right, ice down the seam.
+    pub fn ball_color(&self, kind: crate::chart::NoteKind, x: f32) -> Option<Color> {
+        use crate::chart::NoteKind as K;
+        let side = if x < -0.07 {
+            P1
+        } else if x > 0.07 {
+            P2
+        } else {
+            mix(P1, P2, (x + 0.07) / 0.14)
+        };
+        match kind {
+            K::Tap | K::Curve | K::Slide => Some(side),
+            K::Chain => Some(mix(side, ICE, 0.45)),
+            K::Smash => Some(SMASH),
+            _ => None,
+        }
+    }
+
+    pub fn shard_color(&self, idx: u8, n: u8) -> Color {
+        match (n, idx) {
+            (2, 0) => P1,
+            (2, _) => P2,
+            (_, 0) => P1,
+            (_, 1) => ICE,
+            _ => P2,
+        }
+    }
+
+    /// Glass orbs with a player-coloured rim; smash in a turning hex frame; chains are ice
+    /// crystals. Spikes, prisms, comets and eclipses keep the classic shapes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_ball(&self, g: &Gfx, c: Vec2, r: f32, col: Color, kind: crate::chart::NoteKind, fade: f32, spin: f32) -> bool {
+        use crate::chart::NoteKind as K;
+        match kind {
+            K::Chain => {
+                g.additive(true);
+                draw::glow_raw(g, c, r * 3.6, alpha(col, 0.5 * fade));
+                g.additive(false);
+                let rot = spin * 0.6;
+                let pts: Vec<Vec2> = (0..4).map(|i| c + vec2((rot + i as f32 * PI * 0.5).cos(), (rot + i as f32 * PI * 0.5).sin()) * r * 1.25).collect();
+                draw::poly(&pts, alpha(mix(col, WHITE, 0.55), fade));
+                draw::outline(&pts, (r * 0.18).max(1.0), alpha(WHITE, 0.9 * fade), true);
+                true
+            }
+            K::Tap | K::Curve | K::Slide | K::Smash => {
+                let smash = kind == K::Smash;
+                g.additive(true);
+                draw::glow_raw(g, c, r * if smash { 5.0 } else { 3.4 }, alpha(col, 0.5 * fade));
+                g.additive(false);
+                // Glass body: deep blue core, lit from the top-left.
+                let d = r * 2.0;
+                let body = mix(DEEP, col, 0.55);
+                draw_texture_ex(&g.tex_sphere, c.x - r, c.y - r, alpha(body, fade), DrawTextureParams { dest_size: Some(vec2(d, d)), ..Default::default() });
+                g.additive(true);
+                draw_texture_ex(&g.tex_spec, c.x - r, c.y - r, alpha(WHITE, 0.95 * fade), DrawTextureParams { dest_size: Some(vec2(d, d)), ..Default::default() });
+                draw::ring(c, r * 0.96, (r * 0.13).max(1.4), alpha(mix(col, WHITE, 0.35), 0.95 * fade), 28);
+                // Pixel glint: a little plus sign, the arcade sparkle.
+                let gl = c + vec2(-r * 0.38, -r * 0.4);
+                let k = (r * 0.12).max(1.0);
+                draw_rectangle(gl.x - k * 2.5, gl.y - k * 0.5, k * 5.0, k, alpha(WHITE, 0.9 * fade));
+                draw_rectangle(gl.x - k * 0.5, gl.y - k * 2.5, k, k * 5.0, alpha(WHITE, 0.9 * fade));
+                g.additive(false);
+                if smash {
+                    // Turning hex frame + corner ticks: press SMASH on this one.
+                    let hex_pts: Vec<Vec2> = (0..6).map(|i| c + vec2((spin * 0.5 + i as f32 * PI / 3.0).cos(), (spin * 0.5 + i as f32 * PI / 3.0).sin()) * r * 1.65).collect();
+                    draw::outline(&hex_pts, (r * 0.16).max(1.6), alpha(mix(col, WHITE, 0.3), fade), true);
+                    for p in &hex_pts {
+                        draw::disc(*p, (r * 0.16).max(1.5), alpha(WHITE, fade), 8);
+                    }
+                } else if kind == K::Curve {
+                    // Curves wear an orbit ring that shows the swerve.
+                    draw::arc(c, r * 1.45, (r * 0.1).max(1.0), spin, spin + PI * 1.2, alpha(col, 0.8 * fade), 18);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The court: each half tinted for its player, a pixel floor that twinkles with the
+    /// music, the seam running down the middle while the screen is split, P1 / P2 painted at
+    /// the near end.
+    pub fn draw_court(&self, g: &Gfx, pf: &dyn Fn(f32, f32) -> Vec2, t: f64) {
+        let lay = self.layout();
+        let split = if lay.n >= 2 { 1.0 } else { 0.0 } * (0.4 + 0.6 * lay.tear);
+        g.additive(true);
+        for (u0, u1, col) in [(-1.08f32, 0.0f32, P1), (0.0, 1.08, P2)] {
+            let q = [pf(u0, 1.0), pf(u1, 1.0), pf(u1, -0.18), pf(u0, -0.18)];
+            draw::quad(q, [alpha(col, 0.015), alpha(col, 0.015), alpha(col, 0.09), alpha(col, 0.09)]);
+        }
+        // Pixel floor.
+        let beat_ph = ((t - self.off) / self.beat) as f32;
+        for row in 0..14 {
+            let d = row as f32 / 14.0 - (beat_ph.rem_euclid(1.0) / 14.0);
+            if !(0.0..=1.0).contains(&d) {
+                continue;
+            }
+            for col_i in -7..=7 {
+                let u = col_i as f32 / 7.5;
+                let band = ((col_i + 7) as usize * 2) % BANDS;
+                let tw = self.spectrum[band] * (1.0 - d);
+                if tw < 0.12 {
+                    continue;
+                }
+                let p = pf(u, d);
+                let sz = (1.0 - d * 0.7) * 5.0;
+                let c = if u < 0.0 { P1 } else { P2 };
+                draw_rectangle(p.x - sz / 2.0, p.y - sz / 2.0, sz, sz, alpha(mix(c, ICE, 0.3), 0.5 * tw));
+            }
+        }
+        // The seam down the court, with light flowing toward the player.
+        if split > 0.01 {
+            let a = pf(0.0, 1.0);
+            let b = pf(0.0, -0.18);
+            for (w, al, c) in [(18.0, 0.12, P1), (7.0, 0.25, P2), (2.5, 0.85, ICE)] {
+                draw::quad([a - vec2(w * 0.15, 0.0), a + vec2(w * 0.15, 0.0), b + vec2(w, 0.0), b - vec2(w, 0.0)], [alpha(c, al * split * 0.3), alpha(c, al * split * 0.3), alpha(c, al * split), alpha(c, al * split)]);
+            }
+            for k in 0..4 {
+                let d = 1.0 - ((beat_ph * 0.5 + k as f32 * 0.25).rem_euclid(1.0));
+                let p0 = pf(0.0, d + 0.03);
+                let p1 = pf(0.0, (d - 0.03).max(-0.18));
+                draw::quad([p0 - vec2(2.0, 0.0), p0 + vec2(2.0, 0.0), p1 + vec2(6.0, 0.0), p1 - vec2(6.0, 0.0)], [alpha(WHITE, 0.9 * split * (1.0 - d)); 4]);
+            }
+        }
+        g.additive(false);
+        for (u, tag, col) in [(-0.78f32, "P1", P1), (0.78, "P2", P2)] {
+            let p = pf(u, -0.1);
+            draw::text_t(g, F::Disp(PRESS), tag, p.x, p.y, 22.0, 0.1, alpha(col, 0.35), Align::Center);
+        }
     }
 
     /// Social-video layer (recordings with TOKI_REC_EDIT=1): a hook up front, countdowns into

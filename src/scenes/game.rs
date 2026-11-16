@@ -84,6 +84,32 @@ const SMASH_COL: Color = Color { r: 1.0, g: 0.24, b: 0.52, a: 1.0 };
 const SPIKE_COL: Color = Color { r: 1.0, g: 0.16, b: 0.2, a: 1.0 };
 /// Comets burn white-hot orange; eclipses wear a pale gold corona.
 const COMET_COL: Color = Color { r: 1.0, g: 0.62, b: 0.22, a: 1.0 };
+const CLASSIC_COMET: [Color; 4] = [COMET_COL, hex(0xffd890), hex(0xfff4d0), hex(0xff2a10)];
+
+/// The classic HUD look (every song without a themed skin).
+fn classic_skin() -> super::visualizer::Skin {
+    super::visualizer::Skin {
+        digits: F::Hero,
+        digit_scale: 1.0,
+        label: F::UiBold,
+        title: F::Hero,
+        judge: F::Hero,
+        judge_scale: 1.0,
+        streak: "STREAK",
+        life: "LIFE",
+        drive: "DRIVE",
+        top: WHITE,
+        bottom: WHITE,
+        shade: BLACK,
+        bar: WHITE,
+        bar_off: alpha(WHITE, 0.1),
+        drive_col: AMBER,
+        perfect: (Judge::Perfect.color(), Judge::Perfect.color()),
+        great: Judge::Great.color(),
+        good: Judge::Good.color(),
+        miss: Judge::Miss.color(),
+    }
+}
 const CORONA_COL: Color = Color { r: 1.0, g: 0.93, b: 0.76, a: 1.0 };
 const ECLIPSE_WHITE: Color = Color { r: 0.92, g: 0.95, b: 1.0, a: 1.0 };
 /// How far beyond the court a comet waits before it streaks in.
@@ -391,6 +417,10 @@ pub struct Game {
     video: Option<crate::video::Video>,
     /// Visualizer theme (songs marked "visualizer"): B&W level, visualizer sky, karaoke lyrics.
     viz: Option<super::visualizer::Viz>,
+    /// Comet colours: glow, core, trail head, trail end (themes may cool the fire down).
+    comet: [Color; 4],
+    /// The theme's HUD look.
+    skin: super::visualizer::Skin,
     /// Song time up to which sung words have triggered camera hits.
     lyric_t: f64,
     // Screen-space juice: shockwave ripples (screen pos, age, strength), zoom blur,
@@ -649,6 +679,8 @@ impl Game {
             dark: 0.0,
             scorches: Vec::new(),
             video,
+            comet: viz.as_ref().and_then(|v| v.comet_cols()).unwrap_or(CLASSIC_COMET),
+            skin: viz.as_ref().and_then(|v| v.skin()).unwrap_or_else(classic_skin),
             viz,
             lyric_t: l.start_at - 1.0,
             ripples: Vec::new(),
@@ -824,7 +856,7 @@ impl Game {
     fn note_color(&self, k: NoteKind, acc: Color) -> Color {
         match k {
             NoteKind::Prism => WHITE,
-            NoteKind::Comet => COMET_COL,
+            NoteKind::Comet => self.comet[0],
             NoteKind::Eclipse => CORONA_COL,
             NoteKind::Smash => SMASH_COL,
             NoteKind::Spike => SPIKE_COL,
@@ -1123,7 +1155,7 @@ impl Game {
                     match kind {
                         NoteKind::Comet => {
                             self.comet_impact(ctx, at, true);
-                            self.popups.push(Popup { text: "IMPACT!", color: COMET_COL, world: at, t: 0.0, rainbow: false, big: true, jitter: 0.0 });
+                            self.popups.push(Popup { text: "IMPACT!", color: self.comet[0], world: at, t: 0.0, rainbow: false, big: true, jitter: 0.0 });
                         }
                         NoteKind::Eclipse => {
                             ctx.fx.ring(pos, 30.0, 420.0, 0.7, CORONA_COL, 8.0);
@@ -1135,7 +1167,7 @@ impl Game {
                 }
                 self.rail_pulses.push(0.0);
                 // A pillar of light shooting up from the catch.
-                let pc = if smashed { SMASH_COL } else if kind == NoteKind::Comet { COMET_COL } else { brighten(acc, 0.35) };
+                let pc = if smashed { SMASH_COL } else if kind == NoteKind::Comet { self.comet[0] } else { brighten(acc, 0.35) };
                 self.pillars.push((at.x, 0.0, pc, if smashed || kind == NoteKind::Comet { 1.7 } else { 1.0 }));
                 if smashed {
                     self.ripples.push((pos, 0.0, 0.75));
@@ -1637,9 +1669,9 @@ impl Game {
     fn comet_impact(&mut self, ctx: &mut Ctx, at: Vec3, caught: bool) {
         let pos = self.project(ctx, at);
         let vw = ctx.gfx.vw;
-        ctx.fx.ring(pos, 30.0, vw * 0.55, 0.75, COMET_COL, 16.0);
+        ctx.fx.ring(pos, 30.0, vw * 0.55, 0.75, self.comet[0], 16.0);
         ctx.fx.ring(pos, 20.0, vw * 0.3, 0.5, WHITE, 6.0);
-        ctx.fx.burst(pos, 70, COMET_COL, 1500.0, 0.8, 6.0);
+        ctx.fx.burst(pos, 70, self.comet[0], 1500.0, 0.8, 6.0);
         ctx.fx.cone(pos, 40, hex(0xffe2a8), -std::f32::consts::FRAC_PI_2, 0.9, 1700.0, 0.6, 4.5);
         ctx.fx.shake(if caught { 0.7 } else { 0.5 });
         self.kick_hit(if caught { 3.0 } else { 1.5 });
@@ -1647,7 +1679,7 @@ impl Game {
         self.cam_roll.kick(if at.x > 0.0 { -70.0 } else { 70.0 });
         self.impact = 1.0;
         self.flash = 0.6;
-        self.flash_color = COMET_COL;
+        self.flash_color = self.comet[0];
         self.wall_flash = 1.0;
         self.scorches.push((at.x, 0.0));
         for k in 0..5 {
@@ -1696,7 +1728,7 @@ impl Game {
         }
         if fxq > 0 {
             for p in embers {
-                ctx.fx.motes(p, if fxq > 1 { 3 } else { 1 }, COMET_COL, 14.0, 0.5);
+                ctx.fx.motes(p, if fxq > 1 { 3 } else { 1 }, self.comet[0], 14.0, 0.5);
             }
         }
         // Eclipse darkness: snaps in at spawn, light floods back at the end with a flash.
@@ -2484,6 +2516,9 @@ impl Scene for Game {
             let b = pf(u, -0.18);
             draw_line(a.x, a.y, b.x, b.y, 1.0, alpha(acc, if k % 2 == 0 { 0.16 } else { 0.07 }));
         }
+        if let Some(v) = &self.viz {
+            v.draw_court(g, &pf, tj);
+        }
         // Beat lines sweeping toward the paddle.
         let ah = self.approach;
         let first_beat = ((tj - self.entry.meta.offset) / self.beat_len).floor() as i64 - 1;
@@ -2619,8 +2654,8 @@ impl Scene for Game {
             };
             draw::poly(&ell(0.22, 0.1), alpha(hex(0x0b0306), 0.6 * k));
             g.additive(true);
-            draw::outline(&ell(0.22 + (1.0 - k) * 0.12, 0.1 + (1.0 - k) * 0.04), 3.0, alpha(COMET_COL, 0.7 * k * k), true);
-            draw::glow_ellipse_raw(g, p3(*x, 0.0, 0.0).0, 90.0 * k + 20.0, 22.0, alpha(COMET_COL, 0.35 * k * k));
+            draw::outline(&ell(0.22 + (1.0 - k) * 0.12, 0.1 + (1.0 - k) * 0.04), 3.0, alpha(self.comet[0], 0.7 * k * k), true);
+            draw::glow_ellipse_raw(g, p3(*x, 0.0, 0.0).0, 90.0 * k + 20.0, 22.0, alpha(self.comet[0], 0.35 * k * k));
             // Molten cracks radiating across the floor.
             for ci in 0..9u64 {
                 let ang = ci as f32 / 9.0 * std::f32::consts::TAU + hash01(ci, (*x * 100.0) as u64) * 0.5;
@@ -2630,7 +2665,7 @@ impl Scene for Game {
                     let f = st as f32 / 4.0;
                     let jit = (hash01(ci * 7 + st as u64, 9) - 0.5) * 0.06;
                     let pnt = p3(x + (ang.cos() * f * len) + jit, 0.0, ang.sin() * f * len * 0.5).0;
-                    draw_line(prev.x, prev.y, pnt.x, pnt.y, 2.5 * (1.0 - f * 0.6), alpha(mix(hex(0xffe6b0), COMET_COL, f), k * k * (1.0 - f * 0.5)));
+                    draw_line(prev.x, prev.y, pnt.x, pnt.y, 2.5 * (1.0 - f * 0.6), alpha(mix(hex(0xffe6b0), self.comet[0], f), k * k * (1.0 - f * 0.5)));
                     prev = pnt;
                 }
             }
@@ -2679,7 +2714,7 @@ impl Scene for Game {
                 // Comets burn a lane straight down the court instead.
                 let a = (0.14 + 0.32 * pulse) * (0.6 + 0.4 * (1.0 - k));
                 let lane = [p3(x - 0.008, 0.0, LEN).0, p3(x + 0.008, 0.0, LEN).0, p3(x + 0.05, 0.0, 0.0).0, p3(x - 0.05, 0.0, 0.0).0];
-                draw::quad(lane, [alpha(COMET_COL, 0.0), alpha(COMET_COL, 0.0), alpha(COMET_COL, a), alpha(COMET_COL, a)]);
+                draw::quad(lane, [alpha(self.comet[0], 0.0), alpha(self.comet[0], 0.0), alpha(self.comet[0], a), alpha(self.comet[0], a)]);
             }
 
             // Light pool where it lands.
@@ -2726,12 +2761,17 @@ impl Scene for Game {
         // ---- Balls.
         let tau = std::f32::consts::TAU;
         let nice = self.viz.is_some();
+        let viz = self.viz.as_ref();
+        let comet = self.comet;
         let draw_ball = |pos: Vec3, r_: f32, col: Color, kind: NoteKind, fade: f32, spin: f32, g: &Gfx| {
             let (c, s) = proj2d(cx, pos);
             let r = s * r_;
             if pos.z < LEN {
                 let (sh, _) = proj2d(cx, vec3(pos.x, 0.0, pos.z));
                 draw::disc(sh, r * 1.1, alpha(BG0, 0.45 * fade), 20);
+            }
+            if viz.is_some_and(|v| v.draw_ball(g, c, r, col, kind, fade, spin)) {
+                return;
             }
             match kind {
                 NoteKind::Eclipse => {
@@ -2756,10 +2796,10 @@ impl Scene for Game {
                 }
                 NoteKind::Comet => {
                     g.additive(true);
-                    draw::glow_raw(g, c, r * 8.0, alpha(COMET_COL, 0.65 * fade));
-                    draw::glow_raw(g, c, r * 3.2, alpha(hex(0xffd890), 0.95 * fade));
+                    draw::glow_raw(g, c, r * 8.0, alpha(comet[0], 0.65 * fade));
+                    draw::glow_raw(g, c, r * 3.2, alpha(comet[1], 0.95 * fade));
                     g.additive(false);
-                    draw::disc(c, r, alpha(hex(0xfff8ea), fade), 24);
+                    draw::disc(c, r, alpha(mix(comet[1], WHITE, 0.6), fade), 24);
                     g.additive(true);
                     draw::sparkle(c, r * (3.6 + 0.9 * (spin * 3.0).sin()), spin * 0.15, alpha(WHITE, 0.85 * fade));
                     g.additive(false);
@@ -2823,8 +2863,8 @@ impl Scene for Game {
             }
             let kind = n.n.kind;
             let r_ = ball_r(kind);
-            let pcol = n.prism.map(|gp| prism_col(gp.idx, gp.n));
-            let col = pcol.unwrap_or_else(|| self.note_color(kind, acc));
+            let pcol = n.prism.map(|gp| viz.and_then(|v| v.shard_color(gp.idx, gp.n)).unwrap_or_else(|| prism_col(gp.idx, gp.n)));
+            let col = pcol.unwrap_or_else(|| viz.and_then(|v| v.ball_color(kind, n.n.x)).unwrap_or_else(|| self.note_color(kind, acc)));
             match n.state {
                 NState::Pending | NState::Caught => {
                     let spawn = self.spawn_t(n);
@@ -2848,12 +2888,12 @@ impl Scene for Game {
                                 let flick = 1.0 + 0.15 * ((ctx.time * 40.0 + k as f32 * 1.3).sin());
                                 pts.push(c);
                                 ws.push(s * r_ * (1.5 - f * 1.4) * flick);
-                                cs.push(alpha(mix(mix(hex(0xfff4d0), COMET_COL, (f * 3.0).min(1.0)), hex(0xff2a10), (f * 1.6 - 0.5).clamp(0.0, 1.0)), 0.95 * (1.0 - f) * appear));
+                                cs.push(alpha(mix(mix(self.comet[2], self.comet[0], (f * 3.0).min(1.0)), self.comet[3], (f * 1.6 - 0.5).clamp(0.0, 1.0)), 0.95 * (1.0 - f) * appear));
                             }
                             g.additive(true);
                             draw::ribbon(&pts, &ws, &cs);
                             let wide: Vec<f32> = ws.iter().map(|w| w * 1.9).collect();
-                            let faint: Vec<Color> = cs.iter().map(|c| alpha(COMET_COL, c.a * 0.22)).collect();
+                            let faint: Vec<Color> = cs.iter().map(|c| alpha(self.comet[0], c.a * 0.22)).collect();
                             draw::ribbon(&pts, &wide, &faint);
                             g.additive(false);
                         }
@@ -2898,7 +2938,9 @@ impl Scene for Game {
                     }
                 }
                 NState::Sliding => {
-                    draw_ball(vec3(n.n.slide_x(tj), r_, 0.0), r_, brighten(acc2, 0.2), kind, 1.0, 0.0, g);
+                    let sx = n.n.slide_x(tj);
+                    let sc = viz.and_then(|v| v.ball_color(kind, sx)).unwrap_or(brighten(acc2, 0.2));
+                    draw_ball(vec3(sx, r_, 0.0), r_, sc, kind, 1.0, 0.0, g);
                 }
                 NState::Missed | NState::Dodged => {
                     let since = (tj - n.judged_at) as f32;
@@ -2919,7 +2961,13 @@ impl Scene for Game {
                     }
                     let u = lerp(n.hit_u, n.out_x, k);
                     let h = r_ + if n.smashed { 0.12 } else { 0.42 } * (std::f32::consts::PI * k).sin();
-                    let c = if n.smashed { SMASH_COL } else if let Some(pc) = pcol { pc } else { brighten(acc, 0.4) };
+                    let c = if n.smashed {
+                        viz.and_then(|v| v.ball_color(NoteKind::Smash, n.n.x)).unwrap_or(SMASH_COL)
+                    } else if let Some(pc) = pcol {
+                        pc
+                    } else {
+                        viz.and_then(|v| v.ball_color(NoteKind::Tap, n.hit_u)).map(|c| brighten(c, 0.3)).unwrap_or(brighten(acc, 0.4))
+                    };
                     draw_ball(vec3(u, h, k * LEN), r_, c, if n.smashed { NoteKind::Smash } else { NoteKind::Tap }, 1.0 - k * 0.3, ctx.time * 10.0, g);
                 }
             }
@@ -2955,7 +3003,7 @@ impl Scene for Game {
             draw::grad_h(Rect::new(c.x - w * 0.6, c.y - 10.0, w * 0.6, 20.0), alpha(fl, 0.0), alpha(fl, 0.22 * inten));
             draw::grad_h(Rect::new(c.x, c.y - 10.0, w * 0.6, 20.0), alpha(fl, 0.22 * inten), alpha(fl, 0.0));
             draw::sparkle(c, 60.0 + 40.0 * inten, 0.0, alpha(WHITE, 0.8 * inten));
-            for (f, r, col) in [(0.55f32, 46.0f32, COMET_COL), (1.25, 26.0, hex(0x6fe0ff)), (1.6, 80.0, hex(0xb07cff)), (2.1, 18.0, WHITE)] {
+            for (f, r, col) in [(0.55f32, 46.0f32, self.comet[0]), (1.25, 26.0, hex(0x6fe0ff)), (1.6, 80.0, hex(0xb07cff)), (2.1, 18.0, WHITE)] {
                 let gpos = c + (center - c) * f;
                 draw::glow_raw(g, gpos, r, alpha(col, 0.16 * inten));
                 draw::ring(gpos, r * 0.7, 1.5, alpha(col, 0.12 * inten), 28);
@@ -3045,8 +3093,11 @@ impl Scene for Game {
             draw_rectangle(36.0 + sl, 30.0, 92.0, 92.0, WHITE);
             draw_texture_ex(c, 39.0 + sl, 33.0, WHITE, DrawTextureParams { dest_size: Some(vec2(86.0, 86.0)), ..Default::default() });
         }
-        let title = draw::fit(g, F::Hero, &self.entry.meta.title.to_uppercase(), 34.0, 0.0, 480.0);
-        draw::text_t(g, F::Hero, &title, 148.0 + sl, 58.0, 34.0, 0.0, WHITE, Align::Left);
+        let sk = self.skin;
+        let skinned = self.viz.as_ref().is_some_and(|v| v.skin().is_some());
+        let tsize = if skinned { 28.0 } else { 34.0 };
+        let title = draw::fit(g, sk.title, &self.entry.meta.title.to_uppercase(), tsize, 0.0, 480.0);
+        draw::text_t(g, sk.title, &title, 148.0 + sl, 58.0, tsize, 0.0, if skinned { sk.top } else { WHITE }, Align::Left);
         let label = if self.tutorial { "TUTORIAL".to_string() } else { self.diff.name().to_string() };
         let pw = draw::measure(g, F::HeroB, &label, 18.0, 0.04) + 34.0;
         draw::skew(Rect::new(148.0 + sl, 84.0, pw, 30.0), 8.0, self.diff.color());
@@ -3063,34 +3114,38 @@ impl Scene for Game {
         // ---- score (top-right), per-digit bump
         let sr = (1.0 - hk) * 480.0;
         let digits = format!("{:07}", self.shown_score as u64);
-        let size = 64.0;
-        let total_w = draw::measure(g, F::Hero, &digits, size, 0.02);
+        let size = 64.0 * sk.digit_scale;
+        let total_w = draw::measure(g, sk.digits, &digits, size, 0.02);
         let mut x = vw - 44.0 - total_w + sr + hud_shake.x;
         let leading = digits.chars().take_while(|c| *c == '0').count().min(6);
         for (i, ch) in digits.chars().enumerate() {
             let s = ch.to_string();
             let b = self.digit_bump.get(i).map(|s| s.x).unwrap_or(0.0) * 0.6;
             let dim = if i < leading { 0.28 } else { 1.0 };
-            draw::text_fancy(g, F::Hero, &s, x, 70.0 - b + hud_shake.y, size, 0.0, alpha(WHITE, dim), alpha(mix(acc, WHITE, 0.5), dim), alpha(scale_rgb(acc, 0.25), dim), 0.0, Align::Left);
-            x += draw::measure(g, F::Hero, &s, size, 0.0) + size * 0.02;
+            let (top, bottom, shade) = if skinned { (sk.top, sk.bottom, sk.shade) } else { (WHITE, mix(acc, WHITE, 0.5), scale_rgb(acc, 0.25)) };
+            draw::text_fancy(g, sk.digits, &s, x, 70.0 - b + hud_shake.y, size, 0.0, alpha(top, dim), alpha(bottom, dim), alpha(shade, dim), 0.0, Align::Left);
+            x += draw::measure(g, sk.digits, &s, size, 0.0) + size * 0.02;
         }
-        draw::text_t(g, F::UiBold, &format!("{:.2}%", self.accuracy() * 100.0), vw - 48.0 + sr, 118.0, 22.0, 0.08, TEXT, Align::Right);
+        let lsize = if skinned { 15.0 } else { 22.0 };
+        draw::text_t(g, sk.label, &format!("{:.2}%", self.accuracy() * 100.0), vw - 48.0 + sr, 118.0, lsize, 0.08, TEXT, Align::Right);
         let mult = 1 + (self.combo / 20).min(3);
         let od = self.overdrive(tj);
         let mtxt = if od { format!("x{}  OVERDRIVE", mult * 2) } else { format!("x{mult}") };
-        draw::text_t(g, F::HeroB, &mtxt, vw - 190.0 + sr, 118.0, 22.0, 0.04, if od { AMBER } else { alpha(acc, 0.95) }, Align::Right);
+        let mx = if skinned { vw - 230.0 } else { vw - 190.0 };
+        draw::text_t(g, if skinned { sk.label } else { F::HeroB }, &mtxt, mx + sr, 118.0, lsize, 0.04, if od { AMBER } else { alpha(acc, 0.95) }, Align::Right);
 
         // ---- streak (left): always on screen, the number over a line, STREAK under it.
         {
             let bump = 1.0 + self.combo_bump.x * 0.012;
-            let csize = 96.0 * bump;
+            let csize = 96.0 * bump * sk.digit_scale;
             let ctext = self.combo.to_string();
             let cx = 60.0 + sl + hud_shake.x;
             let live = if self.combo > 0 { 1.0 } else { 0.45 };
-            draw::text_fancy(g, F::Hero, &ctext, cx, 520.0 + hud_shake.y, csize, 0.0, alpha(WHITE, live), alpha(mix(acc, WHITE, 0.3), live), alpha(scale_rgb(acc, 0.3), live), 0.0, Align::Left);
-            let cw = draw::measure(g, F::Hero, &ctext, csize, 0.0).max(60.0);
-            draw_rectangle(0.0, 584.0, cx + cw + 40.0, 3.0, alpha(WHITE, 0.7));
-            draw::text_t(g, F::UiBold, "STREAK", cx + 4.0, 606.0, 18.0, 0.42, alpha(WHITE, 0.85), Align::Left);
+            let (top, bottom, shade) = if skinned { (sk.top, sk.bottom, sk.shade) } else { (WHITE, mix(acc, WHITE, 0.3), scale_rgb(acc, 0.3)) };
+            draw::text_fancy(g, sk.digits, &ctext, cx, 520.0 + hud_shake.y, csize, 0.0, alpha(top, live), alpha(bottom, live), alpha(shade, live), 0.0, Align::Left);
+            let cw = draw::measure(g, sk.digits, &ctext, csize, 0.0).max(60.0);
+            draw_rectangle(0.0, 584.0, cx + cw + 40.0, 3.0, alpha(if skinned { sk.bottom } else { WHITE }, 0.7));
+            draw::text_t(g, sk.label, sk.streak, cx + 4.0, 606.0, if skinned { 14.0 } else { 18.0 }, if skinned { 0.3 } else { 0.42 }, alpha(WHITE, 0.85), Align::Left);
         }
 
         // ---- hit-error bar (smash timing): early left, late right
@@ -3105,15 +3160,17 @@ impl Scene for Game {
         for i in 0..segs {
             let x = hb.x + i as f32 * hb.w / segs as f32;
             let filled = (i as f32 + 0.5) / segs as f32 <= self.shown_health;
-            let col = if low { mix(CORAL, WHITE, 0.3 * (ctx.time * 10.0).sin().max(0.0)) } else { brighten(acc, 0.2) };
-            draw::skew(Rect::new(x, hb.y, hb.w / segs as f32 - 4.0, hb.h), 5.0, if filled { col } else { alpha(WHITE, 0.1) });
+            let col = if low { mix(CORAL, WHITE, 0.3 * (ctx.time * 10.0).sin().max(0.0)) } else if skinned { mix(sk.bar, sk.drive_col, i as f32 / segs as f32) } else { brighten(acc, 0.2) };
+            let off = if skinned { sk.bar_off } else { alpha(WHITE, 0.1) };
+            draw::skew(Rect::new(x, hb.y, hb.w / segs as f32 - 4.0, hb.h), if skinned { 0.0 } else { 5.0 }, if filled { col } else { off });
         }
-        draw::text_t(g, F::UiBold, "LIFE", hb.x - 16.0, hb.y + 7.0, 14.0, 0.3, TEXT_DIM, Align::Right);
+        draw::text_t(g, sk.label, sk.life, hb.x - 16.0, hb.y + 7.0, if skinned { 11.0 } else { 14.0 }, 0.3, TEXT_DIM, Align::Right);
         let ob = Rect::new(hb.x, hb.y + 22.0, hb.w, 5.0);
         draw_rectangle(ob.x, ob.y, ob.w, ob.h, alpha(WHITE, 0.08));
         let ofill = if od { ((self.od_until - tj) / (self.beat_len * 16.0)).clamp(0.0, 1.0) as f32 } else { self.od };
-        draw_rectangle(ob.x, ob.y, ob.w * ofill, ob.h, if od { AMBER } else { alpha(AMBER, 0.6) });
-        draw::text_t(g, F::UiBold, "DRIVE", hb.x - 16.0, ob.y + 3.0, 12.0, 0.3, alpha(AMBER, 0.8), Align::Right);
+        let dc = if skinned { sk.drive_col } else { AMBER };
+        draw_rectangle(ob.x, ob.y, ob.w * ofill, ob.h, if od { AMBER } else { alpha(dc, 0.6) });
+        draw::text_t(g, sk.label, sk.drive, hb.x - 16.0, ob.y + 3.0, if skinned { 9.0 } else { 12.0 }, 0.3, alpha(dc, 0.8), Align::Right);
 
         // ---- judgement stamps (anchored to the hit point)
         for p in &self.popups {
@@ -3122,11 +3179,28 @@ impl Scene for Game {
             let pop = if k < 0.1 { ease_out_back(k / 0.1) * 1.15 } else { lerp(1.15, 1.0, ease_out_cubic(((k - 0.1) / 0.15).min(1.0))) };
             let a = if k > 0.65 { 1.0 - (k - 0.65) / 0.35 } else { 1.0 };
             let rise = ease_out_expo(k) * 46.0;
-            let size = if p.big { 66.0 } else { 42.0 } * pop;
+            let size = if p.big { 66.0 } else { 42.0 } * pop * sk.judge_scale;
             let y = base.y - 80.0 - rise;
             let x = base.x + p.jitter;
-            let top = if p.rainbow { WHITE } else { brighten(p.color, 0.6) };
-            draw::text_fancy(g, F::Hero, p.text, x, y, size, 0.0, alpha(top, a), alpha(p.color, a), alpha(scale_rgb(p.color, 0.22), a * 0.95), if p.rainbow { (ctx.time * 0.35) % 1.0 } else { 0.0 }, Align::Center);
+            // Themed stamps: judgement colours from the skin, PERFECT in the colour of its half.
+            let (col, rainbow) = if skinned {
+                let c = if p.text == Judge::Perfect.label() {
+                    if p.world.x < 0.0 { sk.perfect.0 } else { sk.perfect.1 }
+                } else if p.color == Judge::Great.color() {
+                    sk.great
+                } else if p.color == Judge::Good.color() {
+                    sk.good
+                } else if p.color == Judge::Miss.color() {
+                    sk.miss
+                } else {
+                    p.color
+                };
+                (c, false)
+            } else {
+                (p.color, p.rainbow)
+            };
+            let top = if rainbow { WHITE } else { brighten(col, 0.6) };
+            draw::text_fancy(g, sk.judge, p.text, x, y, size, 0.0, alpha(top, a), alpha(col, a), alpha(scale_rgb(col, 0.22), a * 0.95), if rainbow { (ctx.time * 0.35) % 1.0 } else { 0.0 }, Align::Center);
         }
 
         // ---- toast (overdrive / combo milestones)
