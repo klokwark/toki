@@ -26,3 +26,6 @@
 /website-kit/
 /*.mp4
 /songs/manifest.json
+
+# Temporary git worktrees of Claude Code helper agents
+/.claude/worktrees/
