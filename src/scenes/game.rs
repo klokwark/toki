@@ -3360,6 +3360,13 @@ impl LoadThenPlay {
         pad_captions(&mut l.chart.captions);
         Some(l)
     }
+
+    /// Straight into a song from the main menu (JUMP BACK IN): load, READY, play (no mods).
+    pub fn song(ctx: &mut Ctx, e: &SongEntry, d: Difficulty) -> Option<LoadThenPlay> {
+        let chart = e.load_chart(d)?;
+        let handle = if ctx.cached(&e.id).is_some() { None } else { Some(crate::song::load_async(e)) };
+        Some(LoadThenPlay { entry: e.clone(), diff: d, chart, tutorial: false, pad: false, handle, t: 0.0 })
+    }
 }
 
 /// Tutorial captions in controller words. The captions come with the tutorial song (written
@@ -3417,7 +3424,7 @@ impl Scene for LoadThenPlay {
                 diff: self.diff,
                 chart: self.chart.clone(),
                 song: s,
-                mods: Mods { no_fail: true, ..Default::default() },
+                mods: if self.tutorial { Mods { no_fail: true, ..Default::default() } } else { Mods::default() },
                 start_at: 0.0,
                 return_to: None,
                 tutorial: self.tutorial,
