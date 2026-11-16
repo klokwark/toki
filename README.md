@@ -15,17 +15,23 @@ A game by **Liliya** · [klokwark.com](https://klokwark.com)
 - **Song Builder:** import audio, edit charts on a scrolling timeline, test-play from any point.
 - **Background videos:** put `video.mp4` (H.264) in a song folder or pick one in the Song Builder; a default video can be set in Settings → Backdrop. Decoded with OpenH264 on a worker thread, colour-converted on the GPU, locked to the song clock.
 - Screen-space juice: shockwave ripples, zoom-blur rushes, impact frames, light pillars, floor waves; FXAA + 4x MSAA UI (tuned for integrated GPUs).
-- Tutorial, latency calibration, high scores, synced lyrics (`.lrc`, user-supplied), Retina-crisp UI.
+- Tutorial (plus a controller version), latency calibration, high scores, synced lyrics (`.lrc`, user-supplied), Retina-crisp UI.
+- **Practice:** the PRACTICE chip in song select plays at 100 / 75 / 50 % speed with no fail; <kbd>L</kbd> (controller: View) marks a loop start, then its end, then clears it. Nothing is saved or uploaded.
+- **Timing help:** a hit-error bar under the track (early/late per smash, toggle in Settings → Gameplay), and an offset suggestion from your own runs with a one-press fix.
+- **Make it yours:** rebind every gameplay key (Settings → Controls), four hit-sound packs (Settings → Audio), paddle and trail styles unlocked by S-ranks (Settings → Style), REDUCE FLASHING for photosensitive players (Settings → Video).
+- **Loading music:** a loop plays from PLAY through the READY card and is low-passed away when the song starts. Put your own `loading.ogg` / `.mp3` / `.wav` / `.flac` in `<data dir>/music/` to replace it.
+- **Result cards:** SAVE CARD on the results screen (<kbd>C</kbd>, controller X) saves a 1600×900 PNG of the run to `Pictures/Toki`.
 
 ## Controls
 
 | | |
 |---|---|
 | Move | Mouse, or <kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> (hold <kbd>Shift</kbd> to dash) |
-| Smash | <kbd>Space</kbd> / <kbd>J</kbd> / <kbd>K</kbd> / left click — right as the gold ball lands |
-| Pause | <kbd>Esc</kbd> |
+| Smash | <kbd>Space</kbd> / <kbd>J</kbd> / <kbd>K</kbd> / <kbd>Z</kbd> / <kbd>X</kbd> / left click — right as the gold ball lands |
+| Pause | <kbd>Esc</kbd> / <kbd>P</kbd> |
+| Rebind | Settings → Controls (up to five keys per action; <kbd>Esc</kbd> always pauses) |
 | Fullscreen | <kbd>Cmd</kbd>+<kbd>F</kbd> / <kbd>F11</kbd> |
-| Controller | Left stick = paddle position (1:1) · A = bounce / smash · Menu = pause. In menus: D-pad / stick move, A confirm, B back, LB/RB tabs, View drawer, X favorite, Y add to playlist, L3 sort, R3 genre. Prompts switch to controller buttons while it's in use. |
+| Controller | Left stick = paddle position (1:1) · A = bounce / smash · Menu = pause · View = practice loop. In menus: D-pad / stick move, A confirm, B back, LB/RB tabs, View drawer, X favorite, Y add to playlist, L3 sort, R3 genre. Prompts switch to controller buttons while it's in use. Settings → Controls: stick dead zone and reach, rumble (Windows / Linux; macOS has no gamepad force feedback), the controller tutorial (also offered once when a controller first connects). |
 
 **Song select:** <kbd>Q</kbd>/<kbd>E</kbd> SONGS · PLAYLISTS · PLAYER MAPS · <kbd>O</kbd> sort · <kbd>G</kbd> genre / <kbd>M</kbd> mood filters · <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>F</kbd> (or just type) search · <kbd>F</kbd> favorite · <kbd>P</kbd> add to playlist · <kbd>Tab</kbd> drawer (song board, rankings, friends) · <kbd>↑</kbd><kbd>↓</kbd> song · <kbd>←</kbd><kbd>→</kbd> difficulty · <kbd>Space</kbd>/<kbd>Enter</kbd> play. In the PLAYLISTS grid: <kbd>N</kbd> new, <kbd>R</kbd> rename, <kbd>V</kbd> show on profile, <kbd>Del</kbd> delete; in an own playlist <kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd> reorders and <kbd>Del</kbd> removes a song.
 
@@ -51,7 +57,7 @@ Releases: Actions → release → Run workflow (sets the version, builds `Toki.d
 
 ### Online (tokigame.com)
 
-Players log in with their tokigame.com account (they register on the website). Scores upload after each run (queued offline). Song select has playlists (favorites, own, featured, genres, moods; cached for offline), PLAYER MAPS, and a drawer with the song board, player rankings and friends. Friends update live over `GET /api/game/events` (server-sent events). The Song Builder publishes maps with a genre and moods. Testing against a local server: `TOKI_API_URL=http://localhost:3000` (songs: `TOKI_SONGS_URL`, `TOKI_NO_DOWNLOAD=1` skips the song sync). The session token lives in the macOS Keychain / Windows Credential Manager.
+Players log in with their tokigame.com account (they register on the website). Scores upload after each run (queued offline). Song select has playlists (favorites, own, featured, genres, moods; cached for offline), PLAYER MAPS, and a drawer with the song board, player rankings and friends. Friends update live over `GET /api/game/events` (server-sent events). The Song Builder publishes maps with a genre and moods; before an upload the player confirms they may share the music (sent as `rightsConfirmed` in song.json) and sees the credit and source. New maps are reviewed: MY MAPS shows IN REVIEW / PUBLIC / REJECTED / TAKEN DOWN / SUSPENDED with the moderator's note and a counter-notice link, and decisions arrive live (`event: map`). Every score carries a random `runId`, so a retried upload is stored once. Testing against a local server: `TOKI_API_URL=http://localhost:3000` (songs: `TOKI_SONGS_URL`, `TOKI_NO_DOWNLOAD=1` skips the song sync). The session token lives in the macOS Keychain / Windows Credential Manager.
 
 ## Songs
 
@@ -93,7 +99,7 @@ Click place · drag move · right-click delete · <kbd>1</kbd>–<kbd>9</kbd> no
 - Music in the dev library: [NoCopyrightSounds](https://ncs.io). **Not included in the repository:** NCS tracks may not be redistributed in a game without a licence from NCS.
 - UI icons: [Game Icons](https://opengameart.org/content/game-icons) by Kenney (kenney.nl), CC0 — see `assets/icons/`.
 - Fonts: Kanit and Chakra Petch (Cadson Demak), Share Tech Mono (Carrois Apostrophe), SIL Open Font License.
-- Sound effects: Toki's own synthesized set (recipes in `src/synth.rs`, pre-rendered to `assets/sfx/synth/`), plus CC0 recordings from freesound.org (tennis smash, whooshes) — see `assets/sfx/CREDITS.txt`. How the generated assets are made: `assets/README.md`.
+- Sound effects: Toki's own synthesized set (recipes in `src/synth.rs`, pre-rendered to `assets/sfx/synth/`), plus CC0 recordings from freesound.org (tennis smash, whooshes) and OpenGameArt.org (the DRUM KIT, WOODBLOCK and CHIME hit-sound packs) — see `assets/sfx/CREDITS.txt`. How the generated assets are made: `assets/README.md`.
 - Video decoding: [OpenH264](https://github.com/cisco/openh264) (BSD) via the `openh264` crate; MP4 (incl. fragmented/DASH) demuxing in `src/video.rs`.
 - Built with Rust, macroquad, cpal, symphonia, rustfft, serde.
 

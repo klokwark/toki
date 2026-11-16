@@ -133,6 +133,9 @@ impl Results {
         if d.mods.auto {
             return (Upload::Skipped(Some("AUTO RUNS AREN'T UPLOADED")), None);
         }
+        if d.mods.practice > 0 {
+            return (Upload::Skipped(Some("PRACTICE RUNS AREN'T UPLOADED")), None);
+        }
         if d.mods.no_fail {
             return (Upload::Skipped(Some("NO FAIL RUNS AREN'T UPLOADED")), None);
         }
@@ -225,6 +228,8 @@ impl Scene for Results {
         if (is_key_pressed(KeyCode::R) || self.retry) && !self.d.tutorial {
             self.retry = false;
             ctx.stop_preview(0.2);
+            // Same as PLAY in song select: the loading loop carries over to the READY card.
+            ctx.start_loading_music();
             return Some(Box::new(Game::new(
                 ctx,
                 Launch {
