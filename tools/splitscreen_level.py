@@ -612,5 +612,26 @@ parts = [
     ("groove", 59.7, 67), ("break", 67, 74.9), ("build", 74.9, 83), ("drop", 83, 91.5), ("outro", 91.5, NBARS + 1),
 ]
 show = {"parts": [{"t": round(0.0 if a == 0 else T(a), 4), "end": round(T(b), 4), "section": sct} for sct, a, b in parts], "cues": []}
-json.dump(show, open(f"{OUT}/show.json", "w"), indent=2)
+# Drum hits for the theme's pulses, on the 16th grid: kicks are local peaks of the low band,
+# snares strong all-band onsets with little low end.
+kicks, snares = [], []
+for i, r in enumerate(GRID):
+    v = r[1]
+    if v >= 0.8 and (i == 0 or GRID[i - 1][1] <= v) and (i + 1 >= len(GRID) or GRID[i + 1][1] <= v):
+        if not kicks or r[0] - kicks[-1][0] > S16 * 1.5:
+            kicks.append([round(r[0], 4), round(min(1.0, v / 2.0), 3)])
+    if r[2] >= 1.2 and v < 0.6 and i % 2 == 0:
+        snares.append([round(r[0], 4), round(min(1.0, r[2] / 2.0), 3)])
+show["kicks"] = kicks
+show["snares"] = snares
+# Parts and cues readable, the hit lists one row per bar-ish line.
+def _rows(xs, per=8):
+    return ",\n    ".join(", ".join(json.dumps(x) for x in xs[i:i + per]) for i in range(0, len(xs), per))
+with open(f"{OUT}/show.json", "w") as f:
+    f.write("{\n")
+    f.write('  "parts": ' + json.dumps(show["parts"], indent=2).replace("\n", "\n  ") + ",\n")
+    f.write('  "cues": ' + json.dumps(show["cues"]) + ",\n")
+    f.write('  "kicks": [\n    ' + _rows(show["kicks"]) + "\n  ],\n")
+    f.write('  "snares": [\n    ' + _rows(show["snares"]) + "\n  ]\n")
+    f.write("}\n")
 print(f"show.json: {len(show['parts'])} parts")

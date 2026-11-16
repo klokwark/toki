@@ -928,9 +928,35 @@ impl Viz {
     }
 
     /// Extra court decoration over the floor. `pf(u, d)`: court point (across, depth 0..1).
-    pub fn draw_court(&self, g: &Gfx, pf: &dyn Fn(f32, f32) -> Vec2, t: f64) {
+    /// A catch (strength 0..1, court x): the world reacts.
+    pub fn on_hit(&mut self, x: f32, strength: f32) {
         if let Viz::Split(v) = self {
-            v.draw_court(g, pf, t);
+            v.on_hit(x, strength);
+        }
+    }
+
+    /// Chains in flight: (screen pos, radius, colour, fade, note time), oldest first. Themes
+    /// string the beads together.
+    pub fn draw_chain_links(&self, g: &Gfx, beads: &[(Vec2, f32, Color, f32, f64)], time: f32) {
+        if let Viz::Split(v) = self {
+            v.draw_chain_links(g, beads, time);
+        }
+    }
+
+    /// A slide's trail on the floor (points from the paddle outward, half-widths). True when
+    /// the theme drew it.
+    pub fn draw_slide(&self, g: &Gfx, pts: &[Vec2], ws: &[f32], time: f32) -> bool {
+        if let Viz::Split(v) = self {
+            v.draw_slide(g, pts, ws, time);
+            return true;
+        }
+        false
+    }
+
+    /// `near`: depth (court units) where the floor ends toward the camera.
+    pub fn draw_court(&self, g: &Gfx, pf: &dyn Fn(f32, f32) -> Vec2, t: f64, near: f32) {
+        if let Viz::Split(v) = self {
+            v.draw_court(g, pf, t, near);
         }
     }
 

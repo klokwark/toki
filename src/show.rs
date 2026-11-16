@@ -49,6 +49,11 @@ pub struct Cue {
 pub struct Show {
     pub parts: Vec<Part>,
     pub cues: Vec<Cue>,
+    /// Drum hits on the 16th grid, `[time, strength 0..1]` (themes pulse on these).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kicks: Vec<(f64, f32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snares: Vec<(f64, f32)>,
 }
 
 impl Show {
@@ -217,5 +222,5 @@ pub fn auto(a: &Analysis, bpm: f64, offset: f64) -> Show {
         }
     }
     cues.sort_by(|x, y| x.t.partial_cmp(&y.t).unwrap());
-    Show { parts, cues }
+    Show { parts, cues, kicks: Vec::new(), snares: Vec::new() }
 }

@@ -547,6 +547,12 @@ impl Gfx {
         set_camera(&c);
     }
 
+    /// Scene camera with no zoom, shake or roll: for in-world screens that must stay in frame
+    /// (a theme's fake game UI).
+    pub fn flat_scene(&self) {
+        set_camera(&rt_cam(&self.targets.scene, self.vw, self.vh));
+    }
+
     /// A lane point (drawn with the turning camera) in upright-camera coordinates.
     pub fn lane_to_upright(&self, p: Vec2) -> Vec2 {
         let c = vec2(self.vw / 2.0, self.vh / 2.0);

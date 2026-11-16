@@ -130,12 +130,21 @@ uniform sampler2D sky;
 uniform vec4 grade;
 uniform vec4 lift;
 uniform vec4 params;
+uniform vec4 moon;
+uniform vec4 mid;
 void main() {
-    vec3 c = sky_at(v_dir, sky, grade, params);
-    // Lift the horizon toward the palette (haze), deepen the zenith.
-    float h = clamp(normalize(v_dir).y, -1.0, 1.0);
-    c += lift.rgb * lift.a * exp(-abs(h) * 6.0);
-    gl_FragColor = vec4(c, 1.0);
+    vec3 d = normalize(v_dir);
+    float h = clamp(d.y, -1.0, 1.0);
+    // Two skies. Vivid: stars and the Milky Way over a deep blue gradient, a horizon glow,
+    // the moon and its halo. Photo (mid.a = 1): the real night sky, only a faint haze.
+    vec3 stars = sky_at(d, sky, grade, params);
+    vec3 grad = mix(mid.rgb, vec3(0.008, 0.016, 0.05), clamp(h * 1.6, 0.0, 1.0));
+    vec3 vivid = grad + stars * 0.75;
+    vivid += lift.rgb * lift.a * exp(-abs(h) * 7.0);
+    float m = max(dot(d, normalize(moon.xyz)), 0.0);
+    vivid += vec3(0.18, 0.55, 1.0) * pow(m, 24.0) * 0.18 * moon.w + vec3(0.85, 0.96, 1.0) * (pow(m, 400.0) * 0.5 + pow(m, 2400.0) * 1.4) * moon.w;
+    vec3 photo = stars * 1.15 + vec3(0.03, 0.08, 0.22) * exp(-abs(h) * 5.0) + vec3(0.6, 0.85, 1.0) * pow(m, 2400.0) * 1.5;
+    gl_FragColor = vec4(mix(vivid, photo, mid.a), 1.0);
 }
 "#;
 
@@ -171,11 +180,13 @@ void main() {
     vec3 c = vec3(0.004, 0.008, 0.02) + refl * (0.1 + 0.6 * fres);
     // Faint grid: two players' colours either side of the seam, a light wave every beat.
     vec2 g = abs(fract(v_w.xz * 0.5) - 0.5) * 2.0;
-    float w = 0.02 + dist * 0.0012;
+    float w = 0.03 + dist * 0.0016;
     float line = (1.0 - smoothstep(0.0, w, g.x)) + (1.0 - smoothstep(0.0, w, g.y));
-    vec3 side = v_w.x < 0.0 ? p1.rgb : p2.rgb;
-    float wave = exp(-abs(v_w.z - anim.x) * 0.8) * anim.y;
-    c += side * line * (0.05 + 0.35 * wave) * exp(-dist * 0.02) * anim.z;
+    vec3 side = mix(vec3(0.09, 0.28, 1.0), v_w.x < 0.0 ? p1.rgb : p2.rgb, 0.45);
+    float wave = exp(-abs(v_w.z - anim.x) * 0.7) * anim.y;
+    c += side * line * (0.2 + 0.7 * wave) * exp(-dist * 0.016) * anim.z;
+    // A glow down the middle of the floor, where the seam would run.
+    c += vec3(0.3, 0.8, 1.0) * exp(-abs(v_w.x) * 1.2) * 0.07 * exp(-dist * 0.01);
     float f = clamp(1.0 - exp(-fog.a * dist), 0.0, 1.0);
     c = mix(c, fog.rgb, f);
     gl_FragColor = vec4(c, anim.w);
@@ -244,20 +255,22 @@ void main() {
     if (dot(n, V) < 0.0) n = -n;
     vec3 L = normalize(light.xyz - v_w);
     float facing = abs(dot(n, V));
-    float spec = pow(max(dot(n, normalize(V + L)), 0.0), 28.0);
+    float spec = pow(max(dot(n, normalize(V + L)), 0.0), 18.0);
     float rim = pow(1.0 - facing, 2.0);
-    // Feather structure: the rachis down the middle, barbs raking out from it.
-    float d = a - 0.32;
-    float ad = abs(d);
-    float barbs = 0.5 + 0.5 * sin(ad * 140.0 - k * 22.0 + v_sr.x * 6.0);
-    float rachis = 1.0 - smoothstep(0.0, 0.035, ad);
-    float edge = smoothstep(0.78, 1.0, d > 0.0 ? d / 0.68 : -d / 0.32);
-    vec3 c = mix(base.rgb, tip.rgb, clamp(k * 0.9 + rim * 0.35, 0.0, 1.0));
-    c *= 0.62 + 0.3 * barbs;
-    c += pc.rgb * edge * 0.35 + vec3(0.88, 0.96, 1.0) * (spec * 0.8 + rachis * 0.22 * (1.0 - k * 0.5));
-    float al = (0.2 + 0.36 * k) * (0.8 + 0.08 * v_sr.y) * (0.8 + 0.2 * barbs);
-    al = clamp(al + spec * 0.35 + edge * 0.16 + rachis * 0.14, 0.0, 1.0);
-    al *= 1.0 - smoothstep(0.93, 1.0, k) * 0.5;
+    // Glass blade: deep base to icy tip, catching the light.
+    vec3 tipc = mix(tip.rgb, vec3(1.0), spec * 0.8);
+    vec3 c = mix(base.rgb, tipc, clamp(k * 0.9 + rim * 0.35, 0.0, 1.0));
+    float row_k = 0.75 + 0.12 * v_sr.y;
+    float al = (0.32 + 0.4 * k) * row_k;
+    // A bright line along the outer edge, a softer one on the leading edge, the spine.
+    float edge = 1.0 - smoothstep(0.0, 0.07, 1.0 - a);
+    float lead = 1.0 - smoothstep(0.0, 0.05, a);
+    float spine = (1.0 - smoothstep(0.0, 0.025, abs(a - 0.32))) * (1.0 - k);
+    float e = (0.1 + 0.25 * rim + 0.7 * spec) * (0.8 + 0.6 * look.x);
+    vec3 ec = mix(pc.rgb, vec3(0.86, 0.96, 1.0), 0.6 + 0.4 * spec);
+    float tipfade = 1.0 - smoothstep(0.9, 1.0, k);
+    c += ec * edge * e * 2.2 * tipfade + ec * lead * e * 0.7 + vec3(0.86, 0.96, 1.0) * spine * 0.35;
+    al = clamp(al + edge * e * 1.2 * tipfade + lead * e * 0.3 + spine * 0.2, 0.0, 1.0);
     gl_FragColor = vec4(c * look.z, al * look.w);
 }
 "#;
@@ -282,6 +295,8 @@ struct SkyU {
     grade: Vec4,
     lift: Vec4,
     params: Vec4,
+    moon: Vec4,
+    mid: Vec4,
 }
 
 #[repr(C)]
@@ -308,6 +323,10 @@ struct WingU {
     tip: Vec4,
     /// Fragment stage: brightness (z) and alpha (w). Kept apart from `anim` (vertex stage).
     look: Vec4,
+}
+
+fn mix_c(a: Color, b: Color, t: f32) -> Color {
+    Color::new(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1.0)
 }
 
 fn ud(names: &[(&str, UniformType)]) -> UniformBlockLayout {
@@ -358,6 +377,10 @@ pub struct Frame {
     pub wing_base: [Color; 2],
     pub wing_tip: Color,
     pub light: Vec3,
+    /// 0 the vivid blue sky, 1 the photographic night sky.
+    pub photo: f32,
+    /// Catch flash (0..1): the wings flare.
+    pub hit: f32,
 }
 
 pub struct Gpu {
@@ -467,7 +490,7 @@ fn wing_mesh(feathers: &[FeatherDef]) -> (Vec<f32>, Vec<u16>) {
             let w = f.width * (PI * k.min(0.985)).sin().powf(0.6) * (1.0 - 0.35 * k);
             let off = 0.32 - a;
             // Cupped cross-section: edges curl back.
-            c + side * (w * off) + vec3(0.0, 0.0, -0.6 * w * off * off)
+            c + side * (w * off) + vec3(0.0, 0.0, -0.15 * w * off * off)
         };
         for j in 0..=segs {
             let k = j as f32 / segs as f32;
@@ -509,7 +532,7 @@ impl Gpu {
         let lit_add = ctx.new_pipeline(&[BufferLayout::default()], &base_attrs, lit_sh, PipelineParams { depth_test: Comparison::LessOrEqual, depth_write: false, color_blend: Some(alpha), cull_face: CullFace::Nothing, ..Default::default() });
         let head = "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n";
         let sky_fs = format!("{head}{EQUIRECT}{SKY_FS_MAIN}");
-        let sky_sh = shader(ctx, SKY_VS, &sky_fs, ud(&[("mvp", m4), ("grade", v4), ("lift", v4), ("params", v4)]), &["sky"])?;
+        let sky_sh = shader(ctx, SKY_VS, &sky_fs, ud(&[("mvp", m4), ("grade", v4), ("lift", v4), ("params", v4), ("moon", v4), ("mid", v4)]), &["sky"])?;
         let sky_pipe = ctx.new_pipeline(&[BufferLayout::default()], &base_attrs, sky_sh, PipelineParams { depth_test: Comparison::Always, depth_write: false, cull_face: CullFace::Nothing, ..Default::default() });
         let floor_fs = format!("{head}{EQUIRECT}{FLOOR_FS_MAIN}");
         let floor_sh = shader(ctx, FLOOR_VS, &floor_fs, ud(&[("mvp", m4), ("grade", v4), ("params", v4), ("eye", v4), ("p1", v4), ("p2", v4), ("anim", v4), ("fog", v4)]), &["sky"])?;
@@ -558,8 +581,12 @@ impl Gpu {
         let sky_model = Mat4::from_translation(f.eye) * Mat4::from_scale(Vec3::splat(300.0));
         ctx.apply_pipeline(&self.sky_pipe);
         ctx.apply_bindings(&Bindings { vertex_buffers: vec![self.sphere.vb], index_buffer: self.sphere.ib, images: vec![self.sky_tex] });
-        let lift = vec4(0.08, 0.2, 0.55, 0.12 + 0.12 * f.color_amt);
-        ctx.apply_uniforms(UniformsSource::table(&SkyU { mvp: f.view_proj * sky_model, grade, lift, params }));
+        let glow = Color::new(0.09, 0.28, 1.0, 1.0);
+        let lift = vec4(glow.r, glow.g, glow.b, (0.24 + 0.2 * f.energy) * (1.0 - 0.4 * f.night));
+        let mid = mix_c(Color::new(0.024, 0.08, 0.22, 1.0), Color::new(0.043, 0.165, 0.48, 1.0), f.color_amt);
+        let mid = mix_c(mid, Color::new(0.027, 0.07, 0.2, 1.0), f.night * 0.7);
+        let moon = vec4(0.0, 0.16, -1.0, 1.0 + 0.25 * f.color_amt);
+        ctx.apply_uniforms(UniformsSource::table(&SkyU { mvp: f.view_proj * sky_model, grade, lift, params, moon, mid: vec4(mid.r, mid.g, mid.b, f.photo) }));
         ctx.draw(0, self.sphere.n, 1);
         // ---- reflections (mirrored models, faint) then the floor over them
         let mirror = Mat4::from_scale(vec3(1.0, -1.0, 1.0));
@@ -576,7 +603,7 @@ impl Gpu {
             eye: f.eye.extend(1.0),
             p1: cv(f.p1),
             p2: cv(f.p2),
-            anim: vec4(f.beat_wave_z, 0.4 + f.energy, 1.0, 0.86),
+            anim: vec4(f.beat_wave_z, (0.4 + f.energy) * (0.35 + 0.65 * f.kick.min(1.0).sqrt()), 1.0, 0.86),
             fog,
         }));
         ctx.draw(0, self.floor.n, 1);
@@ -634,7 +661,7 @@ impl Gpu {
                 pc: vec4(pc.r, pc.g, pc.b, 1.0),
                 base: vec4(b.r, b.g, b.b, 1.0),
                 tip: vec4(f.wing_tip.r, f.wing_tip.g, f.wing_tip.b, 1.0),
-                look: vec4(0.0, 0.0, 0.78 + 0.22 * f.color_amt, if mirror { 0.2 } else { 1.0 }),
+                look: vec4(f.kick * f.color_amt + 1.4 * f.hit, 0.0, 0.9 + 0.2 * f.color_amt + 0.25 * f.hit, if mirror { 0.22 } else { 1.0 }),
             }));
             ctx.draw(0, self.wing.n, 1);
         }

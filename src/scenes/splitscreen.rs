@@ -85,6 +85,10 @@ const PARTS: [(f32, f32, Part); 15] = [
     (91.5, 200.0, Part::Tail),
 ];
 
+/// Signs that turn the seams / the 3D cameras clockwise on screen for a positive tilt.
+const TILT_SEAM: f32 = -1.0;
+const TILT_ROLL: f32 = 1.0;
+
 fn part_at(bar: f32) -> (Part, f32, f32, f32) {
     for (a, b, p) in PARTS {
         if bar < b {
@@ -400,24 +404,17 @@ fn bone(k: f32) -> Vec3 {
 }
 
 fn build_feathers() -> Vec<Feather> {
+    // The original glass blades: three rows (coverts, secondaries, primaries), drawn front
+    // row last so the glass blends over the rows behind it.
     let mut out = Vec::new();
-    // rows: (count, arm from, arm to, length range, width share, depth) — coverts in front
-    // short and dense, primaries long and fanning off the outer arm.
-    let rows: [(usize, f32, f32, f32, f32, f32, f32); 4] = [
-        (24, 0.03, 0.98, 1.1, 2.0, 0.3, -0.08),
-        (28, 0.03, 0.98, 2.2, 3.8, 0.26, 0.05),
-        (30, 0.05, 0.98, 3.2, 5.6, 0.23, 0.16),
-        (26, 0.4, 1.0, 4.8, 7.8, 0.2, 0.28),
-    ];
-    // Back rows first so the glass blends front over back.
-    for (ri, (n, a0, a1, l0, l1, w, back)) in rows.iter().enumerate().rev() {
+    let rows: [(usize, f32, f32, f32, f32); 3] = [(14, 1.4, 2.4, 0.26, -0.05), (16, 2.6, 4.4, 0.24, 0.1), (18, 3.6, 7.2, 0.22, 0.25)];
+    for (ri, (n, l0, l1, w, back)) in rows.iter().enumerate() {
         for i in 0..*n {
             let k = (i as f32 + 0.5) / *n as f32;
-            let arm = lerp(*a0, *a1, k);
-            let base = bone(arm) + vec3(0.0, -0.18 * ri as f32, *back);
-            let ang = lerp(-PI * 0.53, PI * 0.07, arm.powf(1.6)) - (ri as f32 - 1.5) * 0.045 + (hash01(i as u64 * 7 + ri as u64, 9) - 0.5) * 0.05;
+            let base = bone(0.03 + 0.95 * k) + vec3(0.0, -0.2 * ri as f32, *back);
+            let ang = lerp(-PI * 0.52, PI * 0.06, k.powf(1.6)) - (ri as f32 - 1.0) * 0.05;
             let dir = vec3(ang.cos(), ang.sin(), 0.1 + 0.05 * ri as f32).normalize();
-            let len = lerp(*l0, *l1, (arm * 1.1).min(1.0)) * (0.9 + 0.1 * hash01(i as u64 * 3 + ri as u64, 5));
+            let len = lerp(*l0, *l1, (k * 1.15).min(1.0)) * (0.85 + 0.15 * (k * 7.0 + ri as f32).sin().abs());
             out.push(Feather { base, dir, len, width: *w * len, row: ri as u8, seed: hash01(i as u64 * 13 + ri as u64, 3) });
         }
     }
@@ -439,6 +436,8 @@ struct Layout {
     gap: f32,
     /// 0..1: how far the newest seam has torn open (grows out from the centre).
     tear: f32,
+    /// Gap added on the drum hits (not smoothed, so it lands on the kick).
+    pulse: f32,
 }
 
 /// Clip a convex polygon by the half-plane n·p >= d.
@@ -560,7 +559,6 @@ struct CamCues {
     /// (turn upside down, turn back)
     flips: Vec<(f64, f64)>,
     falls: Vec<f64>,
-    wobbles: Vec<f64>,
     whips: Vec<(f64, f32)>,
     side: Vec<f64>,
     sinks: Vec<f64>,
@@ -582,7 +580,6 @@ fn cam_cues(lines: &[Line], off: f64, beat: f64) -> CamCues {
                 c.flips.push((t - 0.12, back));
             }
             "fell" => c.falls.push(*t),
-            "unstable" => c.wobbles.push(*t),
             "quick" | "hit" => c.whips.push((*t, if w == "hit" { -1.0 } else { 1.0 })),
             "trick" => c.whips.push((*t, 1.0)),
             "side" => c.side.push(*t),
@@ -656,7 +653,7 @@ fn lyr_layout(g: &Gfx) -> (f32, f32, f32, f32, f32) {
         // 9:16: the sky is tall — everything moves down into it.
         (440.0, 345.0, 560.0, 250.0, 820.0)
     } else {
-        (196.0, 112.0, 205.0, 70.0, 270.0)
+        (196.0, 112.0, 205.0, 70.0, 336.0)
     }
 }
 
@@ -683,6 +680,10 @@ pub struct SplitLayer {
     spectrum: [f32; BANDS],
     bass: f32,
     kick: f32,
+    kick_i: usize,
+    /// Catches: flash envelope (0..1) and which side it came from.
+    hit: f32,
+    hit_side: f32,
     snare: f32,
     hat: f32,
     energy: f32,
@@ -704,6 +705,18 @@ pub struct SplitLayer {
     /// Smoothed layout values (seam angle, offset, gap).
     seam_angle: f32,
     seam_gap: f32,
+    /// Which sky: 0 vivid blue, 1 the real night sky.
+    photo: f32,
+    /// Layout transition (part or pane count changed): when, and the values it came from.
+    lay_key: (u8, usize),
+    lay_t: f64,
+    lay_from: (f32, f32),
+    /// Last drum hit: time and strength.
+    kick_t: f64,
+    kick_s: f32,
+    /// "Give in when you come online" / "just send the invite": the screen cracks, then splits.
+    online_t: f64,
+    invite_t: f64,
     frost: f32,
     night: f32,
     kw: Vec<(f64, Kw)>,
@@ -722,6 +735,9 @@ pub struct SplitLayer {
     frost_lines: Vec<(Vec2, Vec2, f32)>,
     /// Song time of the first recorded frame (the edit's hook runs on video time).
     edit_t0: std::cell::Cell<Option<f64>>,
+    /// The court's far edge in upright screen space this frame (gap effects stop there).
+    far_edge: std::cell::Cell<(Vec2, Vec2)>,
+
 }
 
 impl SplitLayer {
@@ -732,6 +748,10 @@ impl SplitLayer {
         let between_ts = words_of("between");
         let temp_ts = words_of("temperature");
         let last_end = lines.last().map(|l| l.end).unwrap_or(f64::MAX);
+        let spb = 60.0 / entry.meta.bpm.max(1.0);
+        let bar_t = |b: f64| entry.meta.offset + b * spb * 4.0;
+        let online_t = kw.iter().find(|(_, k)| *k == Kw::Online).map(|(t, _)| *t).filter(|t| *t < bar_t(19.9)).unwrap_or(bar_t(14.0));
+        let invite_t = words_of("invite").into_iter().find(|t| *t > bar_t(15.0)).filter(|t| *t < bar_t(20.5)).unwrap_or(bar_t(19.5));
         let cam = cam_cues(&lines, entry.meta.offset, 60.0 / entry.meta.bpm.max(1.0));
         let add_b = BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::One);
         // Glyph warm-up: every face at the raster sizes the lyrics use.
@@ -753,6 +773,9 @@ impl SplitLayer {
             spectrum: [0.0; BANDS],
             bass: 0.0,
             kick: 0.0,
+            kick_i: 0,
+            hit: 0.0,
+            hit_side: 0.0,
             snare: 0.0,
             hat: 0.0,
             energy: 0.0,
@@ -783,6 +806,14 @@ impl SplitLayer {
             last_bar: i64::MIN,
             seam_angle: 0.0,
             seam_gap: 0.0,
+            photo: 1.0,
+            lay_key: (255, 0),
+            lay_t: -100.0,
+            lay_from: (0.0, 0.0),
+            kick_t: -100.0,
+            kick_s: 0.0,
+            online_t,
+            invite_t,
             frost: 0.0,
             night: 0.0,
             kw,
@@ -797,6 +828,8 @@ impl SplitLayer {
             on_t: -100.0,
             frost_lines: build_frost(),
             edit_t0: std::cell::Cell::new(None),
+            far_edge: std::cell::Cell::new((Vec2::ZERO, Vec2::X)),
+
         }
     }
 
@@ -887,14 +920,6 @@ impl SplitLayer {
                 roll += if i % 2 == 0 { 9.0 } else { -9.0 } * env;
             }
         }
-        // "unstable": a wobble.
-        for w in &c.wobbles {
-            let d = since(*w);
-            if (0.0..1.8).contains(&d) {
-                roll += 9.0 * (d * 13.0).sin() * (1.0 - d / 1.8);
-                yaw += 0.05 * (d * 9.0).cos() * (1.0 - d / 1.8);
-            }
-        }
         // "too quick to hit, don't miss a trick": whips.
         for (w, dir) in &c.whips {
             let d = since(*w);
@@ -945,7 +970,7 @@ impl SplitLayer {
         super::visualizer::CamFx { yaw: yaw * amp, lift: lift * amp, dolly: dolly * amp, roll, flip }
     }
 
-    pub fn update(&mut self, dt: f32, t: f64, song: &LoadedSong, _show: &Show, beat_len: f64, offset: f64) {
+    pub fn update(&mut self, dt: f32, t: f64, song: &LoadedSong, show: &Show, beat_len: f64, offset: f64) {
         let t = t.max(0.0);
         self.t = t;
         self.beat = beat_len;
@@ -956,11 +981,43 @@ impl SplitLayer {
         for (o, v) in self.spectrum.iter_mut().zip(sp.iter()) {
             *o = if *v > *o { damp(*o, *v, 40.0, dt) } else { damp(*o, *v, 8.0, dt) };
         }
-        let kick = a.low_max(t, 0.03);
-        self.kick = if kick > self.kick { kick } else { damp(self.kick, 0.0, 7.0, dt) };
-        self.bass = damp(self.bass, kick, 10.0, dt);
-        let sn = a.onset_max(t, 0.03);
-        self.snare = if sn > self.snare { sn } else { damp(self.snare, 0.0, 8.0, dt) };
+        // Pulses lock to the drum hits on the beat grid (show.json), not to the smeared audio
+        // envelope: they land exactly with the kicks and the balls.
+        let (kick, kick_new) = if show.kicks.is_empty() {
+            (a.low_max(t, 0.03), false)
+        } else {
+            let i = show.kicks.partition_point(|k| k.0 <= t);
+            let new = i != self.kick_i;
+            self.kick_i = i;
+            if i == 0 {
+                (0.0, false)
+            } else {
+                let (kt, ks) = show.kicks[i - 1];
+                self.kick_t = kt;
+                self.kick_s = ks;
+                let d = (t - kt) as f32;
+                self.bass = ks.powf(0.6) * (-d * 3.2).exp();
+                (ks.powf(0.6) * (-d * 7.0).exp(), new)
+            }
+        };
+        if show.kicks.is_empty() {
+            self.kick = if kick > self.kick { kick } else { damp(self.kick, 0.0, 7.0, dt) };
+            self.bass = damp(self.bass, kick, 10.0, dt);
+        } else {
+            self.kick = kick;
+        }
+        let sn = if show.snares.is_empty() {
+            a.onset_max(t, 0.03)
+        } else {
+            let i = show.snares.partition_point(|k| k.0 <= t);
+            if i == 0 {
+                0.0
+            } else {
+                let (st, ss) = show.snares[i - 1];
+                ss.powf(0.6) * (-(t - st) as f32 * 8.0).exp()
+            }
+        };
+        self.snare = if show.snares.is_empty() && sn <= self.snare { damp(self.snare, 0.0, 8.0, dt) } else { sn };
         let hat = a.high_max(t, 0.03);
         self.hat = if hat > self.hat { hat } else { damp(self.hat, 0.0, 12.0, dt) };
         self.energy = damp(self.energy, a.intensity_at(t), 3.0, dt);
@@ -969,11 +1026,20 @@ impl SplitLayer {
         let loud = matches!(part, Part::Chorus | Part::Post | Part::Outro | Part::Verse2);
         self.color_amt = damp(self.color_amt, if loud { 1.0 } else { 0.0 }, 3.0, dt);
         self.night = damp(self.night, if matches!(part, Part::Refrain | Part::Bridge) { 1.0 } else { 0.0 }, 1.5, dt);
+        // The real night sky for the quiet parts, the vivid blue one when the song opens up.
+        let photo = match part {
+            Part::Intro | Part::Refrain | Part::Bridge | Part::Tail => 1.0,
+            Part::Pre => 0.35 * k,
+            Part::Rise => 1.0 - k,
+            _ => 0.0,
+        };
+        self.photo = damp(self.photo, photo, 1.4, dt);
         // "When the temperature's dropping": ice for the next few bars (bridge and outro).
         let frost_on = self.temp_ts.iter().any(|tt| t >= *tt - 0.3 && t < *tt + 7.5);
         let _ = k;
         self.frost = damp(self.frost, if frost_on { 1.0 } else { 0.0 }, if frost_on { 1.4 } else { 0.7 }, dt);
         self.flash = (self.flash - dt * 2.2).max(0.0);
+        self.hit = (self.hit - dt * 3.5).max(0.0);
         self.slam = (self.slam - dt * 3.0).max(0.0);
         let bi = bar.floor() as i64;
         if bi != self.last_bar {
@@ -999,8 +1065,8 @@ impl SplitLayer {
         let _ = (r, u);
         let want = 140 + (self.energy * 160.0) as usize;
         let mut spawn = if self.motes.len() < want { 3 } else { 0 };
-        if kick > 0.8 && self.kick >= kick - 0.01 {
-            spawn += (6.0 * kick) as usize;
+        if kick_new && kick > 0.5 {
+            spawn += (8.0 * kick) as usize;
         }
         for _ in 0..spawn {
             let kind = if self.frost > 0.4 && self.rng.chance(0.7) { 2 } else if self.rng.chance(0.55) { 0 } else { 1 };
@@ -1026,18 +1092,54 @@ impl SplitLayer {
             };
             self.motes.push(Mote { pos, vel, size: self.rng.range(0.05, 0.16) * if kind == 1 { 1.4 } else { 1.0 }, life: 0.0, max, col, kind });
         }
+        // Feather rain when the song is loud.
+        let rain = (self.color_amt * (1.0 - self.night) * 26.0 * dt * (1.0 + self.energy)) as f64;
+        let mut n_rain = rain.floor() as usize + if self.rng.f32() < rain.fract() as f32 { 1 } else { 0 };
+        if self.motes.len() > 700 {
+            n_rain = 0;
+        }
+        for _ in 0..n_rain {
+            let pos = vec3(self.rng.range(-30.0, 30.0), self.rng.range(20.0, 28.0), self.rng.range(-24.0, 14.0));
+            let vel = vec3(self.rng.range(-0.8, 0.8), self.rng.range(-3.2, -1.6), self.rng.range(-0.3, 0.3));
+            let col = mix(if pos.x < 0.0 { P1 } else { P2 }, ICE, self.rng.range(0.2, 0.7));
+            self.motes.push(Mote { pos, vel, size: self.rng.range(0.07, 0.14), life: 0.0, max: self.rng.range(6.0, 10.0), col, kind: 3 });
+        }
         for m in self.motes.iter_mut() {
             m.life += dt;
             m.pos += m.vel * dt;
             if m.kind == 0 {
                 m.pos.x += (m.life * 1.3 + m.max).sin() * 0.4 * dt;
             }
+            if m.kind == 3 {
+                // Flutter.
+                m.pos.x += (m.life * 1.9 + m.max * 2.0).sin() * 1.4 * dt;
+                m.pos.z += (m.life * 1.4 + m.max).cos() * 0.8 * dt;
+            }
         }
         self.motes.retain(|m| m.life < m.max);
         // Seam motion (smoothed).
+        // Seam motion: exact (it is already eased and on the beat), blended only when the
+        // part or the pane count changes.
         let lay = self.layout_raw(t);
-        self.seam_angle = damp(self.seam_angle, lay.angle, 6.0, dt);
-        self.seam_gap = damp(self.seam_gap, lay.gap, 8.0, dt);
+        let key = (part as u8, lay.n);
+        if key != self.lay_key {
+            if self.lay_key.0 != 255 {
+                self.lay_from = (self.seam_angle, self.seam_gap);
+                self.lay_t = t;
+            }
+            self.lay_key = key;
+        }
+        let e = ease_in_out_cubic(clamp01(((t - self.lay_t) / 0.45) as f32));
+        let mut from_a = self.lay_from.0;
+        // Turn the short way.
+        while from_a - lay.angle > PI {
+            from_a -= 2.0 * PI;
+        }
+        while lay.angle - from_a > PI {
+            from_a += 2.0 * PI;
+        }
+        self.seam_angle = lerp(from_a, lay.angle, e);
+        self.seam_gap = lerp(self.lay_from.1, lay.gap, e);
     }
 
     pub fn warm_step(&mut self, g: &Gfx, budget_ms: f32) {
@@ -1072,37 +1174,46 @@ impl SplitLayer {
         let (part, a, _b, k) = part_at(bar);
         let beat_in_bar = (bar.fract() * 4.0).floor();
         let tt = t as f32;
-        let mut l = Layout { n: 2, angle: 0.0, off: Vec2::ZERO, gap: 6.0, tear: 1.0 };
+        let mut l = Layout { n: 2, angle: 0.0, off: Vec2::ZERO, gap: 6.0, tear: 1.0, pulse: 0.0 };
         match part {
-            Part::Intro => {
-                // The seam draws itself down the middle in the first bar, panes open.
-                l.n = 2;
-                l.tear = ease_in_out_cubic(clamp01((bar - 0.25) / 1.0));
-                l.angle = 0.06 * (tt * 0.4).sin();
-                l.gap = 4.0 + 10.0 * clamp01(bar / 2.0) * (1.0 - clamp01((bar - 4.0) / 1.0));
-            }
-            Part::Verse => {
-                l.angle = 0.1 * (tt * 0.35).sin();
-                l.off = vec2(60.0 * (tt * 0.27).sin(), 0.0);
-                l.gap = 6.0 + 6.0 * self.kick;
+            Part::Intro | Part::Verse => {
+                // Alone: one screen.
+                l.n = 1;
             }
             Part::Pre => {
-                // Tension: the seam leans further each phrase and kicks with the snare.
-                l.angle = (0.08 + 0.14 * k) * (tt * 0.5).sin();
-                l.off = vec2(80.0 * (tt * 0.31).sin() * k, 0.0);
-                l.gap = 6.0 + 10.0 * self.snare * k;
+                // "...when you come online": a crack flickers across the screen and heals;
+                // "just send the invite": the screen tears open for the first time.
+                l.n = 1;
+                l.angle = 0.05 * (tt * 0.5).sin();
+                let d = (t - self.online_t) as f32;
+                if (0.0..0.9).contains(&d) {
+                    l.n = 2;
+                    l.tear = ease_out_cubic(clamp01(d / 0.12)) * (1.0 - ease_in_cubic(clamp01((d - 0.35) / 0.55)));
+                    l.gap = 2.0;
+                    l.angle = 0.12;
+                }
+                if t >= self.invite_t {
+                    l.n = 2;
+                    l.tear = ease_out_cubic(clamp01(((t - self.invite_t) as f32) / 0.4));
+                    l.angle = 0.0;
+                    l.gap = 4.0;
+                    l.pulse = 8.0 * self.kick;
+                }
             }
             Part::Verse2 => {
                 // "On the other side": a horizontal seam that flips the players every two bars.
                 let flips = ((bar - a) / 2.0).floor();
                 let whip = ease_out_back(clamp01(((bar - a) / 2.0).fract() * 8.0));
                 l.angle = PI * 0.5 + (flips - 1.0 + whip) * PI;
-                l.gap = 5.0 + 8.0 * self.kick;
+                l.gap = 5.0;
+                l.pulse = 8.0 * self.kick;
             }
             Part::Refrain => {
-                // Waiting for player 2: the panes drift apart, a dark gap opens between them.
+                // Waiting for player 2: the panes drift apart, the gap between them carries
+                // the link (see draw_gap).
                 l.angle = 0.08 * (tt * 0.25).sin();
                 l.gap = 30.0 + 120.0 * ease_in_out_cubic(clamp01(k * 3.0)) * (1.0 - ease_in_cubic(clamp01((k - 0.8) * 5.0)));
+                l.pulse = 10.0 * self.kick;
             }
             Part::Build => {
                 l.angle = 0.25 * (tt * 9.0).sin() * k;
@@ -1110,7 +1221,14 @@ impl SplitLayer {
                 l.off = vec2((tt * 31.0).sin() * 12.0 * k, 0.0);
             }
             Part::Chorus => {
+                // First chorus: one big wide shot. Second: both players, side by side.
                 l.n = 1;
+                if a > 40.0 {
+                    l.n = 2;
+                    l.tear = ease_out_cubic(clamp01((bar - a) * 4.0));
+                    l.gap = 4.0;
+                    l.pulse = 9.0 * self.kick;
+                }
             }
             Part::Post => {
                 // The seam turns a quarter each bar like a clock hand.
@@ -1119,7 +1237,8 @@ impl SplitLayer {
                 l.n = 2;
                 l.angle = (bi + tw) * PI * 0.25;
                 l.tear = ease_out_cubic(clamp01((bar - a) * 2.0));
-                l.gap = 5.0 + 8.0 * self.kick;
+                l.gap = 5.0;
+                l.pulse = 8.0 * self.kick;
             }
             Part::Bridge | Part::Rise | Part::Outro => {
                 // "...stuck in between": the seam appears and freezes mid-screen; then each
@@ -1140,7 +1259,8 @@ impl SplitLayer {
                     if t >= *c {
                         l.n = 2 + i;
                         l.tear = ease_out_cubic(clamp01(((t - c) as f32) / 0.35));
-                        l.gap = 5.0 + 10.0 * self.kick;
+                        l.gap = 5.0;
+                        l.pulse = 10.0 * self.kick;
                     }
                 }
                 if l.n >= 2 && t >= cues[0] {
@@ -1181,10 +1301,21 @@ impl SplitLayer {
         l
     }
 
+    /// How far the world banks with the lane (radians): about a fifth of the lane's roll,
+    /// never past 12° (full barrel rolls stay on the lane).
+    fn world_tilt(&self) -> f32 {
+        // The lane's turn on screen (clockwise), read off its far edge. Periodic, so a barrel
+        // roll on the lane rocks the world smoothly and ends level.
+        let (e0, e1) = self.far_edge.get();
+        let d = e1 - e0;
+        let ang = d.y.atan2(d.x);
+        12f32.to_radians() * ang.sin()
+    }
+
     fn layout(&self) -> Layout {
         let mut l = self.layout_raw(self.t);
-        l.angle = self.seam_angle;
-        l.gap = self.seam_gap.max(0.0);
+        l.angle = self.seam_angle + self.world_tilt() * TILT_SEAM;
+        l.gap = (self.seam_gap + l.pulse).max(0.0);
         l
     }
 
@@ -1197,11 +1328,34 @@ impl SplitLayer {
         let side = if who % 2 == 0 { -1.0 } else { 1.0 };
         let punch = self.slam * 0.07 + self.kick * 0.02 * self.color_amt;
         let mut r = match (part, n) {
+            (Part::Intro, 1) => {
+                // Crane up off the floor: the wings rise into frame, the halo last.
+                let k = ease_in_out_cubic(clamp01((bar + 0.5) / 3.8));
+                let ang = 0.12 * (t * 0.2).sin();
+                let dist = lerp(50.0, 34.0, k);
+                Rig { pos: vec3(ang.sin() * dist, lerp(0.5, 4.4, k), ang.cos() * dist), target: vec3(0.0, lerp(7.5, 3.8, k), 0.0), roll: 0.03 * (t * 0.3).sin(), fov: 0.9 }
+            }
+            (Part::Verse, 1) => {
+                // A slow orbit; each phrase (two bars) swings it the other way.
+                let since = bar - a;
+                let ang = 0.42 * (since * PI / 4.0).sin() + 0.06 * (t * 0.3).sin();
+                let dist = 31.0 + 3.0 * (t * 0.13).cos();
+                let h = 3.4 + 1.4 * (t * 0.17).sin();
+                Rig { pos: vec3(ang.sin() * dist, h, ang.cos() * dist), target: vec3(0.0, 3.9, 0.0), roll: -ang * 0.08, fov: 0.88 }
+            }
+            (Part::Pre, _) if self.t < self.invite_t => {
+                // Tension: dolly in low, looking up at the halo.
+                let ang = 0.18 * (t * 0.22).sin();
+                let dist = lerp(36.0, 22.0, ease_in_out_cubic(k));
+                let h = lerp(3.0, 1.4, k);
+                Rig { pos: vec3(ang.sin() * dist, h, ang.cos() * dist), target: vec3(0.0, lerp(4.0, 5.6, k), 0.0), roll: 0.04 * (t * 0.5).sin() * k, fov: 0.9 }
+            }
             (Part::Chorus, _) | (_, 1) => {
                 // One wide camera. Chorus: a slow orbit; on the drop it rushes in through the halo.
+                // Second chorus (split): each player's camera swung out to their side.
                 let since = bar - a;
                 let rush = if part == Part::Chorus { 1.0 - ease_out_cubic(clamp01(since * 0.75)) } else { 0.0 };
-                let ang = (t * 0.11).sin() * 0.5 + since * 0.035;
+                let ang = (t * 0.11).sin() * 0.5 + since * 0.035 + if n >= 2 { side * 0.42 } else { 0.0 };
                 let dist = 38.0 + 2.0 * (t * 0.27).sin() + 26.0 * rush;
                 let h = 4.6 + 1.6 * (t * 0.17).sin() + 6.0 * rush;
                 Rig { pos: vec3(ang.sin() * dist, h, ang.cos() * dist), target: vec3(0.0, 3.0 + 2.0 * rush, 0.0), roll: (t * 0.21).sin() * 0.05, fov: 0.86 }
@@ -1238,6 +1392,8 @@ impl SplitLayer {
             }
         };
         r.fov *= 1.0 - punch;
+        // Bank with the lane.
+        r.roll += self.world_tilt() * TILT_ROLL;
         // Kick shake.
         r.pos += vec3((t * 41.0).sin(), (t * 37.0).cos(), 0.0) * 0.08 * self.kick * self.color_amt;
         r
@@ -1260,7 +1416,8 @@ impl SplitLayer {
         };
         let open = if part == Part::Chorus && bar - a < 1.0 { lerp(0.4, 1.0, ease_out_back(clamp01((bar - a) * 2.0))) } else { open };
         let flap_amp = 0.04 + 0.1 * self.color_amt;
-        let flap = (beat_ph * PI).sin() * flap_amp + self.kick * 0.03 * self.color_amt;
+        // A slow breath, and a beat of the wings on every kick.
+        let flap = (beat_ph * PI * 0.5).sin() * flap_amp * 0.5 + self.kick * (0.03 + 0.06 * self.color_amt);
         (open, flap)
     }
 
@@ -1301,16 +1458,13 @@ impl SplitLayer {
         v.push(Placed { model: TV2, pos: vec3(24.0, 5.5 + bob(2.0, 0.6), -18.0), rot: vec3(0.05, -0.9, 0.04 * (t * 0.3).sin()), scale: 7.5, tint: hex(0xc8d4ff), rim: alpha(P2, 0.9), emissive: 0.05 });
         v.push(Placed { model: TV1, pos: vec3(30.0, 21.0 + bob(3.0, 0.8), -52.0), rot: vec3(0.25 * (t * 0.13).sin(), -0.5 + t * 0.05, 0.2), scale: 6.0, tint: hex(0xb8c6ff), rim: alpha(CYAN, 0.6), emissive: 0.05 });
         // Moon rocks drifting in the dark.
-        let rocks: [(f32, f32, f32, f32, usize); 9] = [
+        // (Only low and to the sides: the sky over the wings stays clear.)
+        let rocks: [(f32, f32, f32, f32, usize); 5] = [
             (-38.0, 12.0, -40.0, 9.0, ROCK_A),
             (36.0, 16.0, -44.0, 11.0, ROCK_B),
             (-48.0, 3.0, -2.0, 7.0, ROCK_A),
             (50.0, 9.0, 6.0, 8.0, ROCK_A),
-            (14.0, 24.0, -60.0, 12.0, ROCK_B),
-            (-20.0, 28.0, -64.0, 10.0, ROCK_A),
             (40.0, 2.0, -26.0, 6.0, ROCK_B),
-            (-6.0, 32.0, -38.0, 5.0, ROCK_A),
-            (24.0, 30.0, -30.0, 4.0, ROCK_B),
         ];
         for (i, (x, y, z, sc, m)) in rocks.iter().enumerate() {
             let ph = i as f32 * 1.7;
@@ -1329,7 +1483,6 @@ impl SplitLayer {
 
     fn render_pane(&self, g: &Gfx, rt: &RenderTarget, rig: &Rig, aspect: f32, who: usize) {
         let cam = rig.cam(aspect, Some(rt.render_pass.clone()));
-        let beat_ph = ((self.t - self.off) / self.beat) as f32;
         let (open, flap) = self.wing_flap();
         let base_of = |pc: Color| mix(mix(DEEP, COBALT, 0.5), pc, 0.25 + 0.25 * self.color_amt);
         // ---- GPU: sky, reflections, floor, props, glass wings (static buffers).
@@ -1341,7 +1494,8 @@ impl SplitLayer {
             energy: self.energy,
             color_amt: self.color_amt,
             night: self.night,
-            beat_wave_z: 30.0 - beat_ph.rem_euclid(1.0) * 60.0,
+            // The floor wave leaves the wings on each kick and rolls out toward the camera.
+            beat_wave_z: -6.0 + ((self.t - self.kick_t) / self.beat) as f32 * 40.0,
             sky_yaw: 0.08 + self.t as f32 * 0.0012,
             p1: P1,
             p2: P2,
@@ -1350,6 +1504,8 @@ impl SplitLayer {
             wing_base: [base_of(P1), base_of(P2)],
             wing_tip: mix(CYAN, ICE, 0.6),
             light: vec3((self.t as f32 * 0.4).sin() * 6.0, 14.0, 8.0),
+            photo: self.photo,
+            hit: self.hit,
         };
         if let Some(gpu) = &self.gpu {
             gpu.draw(rt.render_pass.raw_miniquad_id(), &frame, &self.scene_models());
@@ -1396,10 +1552,67 @@ impl SplitLayer {
                 prev = Some(q);
             }
         }
+        // God rays from the halo when the song opens up (choruses, outro), surging on kicks.
+        let rays = self.color_amt * (1.0 - self.night);
+        if rays > 0.02 {
+            let n_r = 18;
+            for i in 0..n_r {
+                let h = hash01(i as u64, 77);
+                let a = i as f32 / n_r as f32 * TAU + self.t as f32 * (0.04 + 0.03 * h) * if i % 2 == 0 { 1.0 } else { -1.0 };
+                let d = right * a.cos() + upv * a.sin();
+                let nrm = right * (-a.sin()) + upv * a.cos();
+                let len = 26.0 + 22.0 * h;
+                let (w0, w1) = (0.3, 2.2 + 3.0 * h);
+                let p0 = halo_c + d * 3.5;
+                let p1 = halo_c + d * len;
+                let al = rays * (0.035 + 0.035 * h) * (0.6 + 0.9 * self.kick + 0.6 * self.hit);
+                let c0 = alpha(mix(ICE, if i % 2 == 0 { P1 } else { P2 }, 0.4), al);
+                let c1 = alpha(c0, 0.0);
+                edge.quad([p0 - nrm * w0, p0 + nrm * w0, p1 + nrm * w1, p1 - nrm * w1], [c0, c0, c1, c1]);
+            }
+        }
+        // Drops: a shockwave rolls out across the floor from under the wings, a ring leaves the halo.
+        for b in [28.0f32, 52.0, 83.0] {
+            let d = (self.t - self.time_of_bar(b)) as f32;
+            if !(0.0..1.8).contains(&d) {
+                continue;
+            }
+            let f = 1.0 - d / 1.8;
+            let r = 2.0 + d * 70.0;
+            let segs = 72;
+            for i in 0..segs {
+                let a0 = i as f32 / segs as f32 * TAU;
+                let a1 = (i + 1) as f32 / segs as f32 * TAU;
+                let (p0, p1) = (vec3(a0.cos() * r, 0.08, a0.sin() * r), vec3(a1.cos() * r, 0.08, a1.sin() * r));
+                let w = 1.2 + 3.0 * f;
+                let (q0, q1) = (vec3(a0.cos() * (r - w), 0.08, a0.sin() * (r - w)), vec3(a1.cos() * (r - w), 0.08, a1.sin() * (r - w)));
+                let c = alpha(mix(ICE, CYAN, 0.4), 0.6 * f * f);
+                let z = alpha(c, 0.0);
+                edge.quad([p0, p1, q1, q0], [c, c, z, z]);
+            }
+            let hr2 = hr + d * 22.0;
+            for i in 0..segs {
+                let a0 = i as f32 / segs as f32 * TAU;
+                let a1 = (i + 1) as f32 / segs as f32 * TAU;
+                let c = alpha(ICE, 0.7 * f * f);
+                edge.line(ring_p(a0, hr2), ring_p(a1, hr2), 0.25 + 0.6 * f, c, c, eye);
+            }
+        }
+        // Feather rain (choruses, outro): glass blades tumbling down through the light.
+        for m in self.motes.iter().filter(|m| m.kind == 3) {
+            let life = m.life / m.max;
+            let fade = (life * 5.0).min(1.0) * (1.0 - life).powf(0.7);
+            let th = m.life * (1.2 + m.size * 4.0) + m.max * 3.0;
+            let ax = (right * th.cos() + upv * th.sin()) * (m.size * 9.0);
+            let bx = (right * (-th.sin()) + upv * th.cos()) * (m.size * 1.6);
+            let c = alpha(m.col, 0.55 * fade);
+            let tipc = alpha(ICE, 0.85 * fade);
+            edge.quad([m.pos - ax, m.pos - bx, m.pos + ax, m.pos + bx], [alpha(c, 0.1 * fade), c, tipc, c]);
+        }
         edge.flush();
         // Motes + orbs.
         let mut mb = Batch::new(Some(g.tex_glow.clone()));
-        for m in &self.motes {
+        for m in self.motes.iter().filter(|m| m.kind != 3) {
             let life = m.life / m.max;
             let fade = (life * 6.0).min(1.0) * (1.0 - life).powf(0.8);
             let c = alpha(m.col, fade * if m.kind == 1 { 0.9 } else { 0.7 });
@@ -1408,9 +1621,9 @@ impl SplitLayer {
         }
         for s in [-1.0f32, 1.0] {
             let tip = self.wing_point(s, bone(1.0), open, flap);
-            mb.sprite(tip, 1.4 + 1.0 * self.kick, alpha(if s < 0.0 { P1 } else { P2 }, 0.7), right, upv);
+            mb.sprite(tip, 1.1 + 0.8 * self.kick, alpha(if s < 0.0 { P1 } else { P2 }, 0.45), right, upv);
         }
-        mb.sprite(halo_c, 2.4 + 1.4 * self.bass, alpha(ICE, 0.22 + 0.3 * self.color_amt), right, upv);
+        mb.sprite(halo_c, 2.4 + 1.4 * self.bass, alpha(ICE, 0.16 + 0.16 * self.color_amt), right, upv);
         mb.flush();
         gl_use_default_material();
         let _ = (who, g);
@@ -1448,6 +1661,8 @@ impl SplitLayer {
             return;
         }
         let (vw, vh) = (g.vw, g.vh);
+        // The court's far edge in upright space (gap effects stop there; the world banks with it).
+        self.far_edge.set((g.lane_to_upright(_proj(vec3(-1.08, 0.0, 3.3)).0), g.lane_to_upright(_proj(vec3(1.08, 0.0, 3.3)).0)));
         let lay = self.layout();
         let (panes, seams) = panes_for(&lay, vw, vh);
         for p in &panes {
@@ -1495,6 +1710,12 @@ impl SplitLayer {
         // Seams: white-hot core + coloured glow + sparks where they meet.
         // Balls spawn at the far end of the court: keep that spot clear of seam light.
         let spawn = _proj(vec3(0.0, 0.2, 3.3)).0;
+        if lay.gap > 8.0 {
+            for (a, b) in &seams {
+                self.draw_gap_static(g, *a, *b, lay.gap, 0.55);
+                self.draw_gap(g, *a, *b, lay.gap, spawn, 1.0);
+            }
+        }
         g.additive(true);
         for (a, b) in &seams {
             let dir = (*b - *a).normalize_or_zero();
@@ -1512,6 +1733,29 @@ impl SplitLayer {
                     for (col, ww, al) in [(P1, w * 6.0, 0.1), (P2, w * 2.5, 0.18), (ICE, w, 0.7)] {
                         let o = nrm * ww * 0.5;
                         draw::quad([p0 - o, p1 - o, p1 + o, p0 + o], [alpha(col, al * k0), alpha(col, al * k1), alpha(col, al * k1), alpha(col, al * k0)]);
+                    }
+                }
+            }
+        }
+        // Where a seam is still tearing open, its fronts throw sparks.
+        if lay.n >= 2 && lay.tear > 0.01 && lay.tear < 0.995 {
+            let frame = (self.t * 40.0) as u64;
+            for (si, (a, b)) in seams.iter().enumerate() {
+                for (fi, p) in [*a, *b].iter().enumerate() {
+                    if p.x < -50.0 || p.x > vw + 50.0 || p.y < -50.0 || p.y > vh + 50.0 {
+                        continue;
+                    }
+                    let dir = (*b - *a).normalize_or_zero() * if fi == 0 { -1.0 } else { 1.0 };
+                    draw::glow_raw(g, *p, 90.0, alpha(mix(CYAN, WHITE, 0.6), 0.8));
+                    draw::glow_raw(g, *p, 26.0, alpha(WHITE, 1.0));
+                    for k in 0..14u64 {
+                        let h1 = hash01(frame * 31 + k + si as u64 * 7, fi as u64 + 1);
+                        let h2 = hash01(frame * 17 + k * 3, fi as u64 + 5);
+                        let ang = dir.y.atan2(dir.x) + (h1 - 0.5) * 2.6;
+                        let len = 20.0 + 90.0 * h2;
+                        let q = *p + vec2(ang.cos(), ang.sin()) * len;
+                        let col = if k % 2 == 0 { P1 } else { P2 };
+                        draw_line(p.x, p.y, q.x, q.y, 1.5 + 1.5 * (1.0 - h2), alpha(mix(col, WHITE, 0.5), 0.8 * (1.0 - h2 * 0.5)));
                     }
                 }
             }
@@ -1556,6 +1800,293 @@ impl SplitLayer {
             draw::text_t(g, F::Disp(KRONA), r, vw / 2.0 + gap, y, 92.0, 0.06, alpha(P2, a), Align::Left);
             draw::text_t(g, F::Disp(PRESS), "SOUTH ARCADE", vw / 2.0, y + 80.0, 18.0, 0.4, alpha(ICE, a * 0.8), Align::Center);
         }
+    }
+
+    /// What lives in the dark between the panes: the link between the two players. A lit
+    /// channel, data packets running both ways (P1 down, P2 up), a ping on every kick and a
+    /// status line that reads along the seam.
+    fn draw_gap(&self, g: &Gfx, a: Vec2, b: Vec2, gap: f32, spawn: Vec2, amt: f32) {
+        let t = self.t;
+        let tt = t as f32;
+        let len = (b - a).length();
+        if len < 1.0 {
+            return;
+        }
+        let dir = (b - a) / len;
+        let nrm = vec2(-dir.y, dir.x);
+        let hw = gap * 0.5;
+        let k = clamp01((gap - 8.0) / 24.0) * amt;
+        let sky = self.above_lane(g);
+        let clear = |p: Vec2| smoothstep(60.0, 240.0, (p - spawn).length()) * if p.y > spawn.y { 0.5 } else { 1.0 } * sky(p);
+        let steps = 20;
+        g.additive(true);
+        // No fill: the channel stays dark. Only a faint breath down the middle on the kick.
+        let kick = self.kick;
+        for i in 0..steps {
+            let p0 = a + dir * (len * i as f32 / steps as f32);
+            let p1 = a + dir * (len * (i + 1) as f32 / steps as f32);
+            let (c0, c1) = (clear(p0), clear(p1));
+            let w = hw * 0.3;
+            let al = 0.09 * kick * k;
+            let (ca, cb) = (alpha(AZURE, al * c0), alpha(AZURE, al * c1));
+            let z = alpha(AZURE, 0.0);
+            draw::quad([p0 - nrm * w, p1 - nrm * w, p1, p0], [z, z, cb, ca]);
+            draw::quad([p0, p1, p1 + nrm * w, p0 + nrm * w], [ca, cb, z, z]);
+        }
+        // Scanlines drifting along the channel.
+        let sp = 11.0;
+        let shift = (tt * 24.0).rem_euclid(sp);
+        let mut d = -sp + shift;
+        while d < len {
+            let p = a + dir * d;
+            let c = clear(p);
+            if c > 0.05 {
+                draw_line((p - nrm * hw).x, (p - nrm * hw).y, (p + nrm * hw).x, (p + nrm * hw).y, 1.0, alpha(CYAN, 0.05 * k * c));
+            }
+            d += sp;
+        }
+        // Packets: two lanes, P1 flowing one way, P2 the other; faster on loud bars.
+        let speed = 0.9 + 1.4 * self.energy;
+        for lane in 0..2 {
+            let (col, sgn, off) = if lane == 0 { (P1, 1.0f32, -0.32) } else { (P2, -1.0, 0.32) };
+            for i in 0..14 {
+                let seed = hash01(i as u64 * 7 + lane as u64 * 101, 9);
+                let rate = (0.05 + 0.05 * hash01(i as u64 + lane as u64 * 31, 4)) * speed;
+                let s0 = (seed + tt * rate * sgn).rem_euclid(1.0);
+                let pl = (18.0 + 50.0 * hash01(i as u64 * 3 + lane as u64, 5)) * (1.0 + 0.6 * kick);
+                let p = a + dir * (s0 * len);
+                let q = p + dir * (pl * sgn);
+                let c = clear(p) * smoothstep(0.0, 0.08, s0) * smoothstep(0.0, 0.08, 1.0 - s0);
+                if c < 0.02 {
+                    continue;
+                }
+                let o = nrm * (hw * off + (hash01(i as u64, 6) - 0.5) * hw * 0.3);
+                let w = (1.6 + 1.6 * hash01(i as u64, 8)) * (0.6 + 0.4 * k);
+                let (pa, pb) = (p + o, q + o);
+                let head = if sgn > 0.0 { pb } else { pa };
+                draw::quad([pa - nrm * w, pb - nrm * w, pb + nrm * w, pa + nrm * w], [alpha(col, 0.0), alpha(col, 0.75 * c * k), alpha(col, 0.75 * c * k), alpha(col, 0.0)]);
+                draw::glow_raw(g, head, 9.0 + 8.0 * kick, alpha(mix(col, WHITE, 0.5), 0.35 * c * k));
+            }
+        }
+        // Ping on the kick: a ring of light runs out from the middle both ways.
+        let pd = (t - self.kick_t) as f32;
+        if (0.0..0.55).contains(&pd) {
+            let mid = (a + b) * 0.5;
+            let f = 1.0 - pd / 0.55;
+            for sgn in [-1.0f32, 1.0] {
+                let p = mid + dir * (sgn * pd * 1500.0);
+                let c = clear(p);
+                let w = 26.0;
+                let al = 0.55 * f * f * self.kick_s.powf(0.5) * k * c;
+                draw::quad([p - nrm * hw - dir * w, p - nrm * hw + dir * w, p + nrm * hw + dir * w, p + nrm * hw - dir * w], [alpha(ICE, 0.0), alpha(ICE, al), alpha(ICE, al), alpha(ICE, 0.0)]);
+            }
+        }
+        g.additive(false);
+        // Status line reading along the seam (needs room).
+        if gap > 34.0 {
+            let bar = self.bar_f(t);
+            let msg = if bar < 27.0 {
+                "WAITING FOR PLAYER 2"
+            } else if bar < 28.0 {
+                "CONNECTING"
+            } else if bar < 51.0 {
+                "PLAYER 2 IS TYPING"
+            } else {
+                "CONNECTING"
+            };
+            let dots = ".".repeat(((tt * 2.0) as usize) % 4);
+            let line = format!("{msg}{dots}");
+            let rot = dir.y.atan2(dir.x);
+            let size = (gap * 0.32).clamp(12.0, 20.0);
+            let step = 420.0;
+            let scroll = (tt * 40.0).rem_euclid(step);
+            let al = 0.45 * clamp01((gap - 34.0) / 20.0);
+            let mut d = scroll - step;
+            while d < len + step {
+                let p = a + dir * d;
+                let c = clear(p);
+                if c > 0.05 {
+                    let blink = if ((tt * 2.0) as i32) % 2 == 0 { 1.0 } else { 0.8 };
+                    draw::text_rot(g, F::Disp(PRESS), &line, p.x, p.y, size, rot, alpha(ICE, al * c * blink));
+                }
+                d += step;
+            }
+        }
+    }
+
+    /// TV static filling the gap between the panes while the signal is lost (the eclipse):
+    /// blue-tinted snow, a rolling bright bar, torn rows, a flare on every kick. Cut off where
+    /// the court begins so it never runs over the lane.
+    /// 0 on and below the court's far edge (upright screen space), 1 in the sky above it.
+    fn above_lane(&self, g: &Gfx) -> impl Fn(Vec2) -> f32 {
+        let (e0, e1) = self.far_edge.get();
+        let d = (e1 - e0).normalize_or_zero();
+        let n = vec2(-d.y, d.x);
+        // Point the normal away from the lane (the paddle sits at the screen bottom).
+        let en = if n.dot(vec2(g.vw / 2.0, g.vh) - e0) > 0.0 { -n } else { n };
+        move |p: Vec2| smoothstep(-6.0, 34.0, en.dot(p - e0))
+    }
+
+    fn draw_gap_static(&self, g: &Gfx, a: Vec2, b: Vec2, gap: f32, amt: f32) {
+        let t = self.t;
+        let len = (b - a).length();
+        if len < 1.0 || amt < 0.02 {
+            return;
+        }
+        let dir = (b - a) / len;
+        let nrm = vec2(-dir.y, dir.x);
+        let hw = gap * 0.5;
+        let k = clamp01((gap - 8.0) / 16.0) * amt;
+        let sky = self.above_lane(g);
+        let cell = 7.0f32;
+        let cols = ((gap / cell).ceil() as i32).max(1);
+        let cw = gap / cols as f32;
+        let rows = (len / cell).ceil() as i32;
+        let frame = (t * 24.0) as u64;
+        let mut rng = Rng::new(frame * 2654435761 + 7);
+        let roll = ((t * 0.6).fract() as f32) * len;
+        let flare = self.kick;
+        for r in 0..rows {
+            let s0 = r as f32 * cell;
+            let mid = a + dir * (s0 + cell * 0.5);
+            let vis = sky(mid);
+            // Skip the rows over the lane, but keep the generator in step.
+            if vis <= 0.0 {
+                for _ in 0..cols {
+                    rng.f32();
+                }
+                continue;
+            }
+            let bar = (1.0 - ((s0 - roll).abs() / 60.0).min(1.0)).powf(2.0);
+            let torn = if rng.chance(0.04) { rng.range(-0.5, 0.5) * gap } else { 0.0 };
+            for c in 0..cols {
+                let v = rng.f32();
+                let lum = v * v * (0.55 + 0.45 * bar + 0.5 * flare);
+                if lum < 0.04 {
+                    continue;
+                }
+                let col = if v > 0.93 { mix(ICE, P2, rng.f32()) } else { mix(hex(0x2a4a8a), ICE, v) };
+                let x0 = -hw + c as f32 * cw + torn;
+                if x0 < -hw - 1.0 || x0 + cw > hw + 1.0 {
+                    continue;
+                }
+                let p = a + dir * s0 + nrm * x0;
+                let q = [p, p + nrm * cw, p + nrm * cw + dir * cell, p + dir * cell];
+                draw::quad(q, [alpha(col, lum * 0.8 * k * vis); 4]);
+            }
+        }
+        // Edge glow so the gap reads as a lit slot between two dead screens.
+        g.additive(true);
+        for side in [-1.0f32, 1.0] {
+            let steps = 16;
+            for i in 0..steps {
+                let p0 = a + dir * (len * i as f32 / steps as f32) + nrm * (side * hw);
+                let p1 = a + dir * (len * (i + 1) as f32 / steps as f32) + nrm * (side * hw);
+                let (v0, v1) = (sky(p0), sky(p1));
+                let w = 3.0 + 6.0 * flare;
+                let c = if side < 0.0 { P1 } else { P2 };
+                let al = (0.25 + 0.35 * flare) * k;
+                draw::quad([p0, p1, p1 - nrm * (side * w), p0 - nrm * (side * w)], [alpha(c, al * v0), alpha(c, al * v1), alpha(c, 0.0), alpha(c, 0.0)]);
+            }
+        }
+        g.additive(false);
+    }
+
+    /// A catch: the wings flare and shed a burst of feather light toward the camera from the
+    /// side the ball was on.
+    pub fn on_hit(&mut self, x: f32, strength: f32) {
+        self.hit = self.hit.max(strength);
+        let side = if x < 0.0 { -1.0 } else { 1.0 };
+        self.hit_side = side;
+        let n = (strength * 7.0) as usize;
+        for _ in 0..n {
+            let k = self.rng.range(0.3, 1.0);
+            let pos = vec3(side * lerp(2.0, 11.0, k), lerp(4.0, 11.0, k) + self.rng.range(-1.0, 1.0), self.rng.range(-1.0, 1.0));
+            let vel = vec3(side * self.rng.range(0.5, 3.0), self.rng.range(-0.5, 2.5), self.rng.range(2.0, 7.0));
+            let col = mix(if side < 0.0 { P1 } else { P2 }, ICE, self.rng.range(0.3, 0.9));
+            self.motes.push(Mote { pos, vel, size: self.rng.range(0.08, 0.2), life: 0.0, max: self.rng.range(0.6, 1.4), col, kind: 0 });
+        }
+    }
+
+    /// The "line balls": a chain's beads strung together by a beam of light, a spark running
+    /// along the string, the lead bead haloed.
+    pub fn draw_chain_links(&self, g: &Gfx, beads: &[(Vec2, f32, Color, f32, f64)], time: f32) {
+        g.additive(true);
+        for (i, w) in beads.windows(2).enumerate() {
+            let (a, ra, ca, fa, ta) = w[0];
+            let (b, rb, cb, fb, tb) = w[1];
+            // Only beads of the same run (a 16th or an 8th apart).
+            if tb - ta > 0.27 || (b - a).length() < 1.0 {
+                continue;
+            }
+            let dir = (b - a).normalize_or_zero();
+            let nrm = vec2(-dir.y, dir.x);
+            let f = fa.min(fb);
+            let (ca2, cb2) = (mix(ca, WHITE, 0.25), mix(cb, WHITE, 0.25));
+            // Soft glow, beam, white-hot core.
+            for (wk, al, white) in [(1.5f32, 0.14f32, false), (0.5, 0.5, false), (0.16, 0.9, true)] {
+                let (wa, wb) = (ra * wk, rb * wk);
+                let (c0, c1) = if white { (WHITE, WHITE) } else { (ca2, cb2) };
+                draw::quad([a + nrm * wa, b + nrm * wb, b - nrm * wb, a - nrm * wa], [alpha(c0, al * f), alpha(c1, al * f), alpha(c1, al * f), alpha(c0, al * f)]);
+            }
+            // A spark rides each link toward the player.
+            let u = (time * 2.2 + i as f32 * 0.37).fract();
+            let sp = b + (a - b) * u;
+            draw::glow_raw(g, sp, (ra + rb) * 1.3, alpha(ICE, 0.55 * f));
+        }
+        // The lead bead (next to land) gets a halo ring.
+        if let Some((c, r, col, f, _)) = beads.first() {
+            let pulse = 1.0 + 0.15 * (time * 12.0).sin();
+            draw::ring(*c, r * 2.2 * pulse, (r * 0.18).max(1.2), alpha(mix(*col, WHITE, 0.4), 0.7 * f), 24);
+        }
+        g.additive(false);
+    }
+
+    /// Slide trail: a lit lane on the floor (soft spill, glass body, bright edges, a white core)
+    /// with chevrons running in toward the paddle.
+    pub fn draw_slide(&self, g: &Gfx, pts: &[Vec2], ws: &[f32], time: f32) {
+        if pts.len() < 2 {
+            return;
+        }
+        let n = pts.len();
+        let fade = |i: usize| 1.0 - 0.55 * i as f32 / (n - 1) as f32;
+        let spill: Vec<f32> = ws.iter().map(|w| w * 2.6).collect();
+        let body: Vec<f32> = ws.iter().map(|w| w * 1.0).collect();
+        let core: Vec<f32> = ws.iter().map(|w| w * 0.14).collect();
+        let cs = |c: Color, a: f32| -> Vec<Color> { (0..n).map(|i| alpha(c, a * fade(i))).collect() };
+        g.additive(true);
+        draw::ribbon(pts, &spill, &cs(AZURE, 0.12));
+        draw::ribbon(pts, &body, &cs(mix(P2, CYAN, 0.5), 0.32));
+        draw::ribbon(pts, &core, &cs(WHITE, 0.85));
+        // Edges.
+        for side in [-1.0f32, 1.0] {
+            let mut e = Vec::with_capacity(n);
+            for i in 0..n {
+                let d = if i + 1 < n { pts[i + 1] - pts[i] } else { pts[i] - pts[i - 1] };
+                let nr = vec2(-d.y, d.x).normalize_or_zero();
+                e.push(pts[i] + nr * ws[i] * side);
+            }
+            let ew: Vec<f32> = ws.iter().map(|w| (w * 0.08).max(0.8)).collect();
+            draw::ribbon(&e, &ew, &cs(ICE, 0.7));
+        }
+        // Chevrons flowing in.
+        let step = 3.0f32;
+        let shift = (time * 9.0).rem_euclid(step);
+        let mut f = shift;
+        while f < (n - 1) as f32 {
+            let i = f.floor() as usize;
+            let u = f - i as f32;
+            let p = pts[i] + (pts[i + 1] - pts[i]) * u;
+            let w = ws[i] + (ws[i + 1] - ws[i]) * u;
+            let d = (pts[i + 1] - pts[i]).normalize_or_zero();
+            let nr = vec2(-d.y, d.x);
+            let al = 0.7 * fade(i);
+            let tip = p - d * w * 0.5;
+            draw_line(tip.x, tip.y, (p + nr * w * 0.8).x, (p + nr * w * 0.8).y, (w * 0.12).max(1.0), alpha(WHITE, al));
+            draw_line(tip.x, tip.y, (p - nr * w * 0.8).x, (p - nr * w * 0.8).y, (w * 0.12).max(1.0), alpha(WHITE, al));
+            f += step;
+        }
+        g.additive(false);
     }
 
     // ------------------------------------------------------------ lyrics
@@ -1897,12 +2428,7 @@ impl SplitLayer {
             let (_, py, _, _, _) = lyr_layout(g);
             self.draw_type_line(g, e, t, py, 40.0, fade);
         }
-        self.draw_chat(g, t);
         self.draw_slam(g, t);
-        // Cards and game-UI moments go in the same layer (so they stay upright when the lane
-        // turns upside down).
-        self.draw_cards(g, t);
-        self.draw_moments(g, t);
         g.upright_scene();
         // Split the text layer with the seam: each half nudged apart and tinted.
         let lay = self.layout();
@@ -1914,7 +2440,7 @@ impl SplitLayer {
         let glitch = self
             .kw
             .iter()
-            .filter(|(_, k)| matches!(k, Kw::Unstable | Kw::Untouchable))
+            .filter(|(_, k)| matches!(k, Kw::Untouchable))
             .map(|(kt, _)| {
                 let d = (t - kt) as f32;
                 if (0.0..1.2).contains(&d) {
@@ -1939,6 +2465,12 @@ impl SplitLayer {
             };
             Self::composite(&p.poly, screen, &trt.texture, tint, shift);
         }
+        // The fake game UI (party chat, invites, ONLINE, high scores, NO SIGNAL) is a screen:
+        // drawn whole, upright, unzoomed, in frame, across the seam.
+        g.flat_scene();
+        self.draw_chat(g, t);
+        self.draw_cards(g, t);
+        self.draw_moments(g, t);
         // Back to the lane's (turning) camera for the rest of the court.
         g.resume_scene();
     }
@@ -2140,13 +2672,24 @@ impl SplitLayer {
             draw_rectangle(0.0, y, vw, 2.0, alpha(BLACK, 0.16 * dark));
             y += 5.0;
         }
-        // NO SIGNAL bouncing around the sky like an old screensaver.
+        // Lost signal between the screens: the gap fills with static (above the lane only).
+        let lay = self.layout();
+        if lay.gap > 8.0 {
+            let (_, seams) = panes_for(&lay, vw, vh);
+            for (a, b) in &seams {
+                self.draw_gap_static(g, *a, *b, lay.gap, dark);
+            }
+        }
+        // NO SIGNAL bouncing around the sky like an old screensaver (a screen element: flat,
+        // always in frame).
+        g.flat_scene();
         let txt = "NO SIGNAL";
         let size = 30.0;
         let bw = draw::measure(g, F::Disp(PRESS), txt, size, 0.1) + 44.0;
         let bh = 64.0;
-        // Bounces in the right of the sky: the party chat owns the top middle.
-        let (x0, x1, y0, y1) = if vh > vw { (40.0, vw - 40.0 - bw, vh * 0.3, vh * 0.42) } else { (vw * 0.66, vw - 50.0 - bw, 150.0, 290.0) };
+        // Bounces in the right of the sky: the party chat owns the top middle, the game's
+        // banners the band under the score.
+        let (x0, x1, y0, y1) = if vh > vw { (40.0, vw - 40.0 - bw, vh * 0.3, vh * 0.42) } else { (vw * 0.64, vw - 50.0 - bw, 336.0, 470.0) };
         let d = (t - self.off_t).max(0.0) as f32;
         let bounce = |pos: f32, lo: f32, hi: f32| -> (f32, i32) {
             let span = (hi - lo).max(1.0);
@@ -2162,6 +2705,7 @@ impl SplitLayer {
         draw_rectangle(r.x, r.y, r.w, r.h, alpha(hex(0x01030a), 0.75 * a));
         draw_rectangle_lines(r.x, r.y, r.w, r.h, 3.0, alpha(col, a));
         draw::text_t(g, F::Disp(PRESS), txt, r.x + r.w / 2.0, r.y + r.h / 2.0, size, 0.1, alpha(col, a), Align::Center);
+        g.upright_scene();
         // RECONNECTING under the ball, dots counting up.
         if let Some(l) = light {
             let dots = ".".repeat(((t * 3.0) as usize) % 4);
@@ -2172,13 +2716,15 @@ impl SplitLayer {
     /// The court: each half tinted for its player, a pixel floor that twinkles with the
     /// music, the seam running down the middle while the screen is split, P1 / P2 painted at
     /// the near end.
-    pub fn draw_court(&self, g: &Gfx, pf: &dyn Fn(f32, f32) -> Vec2, t: f64) {
+    pub fn draw_court(&self, g: &Gfx, pf: &dyn Fn(f32, f32) -> Vec2, t: f64, near: f32) {
         let lay = self.layout();
         let split = if lay.n >= 2 { 1.0 } else { 0.0 } * (0.4 + 0.6 * lay.tear);
         g.additive(true);
         for (u0, u1, col) in [(-1.08f32, 0.0f32, P1), (0.0, 1.08, P2)] {
             let q = [pf(u0, 1.0), pf(u1, 1.0), pf(u1, -0.18), pf(u0, -0.18)];
             draw::quad(q, [alpha(col, 0.015), alpha(col, 0.015), alpha(col, 0.09), alpha(col, 0.09)]);
+            let q = [pf(u0, -0.18), pf(u1, -0.18), pf(u1, near), pf(u0, near)];
+            draw::quad(q, [alpha(col, 0.09); 4]);
         }
         // Pixel floor.
         let beat_ph = ((t - self.off) / self.beat) as f32;
@@ -2200,18 +2746,26 @@ impl SplitLayer {
                 draw_rectangle(p.x - sz / 2.0, p.y - sz / 2.0, sz, sz, alpha(mix(c, ICE, 0.3), 0.5 * tw));
             }
         }
-        // The seam down the court, with light flowing toward the player.
+        // The seam down the court: flares on every kick, and the kick sends a pulse of light
+        // from the paddle up to the far end.
         if split > 0.01 {
             let a = pf(0.0, 1.0);
             let b = pf(0.0, -0.18);
+            let c0 = pf(0.0, near);
+            let boost = 1.0 + 1.2 * self.kick;
             for (w, al, c) in [(18.0, 0.12, P1), (7.0, 0.25, P2), (2.5, 0.85, ICE)] {
-                draw::quad([a - vec2(w * 0.15, 0.0), a + vec2(w * 0.15, 0.0), b + vec2(w, 0.0), b - vec2(w, 0.0)], [alpha(c, al * split * 0.3), alpha(c, al * split * 0.3), alpha(c, al * split), alpha(c, al * split)]);
+                let (wf, an, af) = (w * 0.15, (al * split * boost).min(1.0), al * split * 0.3 * boost);
+                draw::quad([a - vec2(wf, 0.0), a + vec2(wf, 0.0), b + vec2(w, 0.0), b - vec2(w, 0.0)], [alpha(c, af), alpha(c, af), alpha(c, an), alpha(c, an)]);
+                draw::quad([b - vec2(w, 0.0), b + vec2(w, 0.0), c0 + vec2(w * 2.5, 0.0), c0 - vec2(w * 2.5, 0.0)], [alpha(c, an); 4]);
             }
-            for k in 0..4 {
-                let d = 1.0 - ((beat_ph * 0.5 + k as f32 * 0.25).rem_euclid(1.0));
-                let p0 = pf(0.0, d + 0.03);
-                let p1 = pf(0.0, (d - 0.03).max(-0.18));
-                draw::quad([p0 - vec2(2.0, 0.0), p0 + vec2(2.0, 0.0), p1 + vec2(6.0, 0.0), p1 - vec2(6.0, 0.0)], [alpha(WHITE, 0.9 * split * (1.0 - d)); 4]);
+            let pd = ((t - self.kick_t) / 0.4) as f32;
+            if (0.0..1.0).contains(&pd) {
+                let d = pd;
+                let p0 = pf(0.0, d + 0.05);
+                let p1 = pf(0.0, d - 0.05);
+                let al = 0.95 * split * (1.0 - d) * self.kick_s.sqrt();
+                draw::quad([p0 - vec2(2.5, 0.0), p0 + vec2(2.5, 0.0), p1 + vec2(7.0, 0.0), p1 - vec2(7.0, 0.0)], [alpha(WHITE, al); 4]);
+                draw::glow_raw(g, (p0 + p1) * 0.5, 30.0 * (1.0 - d * 0.6), alpha(CYAN, 0.5 * al));
             }
         }
         g.additive(false);

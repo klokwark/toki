@@ -70,6 +70,15 @@ fn proj2d(cx: f32, p: Vec3) -> (Vec2, f32) {
     (vec2(cx + p.x * s, HORIZON_Y.with(|h| h.get()) + (CAM_H + lift - p.y) * s), s)
 }
 
+/// Where the court floor ends toward the camera: just in front of the eye, so its near edge
+/// is never on screen however the theme camera moves (yawed corners included).
+fn court_near() -> f32 {
+    let (yaw, _, dolly) = COURT_CAM.with(|c| c.get());
+    let (sn, cs) = yaw.sin_cos();
+    let dz = (0.45 - CAM_BACK - dolly - YAW_PIVOT + 1.08 * sn.abs()) / cs.max(0.3);
+    ((YAW_PIVOT + dz) / LEN).min(-0.18)
+}
+
 /// Set the theme's court camera move for this frame (zero for every other song).
 fn set_court_cam(c: (f32, f32, f32)) {
     COURT_CAM.with(|x| x.set(c));
@@ -979,6 +988,25 @@ impl Game {
         let pos = self.project(ctx, at);
         let tl = ((t - self.start_at) / (self.end_time - self.start_at).max(1.0)) as f32;
         let mut combo_up = false;
+        if let Some(v) = &mut self.viz {
+            let strength = match &ev {
+                Ev::Catch(j, smashed, _) if *j != Judge::Miss => {
+                    if *smashed {
+                        1.0
+                    } else if *j == Judge::Perfect {
+                        0.75
+                    } else {
+                        0.5
+                    }
+                }
+                Ev::Chain(true) => 0.3,
+                Ev::SlideEnd(true) => 0.8,
+                _ => 0.0,
+            };
+            if strength > 0.0 {
+                v.on_hit(at.x, strength);
+            }
+        }
         match ev {
             Ev::Miss(kind) => {
                 self.combo = 0;
@@ -2530,16 +2558,19 @@ impl Scene for Game {
         g.additive(false);
 
         // ---- Court floor.
+        let near = court_near();
         let fl = [pf(-1.08, 1.0), pf(1.08, 1.0), pf(1.08, -0.18), pf(-1.08, -0.18)];
         draw::quad(fl, [alpha(mix(BG0, acc, 0.22), 0.92), alpha(mix(BG0, acc, 0.22), 0.92), alpha(BG0, 0.96), alpha(BG0, 0.96)]);
+        // Runs on toward the camera (off screen in the classic view).
+        draw::quad([pf(-1.08, -0.18), pf(1.08, -0.18), pf(1.08, near), pf(-1.08, near)], [alpha(BG0, 0.96); 4]);
         for k in -4..=4 {
             let u = k as f32 * 0.25;
             let a = pf(u, 1.0);
-            let b = pf(u, -0.18);
+            let b = pf(u, near);
             draw_line(a.x, a.y, b.x, b.y, 1.0, alpha(acc, if k % 2 == 0 { 0.16 } else { 0.07 }));
         }
         if let Some(v) = &self.viz {
-            v.draw_court(g, &pf, tj);
+            v.draw_court(g, &pf, tj, near);
         }
         // Beat lines sweeping toward the paddle.
         let ah = self.approach;
@@ -2565,6 +2596,8 @@ impl Scene for Game {
                 [a + vec2(-2.0, 0.0), a + vec2(2.0, 0.0), b + vec2(6.0, 0.0), b + vec2(-6.0, 0.0)],
                 [alpha(acc, 0.3), alpha(acc, 0.3), alpha(brighten(acc, 0.4), 0.9), alpha(brighten(acc, 0.4), 0.9)],
             );
+            let c = pf(side * 1.08, near);
+            draw::quad([b + vec2(-6.0, 0.0), b + vec2(6.0, 0.0), c + vec2(14.0, 0.0), c + vec2(-14.0, 0.0)], [alpha(brighten(acc, 0.4), 0.9); 4]);
             for age in &self.rail_pulses {
                 let d = age / 0.45;
                 let a = pf(side * 1.08, d - 0.05);
@@ -2660,6 +2693,9 @@ impl Scene for Game {
                 pts.push(p);
                 ws.push(sc * 0.06);
                 cs.push(alpha(brighten(acc2, 0.2), 0.5 * (1.0 - d * 0.5)));
+            }
+            if self.viz.as_ref().is_some_and(|v| v.draw_slide(g, &pts, &ws, ctx.time)) {
+                continue;
             }
             draw::ribbon(&pts, &ws, &cs);
         }
@@ -2890,6 +2926,30 @@ impl Scene for Game {
                 }
             }
         };
+        // Themes string chain beads together (drawn under the beads).
+        if let Some(v) = viz {
+            let mut beads = Vec::new();
+            for n in self.notes.iter().skip(self.first.saturating_sub(60)) {
+                if n.n.t - ah > tj {
+                    break;
+                }
+                if n.n.kind != NoteKind::Chain || !matches!(n.state, NState::Pending | NState::Caught) || n.prism.is_some() {
+                    continue;
+                }
+                let spawn = self.spawn_t(n);
+                if tj < spawn {
+                    continue;
+                }
+                let p = ((tj - spawn) / ah) as f32;
+                let appear = ease_out_back(clamp01(p / 0.08));
+                let (c, s) = proj2d(cx, self.pos_at(n, tj.min(n.n.t + 0.08 * ah)));
+                let col = v.ball_color(NoteKind::Chain, n.n.x).unwrap_or_else(|| self.note_color(NoteKind::Chain, acc));
+                beads.push((c, s * ball_r(NoteKind::Chain) * appear.max(0.01), col, clamp01(p / 0.05), n.n.t));
+            }
+            if beads.len() >= 2 {
+                v.draw_chain_links(g, &beads, ctx.time);
+            }
+        }
         for (idx, n) in self.notes.iter().enumerate().skip(self.first.saturating_sub(60)) {
             if n.n.t - ah > tj {
                 break;
