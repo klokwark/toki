@@ -2,6 +2,7 @@
 //! startup into files under `<dir>` (normally `assets/`, where the build embeds them from):
 //!
 //!   sfx/synth/*.wav   synthesized sound effects (synth.rs), 48 kHz 32-bit float stereo
+//!   textures/*.png    glow sprite and lit-sphere textures (gfx/mod.rs)
 //!
 //! Every file is checked against its generator. Rebuild afterwards to embed changed files.
 //! Opens a small window.
@@ -42,6 +43,20 @@ fn wav_f32(b: &SoundBuffer) -> Vec<u8> {
     o
 }
 
+fn png(img: &Image) -> Vec<u8> {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    use image::ImageEncoder;
+    let mut out = Vec::new();
+    PngEncoder::new_with_quality(&mut out, CompressionType::Best, FilterType::Adaptive)
+        .write_image(&img.bytes, img.width as u32, img.height as u32, image::ColorType::Rgba8)
+        .expect("png encode");
+    out
+}
+
+fn decode_png(bytes: &[u8]) -> Image {
+    Image::from_file_with_format(bytes, Some(ImageFormat::Png)).expect("png decode")
+}
+
 /// Write `bytes` to `dir/name` and print one line about it.
 fn write(dir: &Path, name: &str, bytes: &[u8], embedded: &[u8], what: &str) {
     std::fs::create_dir_all(dir).expect("create export folder");
@@ -64,6 +79,14 @@ pub async fn run(dir: PathBuf) {
         let (back, _) = crate::audio::decode_bytes(bytes.clone(), Some("wav")).expect("wav decode");
         assert!(back.rate == b.rate && back.samples == b.samples, "{name}.wav does not decode to the generated samples");
         write(&dir.join("sfx/synth"), &format!("{name}.wav"), &bytes, embedded, &format!("{:.3} s, decodes bit-exact", b.duration()));
+    }
+
+    // ---- UI textures: decode the PNG again and require the exact pixels
+    println!("\nUI textures");
+    for ((name, embedded), img) in crate::gfx::TEXTURE_FILES.iter().zip(crate::gfx::texture_images()) {
+        let bytes = png(&img);
+        assert!(decode_png(&bytes).bytes == img.bytes, "{name} does not decode to the generated pixels");
+        write(&dir.join("textures"), name, &bytes, embedded, &format!("{}x{}, decodes bit-exact", img.width, img.height));
     }
 
     println!("\nDone. Rebuild (cargo build) so the game embeds any changed file.");

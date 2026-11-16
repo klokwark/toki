@@ -245,7 +245,8 @@ fn mat(frag: &str, uniforms: &[(&str, UniformType)], textures: &[&str], additive
     .unwrap_or_else(|e| panic!("shader compile failed: {e:?}"))
 }
 
-fn glow_texture(size: u16) -> Texture2D {
+/// Soft round glow sprite: white with a smooth alpha falloff (assets/textures/glow.png, 96 px).
+pub fn glow_image(size: u16) -> Image {
     let mut img = Image::gen_image_color(size, size, Color::new(1.0, 1.0, 1.0, 0.0));
     let c = (size as f32 - 1.0) / 2.0;
     for y in 0..size {
@@ -258,13 +259,12 @@ fn glow_texture(size: u16) -> Texture2D {
             img.set_pixel(x as u32, y as u32, Color::new(1.0, 1.0, 1.0, a));
         }
     }
-    let t = Texture2D::from_image(&img);
-    t.set_filter(FilterMode::Linear);
-    t
+    img
 }
 
-/// Procedural lit sphere: body (grey shading + rim) or just the specular hotspot.
-fn sphere_texture(size: u16, spec_only: bool) -> Texture2D {
+/// Lit sphere: body (grey shading + rim) or just the specular hotspot
+/// (assets/textures/sphere.png and sphere-spec.png, 128 px).
+pub fn sphere_image(size: u16, spec_only: bool) -> Image {
     let mut img = Image::gen_image_color(size, size, Color::new(1.0, 1.0, 1.0, 0.0));
     let c = (size as f32 - 1.0) / 2.0;
     let l = vec3(-0.45, -0.6, 0.66).normalize();
@@ -291,7 +291,23 @@ fn sphere_texture(size: u16, spec_only: bool) -> Texture2D {
             img.set_pixel(x as u32, y as u32, col);
         }
     }
-    let t = Texture2D::from_image(&img);
+    img
+}
+
+/// The generated UI textures, shipped as PNGs in assets/textures (made by `--export-assets`).
+pub const TEXTURE_FILES: [(&str, &[u8]); 3] = [
+    ("glow.png", include_bytes!("../../assets/textures/glow.png")),
+    ("sphere.png", include_bytes!("../../assets/textures/sphere.png")),
+    ("sphere-spec.png", include_bytes!("../../assets/textures/sphere-spec.png")),
+];
+
+/// What each file in [`TEXTURE_FILES`] is rendered from.
+pub fn texture_images() -> [Image; 3] {
+    [glow_image(96), sphere_image(128, false), sphere_image(128, true)]
+}
+
+fn png_texture(bytes: &[u8]) -> Texture2D {
+    let t = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
     t.set_filter(FilterMode::Linear);
     t
 }
@@ -383,7 +399,7 @@ impl Gfx {
             mat_text_grad,
             mat_dark,
             mat_video,
-            tex_glow: glow_texture(96),
+            tex_glow: png_texture(TEXTURE_FILES[0].1),
             tex_white,
             fonts: Fonts::load(),
             post: PostFx::default(),
@@ -392,8 +408,8 @@ impl Gfx {
             shake: Vec2::ZERO,
             cam_zoom: 1.0,
             cam_rot: 0.0,
-            tex_sphere: sphere_texture(128, false),
-            tex_spec: sphere_texture(128, true),
+            tex_sphere: png_texture(TEXTURE_FILES[1].1),
+            tex_spec: png_texture(TEXTURE_FILES[2].1),
             world: world3d::World3D::new(),
             wall_rt: make_rt(1024, 408),
             capture: None,
@@ -634,5 +650,21 @@ impl Gfx {
     /// Save the current back buffer as PNG (debug / QA).
     pub fn screenshot(&self, path: &str) {
         get_screen_data().export_png(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// assets/textures/*.png are the generated images (±1 for other platforms' float maths).
+    #[test]
+    fn shipped_textures_match_generators() {
+        for ((name, bytes), made) in TEXTURE_FILES.iter().zip(texture_images()) {
+            let file = Image::from_file_with_format(bytes, Some(ImageFormat::Png)).unwrap();
+            assert_eq!((file.width, file.height), (made.width, made.height), "{name} size");
+            let diff = file.bytes.iter().zip(&made.bytes).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+            assert!(diff <= 1, "{name} differs from its generator by {diff}: re-run toki --export-assets assets");
+        }
     }
 }
