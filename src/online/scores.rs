@@ -1,8 +1,11 @@
 //! Score upload with an offline queue.
 //!
 //! Rules: network errors / 5xx / anything unexpected → the score waits in
-//! `<data>/pending-scores.json` and is retried on the next start and after each successful
-//! upload; 401 → kept, the player is asked to log in again; 400 / 404 → dropped (logged).
+//! `<data>/pending-scores-<player>.json` and is retried on the next start and after each
+//! successful upload; 401 → kept, the player is asked to log in again; 400 / 404 → dropped
+//! (logged). Each account has its own file so a run never goes up under someone else's name;
+//! `pending-scores.json` holds runs played logged out (and queues from older versions) and goes
+//! up with whoever logs in next.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -20,11 +23,58 @@ fn lock() -> std::sync::MutexGuard<'static, ()> {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn queue_path() -> PathBuf {
-    if let Ok(p) = std::env::var("TOKI_SCORE_QUEUE") {
-        return PathBuf::from(p);
+/// The queue file of one player ("" = nobody logged in).
+pub fn queue_path_for(owner: &str) -> PathBuf {
+    let base = match std::env::var("TOKI_SCORE_QUEUE") {
+        Ok(p) => PathBuf::from(p),
+        Err(_) => crate::song::data_dir().join("pending-scores.json"),
+    };
+    let key = file_key(owner);
+    if key.is_empty() {
+        return base;
     }
-    crate::song::data_dir().join("pending-scores.json")
+    let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("pending-scores").to_string();
+    base.with_file_name(format!("{stem}-{key}.json"))
+}
+
+/// A player name as a file name part: lowercase, only `a-z 0-9 _ -`.
+fn file_key(owner: &str) -> String {
+    owner
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(64)
+        .collect()
+}
+
+/// The files a flush for `owner` empties: theirs, then the logged-out one.
+fn flush_paths(owner: &str) -> Vec<PathBuf> {
+    let mut v = vec![queue_path_for(owner)];
+    let shared = queue_path_for("");
+    if !v.contains(&shared) {
+        v.push(shared);
+    }
+    v
+}
+
+fn flush_files(owner: &str, token: &Token) -> FlushReport {
+    let mut all = FlushReport::default();
+    for p in flush_paths(owner) {
+        if all.needs_login {
+            all.left += {
+                let _g = lock();
+                load_queue(&p).len()
+            };
+            continue;
+        }
+        let r = flush_file(&p, token);
+        all.uploaded += r.uploaded;
+        all.dropped += r.dropped;
+        all.left += r.left;
+        all.needs_login |= r.needs_login;
+    }
+    all
 }
 
 pub fn load_queue(path: &Path) -> Vec<ScoreSubmit> {
@@ -87,10 +137,13 @@ pub fn enqueue_at(path: &Path, mut s: ScoreSubmit) -> usize {
 
 /// Server answered "this entry will never be accepted": drop it instead of retrying forever.
 fn drop_worthy(e: &ApiError) -> bool {
+    // Any 4xx the server won't change its mind about (400, 403, 404, 409, 410, 422…); a retry
+    // can only help after 401 (log in), 408 (timeout) and 429 (slow down).
+    let final_4xx = |s: u16| (400..500).contains(&s) && !matches!(s, 401 | 408 | 429);
     match e {
         ApiError::InvalidRequest(_) => true,
-        ApiError::Rejected { status, .. } => *status == 400 || *status == 404,
-        ApiError::Server(s) => *s == 400 || *s == 404,
+        ApiError::Rejected { status, .. } => final_4xx(*status),
+        ApiError::Server(s) => final_4xx(*s),
         _ => false,
     }
 }
@@ -148,17 +201,9 @@ fn flush_file(path: &Path, token: &Token) -> FlushReport {
     rep
 }
 
-/// Upload everything waiting in the queue file.
-pub fn flush_async(token: Token) -> Job<FlushReport> {
-    spawn(move || flush_file(&queue_path(), &token))
-}
-
-/// How many scores wait (read on a worker thread).
-pub fn count_async() -> Job<usize> {
-    spawn(|| {
-        let _g = lock();
-        load_queue(&queue_path()).len()
-    })
+/// Upload everything waiting for `owner` (and the logged-out runs).
+pub fn flush_async(token: Token, owner: String) -> Job<FlushReport> {
+    spawn(move || flush_files(&owner, &token))
 }
 
 #[derive(Clone, Debug)]
@@ -181,12 +226,12 @@ pub fn classify(e: &ApiError) -> Outcome {
     }
 }
 
-/// Upload one score (results screen). No token = offline: straight into the queue.
+/// Upload one score (results screen). No token = offline: straight into `owner`'s queue.
 /// After a successful upload the queue is flushed too.
-pub fn submit_async(mut s: ScoreSubmit, token: Option<Token>) -> Job<(Outcome, usize)> {
+pub fn submit_async(mut s: ScoreSubmit, token: Option<Token>, owner: String) -> Job<(Outcome, usize)> {
     fill_run_ids(std::slice::from_mut(&mut s));
     spawn(move || {
-        let path = queue_path();
+        let path = queue_path_for(&owner);
         let Some(t) = token else {
             let _g = lock();
             let n = enqueue_at(&path, s);
@@ -194,7 +239,7 @@ pub fn submit_async(mut s: ScoreSubmit, token: Option<Token>) -> Job<(Outcome, u
         };
         match submit_score(&s, &t) {
             Ok(r) => {
-                let rep = flush_file(&path, &t);
+                let rep = flush_files(&owner, &t);
                 (Outcome::Uploaded(r), rep.left)
             }
             Err(e) => {
@@ -226,6 +271,20 @@ mod tests {
 
     fn ok() -> Result<ScoreResult, ApiError> {
         Ok(ScoreResult::default())
+    }
+
+    #[test]
+    fn every_player_has_their_own_queue_file() {
+        let base = queue_path_for("");
+        let a = queue_path_for("Alice");
+        assert_eq!(a, queue_path_for(" alice "), "same player, same file");
+        assert_ne!(a, base);
+        assert_ne!(a, queue_path_for("bob"));
+        assert_eq!(a.parent(), base.parent());
+        let name = queue_path_for("../x y").file_name().unwrap().to_string_lossy().to_string();
+        assert!(name.ends_with("-___x_y.json") && !name.contains('/'), "{name}");
+        assert_eq!(flush_paths("alice"), vec![a, base.clone()]);
+        assert_eq!(flush_paths(""), vec![base]);
     }
 
     #[test]

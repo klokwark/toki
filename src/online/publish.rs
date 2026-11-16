@@ -78,9 +78,14 @@ pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
         return Err("song.json needs a title and an artist".into());
     }
     let audio_file = meta.get("audio").and_then(|a| a.as_str()).unwrap_or("").to_string();
+    // Only a file that really is in the song folder: a plain name (no "..", no other folder,
+    // no absolute path) and not a link to somewhere else.
+    if !audio_file.is_empty() && !crate::song::safe_name(&audio_file) {
+        return Err("the audio file has to be in the song's folder".into());
+    }
     let audio_path = dir.join(&audio_file);
     let aext = ext(&audio_file);
-    if audio_file.is_empty() || !audio_path.is_file() {
+    if audio_file.is_empty() || !regular_file(&audio_path) {
         return Err("the song's audio file is missing".into());
     }
     if !AUDIO_EXTS.contains(&aext.as_str()) {
@@ -99,7 +104,8 @@ pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_file())
+        // Regular files only: a symlink could point anywhere on the disk.
+        .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
         .map(|e| e.file_name().to_string_lossy().to_string())
         .collect();
     names.sort();
@@ -150,6 +156,11 @@ pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
         return Err(format!("the song is {} (95 MB max) — drop the video or use an mp3", mb(total)));
     }
     Ok(parts)
+}
+
+/// A regular file, not a symlink (which could point outside the song folder).
+fn regular_file(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).map(|m| m.file_type().is_file()).unwrap_or(false)
 }
 
 /// The bundle's song.json says the uploader confirmed the music rights.
@@ -250,7 +261,11 @@ pub fn publish(dir: &Path, id: Option<&str>, token: &Token, sent: Arc<AtomicU64>
     let mut resp = res.map_err(|e| PublishError::Api(ApiError::Network(e.to_string())))?;
     let status = resp.status().as_u16();
     let text = resp.body_mut().with_config().limit(4 << 20).read_to_string().map_err(|e| PublishError::Api(ApiError::Network(e.to_string())))?;
-    parse_song_response(status, &text).map_err(PublishError::Api)
+    let song = parse_song_response(status, &text).map_err(PublishError::Api)?;
+    // Remembered here, not by the screen: leaving the Song Builder mid-upload must not lose it
+    // (the next PUBLISH would make a second copy).
+    save_id(dir, &song.id);
+    Ok(song)
 }
 
 // ---------------------------------------------------------------- remembered id
@@ -362,6 +377,26 @@ mod tests {
         assert_eq!(saved_id(&d).as_deref(), Some("abc-123"));
         forget_id(&d);
         assert_eq!(saved_id(&d), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_files_in_the_song_folder_go_out() {
+        let d = song_dir("escape");
+        std::fs::write(d.join("song.json"), r#"{"title":"T","artist":"A","audio":"../secret.mp3","bpm":120}"#).unwrap();
+        assert!(collect(&d).unwrap_err().contains("song's folder"));
+        std::fs::write(d.join("song.json"), r#"{"title":"T","artist":"A","audio":"/etc/passwd","bpm":120}"#).unwrap();
+        assert!(collect(&d).is_err());
+        #[cfg(unix)]
+        {
+            std::fs::write(d.join("song.json"), r#"{"title":"T","artist":"A","audio":"My Track.MP3","bpm":120}"#).unwrap();
+            let outside = std::env::temp_dir().join(format!("toki-outside-{}.txt", std::process::id()));
+            std::fs::write(&outside, "private").unwrap();
+            std::os::unix::fs::symlink(&outside, d.join("lyrics.lrc")).unwrap();
+            let names: Vec<String> = collect(&d).unwrap().iter().map(|p| p.name.clone()).collect();
+            assert!(!names.iter().any(|n| n == "lyrics.lrc"), "a symlink is never uploaded: {names:?}");
+            let _ = std::fs::remove_file(&outside);
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 }

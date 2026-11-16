@@ -137,14 +137,24 @@ fn redact_bearer(s: &str) -> String {
     out
 }
 
+/// The newest characters that fit in `n` UTF-16 units.
 fn tail_chars(s: &str, n: usize) -> String {
-    let count = s.chars().count();
-    s.chars().skip(count.saturating_sub(n)).collect()
+    let mut u = 0;
+    let mut kept: Vec<char> = Vec::new();
+    for c in s.chars().rev() {
+        u += c.len_utf16();
+        if u > n {
+            break;
+        }
+        kept.push(c);
+    }
+    kept.into_iter().rev().collect()
 }
 
 /// The newest whole lines that fit in `max` characters (marked with "…" when cut).
 fn tail_lines(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
+    // UTF-16 units (what the server's limit counts), so this also bounds the characters.
+    if s.encode_utf16().count() <= max {
         return s.to_string();
     }
     let t = tail_chars(s, max.saturating_sub(2));

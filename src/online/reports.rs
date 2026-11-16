@@ -63,8 +63,36 @@ pub enum Report {
     },
 }
 
+/// The server's limits count UTF-16 units (JavaScript string length): an emoji counts twice.
+pub fn units(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
 fn cap(s: &str, n: usize) -> String {
-    s.trim().chars().take(n).collect()
+    let mut out = String::new();
+    let mut u = 0;
+    for c in s.trim().chars() {
+        u += c.len_utf16();
+        if u > n {
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The newest characters that fit in `n` UTF-16 units.
+fn tail(s: &str, n: usize) -> String {
+    let mut u = 0;
+    let mut kept: Vec<char> = Vec::new();
+    for c in s.chars().rev() {
+        u += c.len_utf16();
+        if u > n {
+            break;
+        }
+        kept.push(c);
+    }
+    kept.into_iter().rev().collect()
 }
 
 impl Report {
@@ -76,10 +104,7 @@ impl Report {
             game_version: env!("CARGO_PKG_VERSION").to_string(),
             platform: super::api::os_name().to_string(),
             os: cap(os, 200),
-            log: log.map(|l| {
-                let n = l.chars().count();
-                l.chars().skip(n.saturating_sub(LOG_MAX)).collect()
-            }),
+            log: log.map(|l| tail(&l, LOG_MAX)),
         }
     }
 
@@ -303,5 +328,14 @@ mod tests {
         assert!(send(&Report::content(TargetType::User, "vexa", "spam", ""), None).is_ok());
         let gone = send(&Report::content(TargetType::Song, "missing", "broken", ""), Some(&t)).unwrap_err();
         assert_eq!(gone.code(), Some("target_not_found"));
+    }
+
+    #[test]
+    fn limits_count_like_the_server() {
+        let emoji = "🎵".repeat(100); // 200 UTF-16 units
+        let r = Report::bug(&emoji, "", "os", Some("🎵".repeat(15_000)));
+        let Report::Bug { summary, log, .. } = r else { panic!() };
+        assert_eq!(units(&summary), 120);
+        assert!(units(log.as_deref().unwrap()) <= LOG_MAX);
     }
 }

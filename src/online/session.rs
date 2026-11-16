@@ -183,6 +183,22 @@ impl Account {
         std::thread::spawn(token::delete);
     }
 
+    /// Whose offline queues (scores, favorites) a change goes into: the signed-in player, the
+    /// saved session's player while offline (`saved_name`), nobody ("") when logged out.
+    pub fn queue_owner(&self, saved_name: Option<&str>) -> String {
+        let name = match self.status {
+            Status::Online => self.user.as_ref().map(|u| u.username.as_str()),
+            Status::Offline | Status::Checking => saved_name,
+            Status::Idle | Status::LoggedOut => None,
+        };
+        name.map(|n| n.trim().to_lowercase()).unwrap_or_default()
+    }
+
+    /// The saved login whatever the status (only for keeping it out of bug reports).
+    pub fn saved_token(&self) -> Option<&Token> {
+        self.token.as_ref()
+    }
+
     /// The bearer token for online features (None while offline or logged out).
     #[allow(dead_code)]
     pub fn token(&self) -> Option<&Token> {

@@ -251,7 +251,7 @@ impl Ctx {
             // New songs imported: their covers will be generated on demand.
         }
         self.update_music();
-        self.online.poll(&mut self.account, self.time as f64, self.dt);
+        self.online.poll(&mut self.account, self.settings.account_name.as_deref(), self.time as f64, self.dt);
         // Server tags (genre / moods) onto the library whenever either side changes.
         if self.tags_at != (self.online.studio_rev, self.lib.revision) {
             if self.online.apply_tags(&mut self.lib) {

@@ -109,7 +109,6 @@ pub struct Online {
     /// Scores waiting in the offline queue.
     pub pending_scores: usize,
     flush_job: Option<Job<scores::FlushReport>>,
-    count_job: Option<Job<usize>>,
     /// Queue already flushed since the session went online.
     flushed: bool,
     pub player: PlayerBrowse,
@@ -147,7 +146,6 @@ impl Online {
             bests_loaded: false,
             pending_scores: 0,
             flush_job: None,
-            count_job: Some(scores::count_async()),
             flushed: false,
             player: PlayerBrowse::default(),
             studio_rev: 1,
@@ -209,7 +207,8 @@ impl Online {
     /// Next page (scrolled near the end).
     pub fn ranking_more(&mut self, friends: bool, token: Option<&Token>) {
         let slot = &mut self.rankings[friends as usize];
-        if slot.job.is_some() || !slot.loaded || slot.players.len() as u64 >= slot.total {
+        // After an error: wait for RETRY (this is called every frame near the end of the list).
+        if slot.job.is_some() || !slot.loaded || slot.err.is_some() || slot.players.len() as u64 >= slot.total {
             return;
         }
         let (t, off) = (token.cloned(), slot.players.len() as u64);
@@ -223,7 +222,8 @@ impl Online {
         slot.at = f64::MIN;
     }
 
-    pub fn poll(&mut self, account: &mut Account, now: f64, dt: f32) {
+    /// `saved_name`: the remembered player name (whose queues fill while offline).
+    pub fn poll(&mut self, account: &mut Account, saved_name: Option<&str>, now: f64, dt: f32) {
         self.images.poll();
         self.toast_inset = 0.0;
         for t in &mut self.toasts {
@@ -231,10 +231,16 @@ impl Online {
         }
         self.toasts.retain(|t| t.t < TOAST_SECS);
         self.playlists.poll(now);
-        if std::mem::take(&mut self.playlists.unauthorized) {
+        // Only a request that carried the session can say it's dead (offline, requests go out
+        // without it and a 401 means nothing about the saved login).
+        if std::mem::take(&mut self.playlists.unauthorized) && account.status == Status::Online {
             account.on_unauthorized();
         }
         let online = account.status == Status::Online;
+        let owner = account.queue_owner(saved_name);
+        if self.playlists.owner != owner {
+            self.playlists.owner = owner.clone();
+        }
         self.playlists.flush(account.token(), online);
         for m in std::mem::take(&mut self.playlists.toasts) {
             self.toast(m, false);
@@ -252,6 +258,8 @@ impl Online {
                             slot.players.clear();
                         }
                         // Pages may overlap if ranks moved in between: keep one row per player.
+                        let before = slot.players.len();
+                        let empty = page.players.is_empty();
                         for p in page.players {
                             if !slot.players.iter().any(|x| x.user.username == p.user.username) {
                                 slot.players.push(p);
@@ -259,6 +267,10 @@ impl Online {
                         }
                         slot.me = page.me;
                         slot.total = page.total.max(slot.players.len() as u64);
+                        // A later page that adds nobody: that's the end, whatever `total` says.
+                        if off > 0 && (empty || slot.players.len() == before) {
+                            slot.total = slot.players.len() as u64;
+                        }
                         slot.loaded = true;
                         slot.err = None;
                     }
@@ -331,9 +343,6 @@ impl Online {
             }
             self.player.rev += 1;
         }
-        if let Some(n) = poll(&mut self.count_job) {
-            self.pending_scores = n;
-        }
         if let Some(rep) = poll(&mut self.flush_job) {
             self.pending_scores = rep.left;
             if rep.needs_login {
@@ -343,12 +352,10 @@ impl Online {
         // Retry the queue once per online session (start, back from offline, after a login).
         if account.status != Status::Online {
             self.flushed = false;
-        } else if !self.flushed && self.flush_job.is_none() && self.count_job.is_none() {
+        } else if !self.flushed && self.flush_job.is_none() {
             self.flushed = true;
-            if self.pending_scores > 0 {
-                if let Some(t) = account.token().cloned() {
-                    self.flush_job = Some(scores::flush_async(t));
-                }
+            if let Some(t) = account.token().cloned() {
+                self.flush_job = Some(scores::flush_async(t, owner));
             }
         }
     }

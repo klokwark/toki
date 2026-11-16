@@ -149,7 +149,7 @@ struct PublishUi {
     updating: bool,
     sent: Arc<AtomicU64>,
     total: Arc<AtomicU64>,
-    unpublish_job: Option<Job<Result<(), ApiError>>>,
+    unpublish_job: Option<Job<Result<String, ApiError>>>,
     /// Seconds left to confirm UNPUBLISH / a delete in MY MAPS.
     confirm: f32,
     confirm_id: Option<String>,
@@ -897,6 +897,8 @@ impl EditorHub {
                     self.say("THE ONLINE COPY IS GONE · PRESS PUBLISH TO UPLOAD IT AGAIN", AMBER);
                 }
                 Err(PublishError::Api(e)) if e.code() == Some("song_hidden_by_moderators") => {
+                    self.online.maps = None;
+                    self.online.maps_tried = false;
                     ctx.play(Sfx::UiError);
                     self.say("THIS MAP WAS TAKEN DOWN BY THE MODERATORS · SEE MY MAPS", CORAL);
                 }
@@ -912,12 +914,16 @@ impl EditorHub {
         }
         if let Some(r) = poll(&mut self.online.unpublish_job) {
             match r {
-                Ok(()) => {
-                    if let Some(e) = ctx.lib.songs.get(self.sel) {
-                        publish::forget_id(&e.dir);
+                Ok(id) => {
+                    // The song that was unpublished, whichever one is selected now.
+                    for e in &ctx.lib.songs {
+                        if publish::saved_id(&e.dir).as_deref() == Some(id.as_str()) {
+                            publish::forget_id(&e.dir);
+                        }
                     }
                     self.say("UNPUBLISHED · THE MAP IS GONE FROM TOKIGAME.COM", MINT);
                     self.online.maps = None;
+                    self.online.maps_tried = false;
                 }
                 Err(e) => {
                     let m = e.message().to_uppercase();
@@ -926,6 +932,12 @@ impl EditorHub {
             }
         }
         if let Some(r) = poll(&mut self.online.maps_job) {
+            // A fresh list is the truth: live review events from before it are done.
+            if let Ok(list) = &r {
+                for m in list {
+                    ctx.online.social.map_status.remove(&m.id);
+                }
+            }
             self.online.maps = Some(r);
         }
         if let Some(r) = poll(&mut self.online.del_job) {
@@ -999,7 +1011,7 @@ impl EditorHub {
             if let (Some(id), Some(t)) = (id, token.clone()) {
                 if self.online.confirm_id.as_deref() == Some(id.as_str()) && self.online.confirm > 0.0 {
                     self.online.confirm_id = None;
-                    self.online.unpublish_job = Some(spawn(move || crate::online::types::delete_song(&id, &t)));
+                    self.online.unpublish_job = Some(spawn(move || crate::online::types::delete_song(&id, &t).map(|_| id)));
                 } else {
                     self.online.confirm_id = Some(id);
                     self.online.confirm = 3.0;

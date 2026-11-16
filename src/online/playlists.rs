@@ -20,6 +20,16 @@ const TTL: f64 = 60.0;
 pub struct FavOp {
     pub song: String,
     pub on: bool,
+    /// Whose change it is (lowercase name; "" = from an older version, sent for anyone).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub user: String,
+}
+
+impl FavOp {
+    /// Goes up with `owner`'s session.
+    pub fn belongs_to(&self, owner: &str) -> bool {
+        self.user.is_empty() || self.user == owner
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -61,7 +71,7 @@ fn save_fav_queue(q: &[FavOp]) {
 
 /// Queue a favorite change; a later change of the same song replaces the earlier one.
 pub fn queue_fav(q: &mut Vec<FavOp>, op: FavOp) {
-    q.retain(|o| o.song != op.song);
+    q.retain(|o| o.song != op.song || o.user != op.user);
     q.push(op);
 }
 
@@ -119,6 +129,8 @@ pub struct Playlists {
     pub fav_queue: Vec<FavOp>,
     flush_job: Option<Job<(Vec<FavOp>, bool)>>,
     flushed: bool,
+    /// Whose favorites changes get queued and sent (see `Account::queue_owner`).
+    pub owner: String,
     /// Bumped on every change (screens rebuild their lists).
     pub rev: u64,
     /// Messages for the toast layer.
@@ -147,6 +159,7 @@ impl Playlists {
             fav_queue: load_fav_queue(),
             flush_job: None,
             flushed: false,
+            owner: String::new(),
             rev: 1,
             toasts: Vec::new(),
             unauthorized: false,
@@ -280,7 +293,8 @@ impl Playlists {
                     self.opened.insert(id.clone(), d);
                     if id == FAVORITES {
                         self.rebuild_favorites();
-                        for op in self.fav_queue.clone() {
+                        let mine: Vec<FavOp> = self.fav_queue.iter().filter(|o| o.belongs_to(&self.owner)).cloned().collect();
+                        for op in mine {
                             self.apply_fav_local(&op.song, op.on, None);
                         }
                     }
@@ -468,7 +482,7 @@ impl Playlists {
         let undo = self.snapshot(Some(FAVORITES));
         self.apply_fav_local(song, on, Some(as_song));
         self.rev += 1;
-        let op = FavOp { song: song.to_string(), on };
+        let op = FavOp { song: song.to_string(), on, user: self.owner.clone() };
         match token {
             Some(t) => {
                 let t = t.clone();
@@ -495,7 +509,12 @@ impl Playlists {
         }
         let Some(t) = token.cloned() else { return };
         self.flushed = true;
-        let q = std::mem::take(&mut self.fav_queue);
+        // Other players' changes stay queued for their next session.
+        let (q, others): (Vec<FavOp>, Vec<FavOp>) = std::mem::take(&mut self.fav_queue).into_iter().partition(|o| o.belongs_to(&self.owner));
+        self.fav_queue = others;
+        if q.is_empty() {
+            return;
+        }
         self.flush_job = Some(spawn(move || {
             let mut left = Vec::new();
             let mut needs_login = false;
@@ -618,10 +637,20 @@ mod tests {
     #[test]
     fn fav_queue_keeps_last_change_per_song() {
         let mut q = Vec::new();
-        queue_fav(&mut q, FavOp { song: "a".into(), on: true });
-        queue_fav(&mut q, FavOp { song: "b".into(), on: true });
-        queue_fav(&mut q, FavOp { song: "a".into(), on: false });
-        assert_eq!(q, vec![FavOp { song: "b".into(), on: true }, FavOp { song: "a".into(), on: false }]);
+        let op = |song: &str, on: bool, user: &str| FavOp { song: song.into(), on, user: user.into() };
+        queue_fav(&mut q, op("a", true, "x"));
+        queue_fav(&mut q, op("b", true, "x"));
+        queue_fav(&mut q, op("a", false, "x"));
+        assert_eq!(q, vec![op("b", true, "x"), op("a", false, "x")]);
+        // Another player's change of the same song is kept apart.
+        queue_fav(&mut q, op("a", true, "y"));
+        assert_eq!(q.len(), 3);
+        assert!(op("a", true, "y").belongs_to("y") && !op("a", true, "y").belongs_to("x"));
+        assert!(op("a", true, "").belongs_to("x"), "queues from older versions go up with anyone");
+        // Old files without a user still load.
+        let old: Vec<FavOp> = serde_json::from_str(r#"[{"song":"a","on":true}]"#).unwrap();
+        assert_eq!(old, vec![op("a", true, "")]);
+        assert!(!serde_json::to_string(&old).unwrap().contains("user"));
     }
 
     #[test]

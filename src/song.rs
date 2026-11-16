@@ -887,7 +887,7 @@ fn url_part(s: &str) -> String {
 }
 
 /// Folder / file names from the manifest must stay inside the song folder.
-fn safe_name(s: &str) -> bool {
+pub(crate) fn safe_name(s: &str) -> bool {
     !s.is_empty() && !s.contains('/') && !s.contains('\\') && !s.contains("..") && !s.starts_with('.') && !s.contains(':')
 }
 

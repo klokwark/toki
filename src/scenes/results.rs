@@ -166,7 +166,8 @@ impl Results {
             run_id: d.run_id.clone(),
         };
         // Offline or logged out: no token, the score goes straight into the queue.
-        (Upload::Sending, Some(scores::submit_async(entry, ctx.account.token().cloned())))
+        let owner = ctx.account.queue_owner(ctx.settings.account_name.as_deref());
+        (Upload::Sending, Some(scores::submit_async(entry, ctx.account.token().cloned(), owner)))
     }
 }
 

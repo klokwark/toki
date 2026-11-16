@@ -115,7 +115,8 @@ impl ReportDialog {
     /// REPORT A BUG. The log is taken now (home folder as ~, no tokens): what "see what's
     /// sent" shows is exactly what goes out.
     pub fn bug(ctx: &mut Ctx) -> ReportDialog {
-        let secret = ctx.account.token().map(|t| t.secret().to_string());
+        // Redact the saved login even while offline (token() is None then).
+        let secret = ctx.account.saved_token().map(|t| t.secret().to_string());
         let secrets: Vec<&str> = secret.iter().map(|s| s.as_str()).collect();
         let log = crate::log::for_report(&secrets);
         let os = reports::os_line(crate::input::pad_name());
