@@ -1,8 +1,12 @@
 //! Developer console: Cmd+Shift+D (macOS) / Ctrl+Shift+D (Windows), or F12.
 //!
 //! `bot on` makes every song you start from song select play itself with the human-like bot
-//! (real judging, a few misses, ~97 % accuracy). Bot runs are never saved locally and never
-//! uploaded, so they can't touch bests or leaderboards — safe even if a player finds this.
+//! (real judging, a few misses, ~97 % accuracy). Bot runs look and count like normal runs: no
+//! marker anywhere, saved locally and uploaded like any other score.
+//!
+//! Because of that the console only opens on the dev's machine: a debug build, `TOKI_DEV=1`,
+//! or an empty file named `dev-console` in Toki's data folder
+//! (macOS `~/Library/Application Support/Toki/`, Windows `%APPDATA%\Toki\`).
 
 use crate::app::Ctx;
 use crate::gfx::draw::{self, Align, F};
@@ -22,6 +26,13 @@ pub struct DevConsole {
     pub bot: bool,
     /// Enter pressed: run after the field took this frame's typing.
     submit: bool,
+    /// Checked once: may this machine open the console at all.
+    unlocked: Option<bool>,
+}
+
+/// Debug build, `TOKI_DEV=1`, or `<data dir>/dev-console` exists.
+fn dev_machine() -> bool {
+    cfg!(debug_assertions) || std::env::var("TOKI_DEV").is_ok_and(|v| v == "1") || crate::song::data_dir().join("dev-console").exists()
 }
 
 impl DevConsole {
@@ -32,6 +43,9 @@ impl DevConsole {
         let shift = mods(KeyCode::LeftShift, KeyCode::RightShift);
         if is_key_pressed(KeyCode::F12) || (cmd && shift && is_key_pressed(KeyCode::D)) {
             let d = &mut ctx.dev;
+            if !*d.unlocked.get_or_insert_with(dev_machine) {
+                return false;
+            }
             d.open = !d.open;
             ctx.ui.focus = if d.open { crate::ui::id(INPUT) } else { 0 };
             if d.open && d.log.is_empty() {
@@ -68,7 +82,7 @@ impl DevConsole {
         let mut parts = line.split_whitespace();
         match (parts.next().unwrap_or(""), parts.next()) {
             ("help", _) => {
-                self.say("bot [on|off]   human-like bot plays songs you start (never saved / uploaded)", TEXT_DIM);
+                self.say("bot [on|off]   human-like bot plays songs you start (saved + uploaded, no marker)", TEXT_DIM);
                 self.say("status         show what's on", TEXT_DIM);
                 self.say("clear          clear this log      ·  Esc closes", TEXT_DIM);
             }
@@ -93,9 +107,6 @@ impl DevConsole {
     /// Drawn on top of everything.
     pub fn draw(ctx: &mut Ctx) {
         let g = &ctx.gfx;
-        if ctx.dev.bot {
-            draw::text_t(g, F::UiBold, "DEV BOT ON", g.vw / 2.0, 18.0, 13.0, 0.3, alpha(MINT, 0.9), Align::Center);
-        }
         if !ctx.dev.open {
             return;
         }

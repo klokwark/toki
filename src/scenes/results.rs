@@ -99,9 +99,6 @@ impl Results {
         if !may_upload || d.tutorial || ctx.recording {
             return (Upload::Skipped(None), None);
         }
-        if d.mods.bot {
-            return (Upload::Skipped(Some("BOT RUN · NOT SAVED")), None);
-        }
         if d.mods.auto {
             return (Upload::Skipped(Some("AUTO RUNS AREN'T UPLOADED")), None);
         }

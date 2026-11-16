@@ -1021,7 +1021,7 @@ impl Game {
         let prev = ctx.scores.get(&key).cloned();
         let accuracy = self.accuracy();
         let mut new_best = false;
-        if !self.mods.auto && !self.mods.bot && !ctx.recording && !self.tutorial && !failed {
+        if !self.mods.auto && !ctx.recording && !self.tutorial && !failed {
             new_best = ctx.scores.submit(
                 &key,
                 ScoreRecord {
@@ -2789,7 +2789,7 @@ impl Scene for Game {
         let pw = draw::measure(g, F::HeroB, &label, 18.0, 0.04) + 34.0;
         draw::skew(Rect::new(148.0 + sl, 84.0, pw, 30.0), 8.0, self.diff.color());
         draw::text_t(g, F::HeroB, &label, 148.0 + sl + pw / 2.0 + 4.0, 99.0, 18.0, 0.04, BG0, Align::Center);
-        let mods: Vec<&str> = [(self.mods.auto, "AUTO"), (self.mods.bot && !ctx.recording, "BOT"), (self.mods.no_fail, "NO FAIL"), (self.mods.mirror, "MIRROR")].iter().filter(|m| m.0).map(|m| m.1).collect();
+        let mods: Vec<&str> = [(self.mods.auto, "AUTO"), (self.mods.no_fail, "NO FAIL"), (self.mods.mirror, "MIRROR")].iter().filter(|m| m.0).map(|m| m.1).collect();
         if !mods.is_empty() {
             draw::text_t(g, F::UiBold, &mods.join("  ·  "), 148.0 + sl + pw + 16.0, 99.0, 14.0, 0.2, AMBER, Align::Left);
         }
