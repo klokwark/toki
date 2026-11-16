@@ -1860,7 +1860,9 @@ impl Scene for Game {
                 let go = rt > 0.35 && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) || is_mouse_button_pressed(MouseButton::Left));
                 if go {
                     self.phase = Phase::Playing;
-                    ctx.audio.stop_music(0.35);
+                    // The loading loop sinks under a low-pass as it fades.
+                    ctx.audio.set_lowpass(380.0, 0.25);
+                    ctx.audio.stop_music(0.5);
                     ctx.play(Sfx::Start);
                     ctx.fx.ring(vec2(ctx.gfx.vw / 2.0, ctx.gfx.vh / 2.0), 40.0, 900.0, 0.6, self.entry.accent(), 10.0);
                 }

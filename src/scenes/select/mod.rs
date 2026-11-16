@@ -523,10 +523,9 @@ impl Select {
         ctx.settings.last_song = Some(e.id.clone());
         ctx.settings.last_difficulty = self.diff;
         ctx.settings.save();
-        // Right on ENTER the preview goes under water and stays there through loading
-        // and the READY card, until SPACE starts the song.
-        ctx.audio.set_lowpass(420.0, 0.35);
-        ctx.audio.set_music_gain(0.8, 0.35);
+        // The loading loop plays through loading and the READY card; it's low-passed away
+        // when the player starts the song.
+        ctx.start_loading_music();
         if let Some(s) = ctx.cached(&e.id) {
             return self.launch(ctx, &e, d, s);
         }

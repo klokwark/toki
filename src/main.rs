@@ -18,6 +18,7 @@ mod fx;
 mod gfx;
 mod icon;
 mod logo;
+mod menu_loop;
 mod online;
 mod scenes;
 mod settings;
@@ -365,6 +366,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
     icon::set_dock_icon();
     update::cleanup_old();
     let mut ctx = Ctx::new();
+    if rec.is_none() {
+        ctx.prepare_loading_music();
+    }
     let mut recorder = None;
     let mut scene = match &rec {
         Some(r) => {

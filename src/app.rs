@@ -113,7 +113,13 @@ pub struct Ctx {
     pub dev: crate::dev::DevConsole,
     /// (studio catalog rev, library rev) the song tags were last applied at.
     tags_at: (u64, u64),
+    /// The loading loop (PLAY -> READY), rendered / loaded once on a worker thread.
+    loading_music: Option<Arc<crate::audio::SoundBuffer>>,
+    loading_music_rx: Option<Receiver<Arc<crate::audio::SoundBuffer>>>,
 }
+
+/// `MenuMusic::song_id` while the loading loop plays (any song's preview replaces it).
+pub const LOADING_MUSIC: &str = "__loading_loop__";
 
 impl Ctx {
     pub fn new() -> Ctx {
@@ -160,6 +166,8 @@ impl Ctx {
             updater: crate::update::Updater::new(),
             dev: Default::default(),
             tags_at: (0, 0),
+            loading_music: None,
+            loading_music_rx: None,
         };
         ctx.apply_settings();
         ctx
@@ -185,6 +193,46 @@ impl Ctx {
     }
 
     /// Per-frame bookkeeping before the scene updates.
+    /// Render / load the loading loop in the background (once).
+    pub fn prepare_loading_music(&mut self) {
+        if self.loading_music.is_some() || self.loading_music_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sr = self.audio.out_rate;
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::menu_loop::load(sr));
+        });
+        self.loading_music_rx = Some(rx);
+    }
+
+    /// PLAY in song select: the loading loop takes over from the preview (until the song).
+    /// Falls back to muffling the preview if the loop isn't rendered yet.
+    pub fn start_loading_music(&mut self) {
+        if let Some(rx) = &self.loading_music_rx {
+            if let Ok(b) = rx.try_recv() {
+                self.loading_music = Some(b);
+                self.loading_music_rx = None;
+            }
+        }
+        let Some(b) = self.loading_music.clone() else {
+            self.audio.set_lowpass(420.0, 0.35);
+            self.audio.set_music_gain(0.8, 0.35);
+            self.prepare_loading_music();
+            return;
+        };
+        let dur = b.duration();
+        self.audio.play_music(b, 0.0, MusicOpts { volume: 1.0, fade_in: 0.4, loop_region: Some((0.0, dur)), rate: 1.0 });
+        self.audio.set_lowpass(22000.0, 0.2);
+        self.audio.set_music_gain(1.0, 0.2);
+        self.music.song_id = Some(LOADING_MUSIC.to_string());
+        self.music.pending = None;
+        self.music.time_base = 0.0;
+        self.music.bpm = crate::menu_loop::BPM;
+        self.music.offset = 0.0;
+        self.music.analysis = None;
+    }
+
     pub fn begin_frame(&mut self) {
         self.dt = if self.recording { 1.0 / 60.0 } else { get_frame_time().clamp(0.0005, 0.1) };
         self.time += self.dt;
