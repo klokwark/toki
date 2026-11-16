@@ -242,7 +242,8 @@ impl Select {
         ctx.play(Sfx::Start);
         Some(Box::new(Game::new(
             ctx,
-            Launch { entry: e.clone(), diff: d, chart, song: s, mods: self.mods, start_at: 0.0, return_to: None, tutorial: false },
+            // Dev console `bot on`: the human-like bot plays (never saved or uploaded).
+            Launch { entry: e.clone(), diff: d, chart, song: s, mods: Mods { bot: ctx.dev.bot || self.mods.bot, ..self.mods }, start_at: 0.0, return_to: None, tutorial: false },
         )))
     }
 

@@ -96,8 +96,11 @@ impl Results {
 
     /// AUTO and NO FAIL runs are never uploaded (MIRROR is fine); failed runs are, unranked.
     fn start_upload(ctx: &mut Ctx, d: &ResultData, may_upload: bool) -> (Upload, Option<Job<(Outcome, usize)>>) {
-        if !may_upload || d.tutorial || d.mods.bot || ctx.recording {
+        if !may_upload || d.tutorial || ctx.recording {
             return (Upload::Skipped(None), None);
+        }
+        if d.mods.bot {
+            return (Upload::Skipped(Some("BOT RUN · NOT SAVED")), None);
         }
         if d.mods.auto {
             return (Upload::Skipped(Some("AUTO RUNS AREN'T UPLOADED")), None);

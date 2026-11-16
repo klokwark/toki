@@ -8,6 +8,7 @@ mod analysis;
 mod app;
 mod audio;
 mod chart;
+mod dev;
 mod fx;
 mod gfx;
 mod icon;
@@ -412,8 +413,12 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             ctx.quit = true;
         }
 
-        if let Some(next) = scene.update(&mut ctx) {
-            ctx.go(next);
+        // Dev console open: the scene doesn't see this frame's keys.
+        let console = dev::DevConsole::update(&mut ctx);
+        if !console {
+            if let Some(next) = scene.update(&mut ctx) {
+                ctx.go(next);
+            }
         }
         // Update checks / downloads (automatic checks only while on a menu, never in a song).
         let menu = matches!(scene.name(), "title" | "select" | "settings" | "credits" | "friends" | "builder");
@@ -442,6 +447,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
         ctx.gfx.begin_ui();
         scene.draw(&mut ctx);
         ctx.draw_transition();
+        dev::DevConsole::draw(&mut ctx);
         let want_cursor = scene.show_cursor();
         if want_cursor != cursor_shown {
             show_mouse(want_cursor);

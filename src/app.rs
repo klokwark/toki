@@ -109,6 +109,8 @@ pub struct Ctx {
     pub online: crate::online::Online,
     /// Game updates from GitHub Releases.
     pub updater: crate::update::Updater,
+    /// Developer console (Cmd/Ctrl+Shift+D, F12).
+    pub dev: crate::dev::DevConsole,
 }
 
 impl Ctx {
@@ -154,6 +156,7 @@ impl Ctx {
             account: crate::online::Account::new(),
             online: crate::online::Online::new(),
             updater: crate::update::Updater::new(),
+            dev: Default::default(),
         };
         ctx.apply_settings();
         ctx
