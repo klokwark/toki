@@ -6,6 +6,8 @@ use crate::ui;
 use crate::ui::theme::*;
 use crate::util::*;
 use macroquad::prelude::*;
+// Keyboard *and* controller (see input.rs).
+use crate::input::{is_key_down, is_key_pressed};
 
 enum Line {
     Logo,

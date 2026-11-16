@@ -16,6 +16,8 @@ use crate::ui::theme::*;
 use crate::ui::{self, FieldOpts};
 use crate::util::*;
 use macroquad::prelude::*;
+// Keyboard *and* controller (see input.rs).
+use crate::input::{is_key_down, is_key_pressed};
 
 const TABS: [&str; 3] = ["SONG", "RANKINGS", "FRIENDS"];
 
@@ -122,12 +124,13 @@ impl Drawer {
     }
 
     pub fn hints(&self) -> Vec<(&'static str, &'static str)> {
-        let mut v = vec![("TAB", "CLOSE"), ("← →", "SECTION"), ("↑ ↓", "PICK")];
+        let pad = crate::prompts::active();
+        let mut v = vec![("TAB", "CLOSE"), (if pad { "Q E" } else { "← →" }, "SECTION"), ("↑ ↓", "PICK")];
         match self.tab {
-            0 | 1 => v.push(("SPACE", "GLOBAL / FRIENDS")),
+            0 | 1 => v.push((if pad { "F" } else { "SPACE" }, "GLOBAL / FRIENDS")),
             _ => {
                 v.push(("ENTER", "OPEN / ACCEPT"));
-                v.push(("DEL", "DECLINE"));
+                v.push((if pad { "P" } else { "DEL" }, "DECLINE"));
             }
         }
         v
@@ -157,7 +160,8 @@ impl Drawer {
             ctx.play(Sfx::UiToggle);
             return None;
         }
-        if self.tab < 2 && is_key_pressed(KeyCode::Space) {
+        // Space, or X on a controller (it arrives as F).
+        if self.tab < 2 && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::F)) {
             let f = if self.tab == 0 { !self.song_friends } else { !self.rank_friends };
             self.acts.push(DAct::Scope(f));
             return None;
@@ -182,7 +186,8 @@ impl Drawer {
                         Target::Player(name) => self.acts.push(DAct::Profile(name)),
                     }
                 }
-                if is_key_pressed(KeyCode::Delete) || is_key_pressed(KeyCode::Backspace) {
+                // Delete / Backspace, or Y on a controller (it arrives as P).
+                if is_key_pressed(KeyCode::Delete) || is_key_pressed(KeyCode::Backspace) || is_key_pressed(KeyCode::P) {
                     match t {
                         Target::Incoming(id, _) => self.acts.push(DAct::Decline(id)),
                         Target::Outgoing(id) => self.acts.push(DAct::Cancel(id)),

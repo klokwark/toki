@@ -9,6 +9,8 @@ use crate::sfx::Sfx;
 use crate::util::*;
 use macroquad::miniquad;
 use macroquad::prelude::*;
+// Keyboard *and* controller (see input.rs).
+use crate::input::{is_key_down, is_key_pressed};
 
 pub mod theme {
     use crate::util::hex;
@@ -489,6 +491,18 @@ pub fn header(g: &Gfx, x: f32, y: f32, w: f32, label: &str, color: Color) {
 
 /// Key hint pill, e.g. [ESC] BACK
 pub fn key_hint(g: &Gfx, x: f32, y: f32, key: &str, label: &str, align_right: bool) -> f32 {
+    if crate::prompts::active() {
+        let gs = if key == "ANY KEY" { vec![crate::prompts::Glyph::A] } else { crate::prompts::for_keys(key) };
+        if !gs.is_empty() {
+            let kw = crate::prompts::width_all(&gs, 15.0);
+            let lw = draw::measure(g, F::UiSemi, label, 15.0, 0.16);
+            let total = kw + 10.0 + lw;
+            let x0 = if align_right { x - total } else { x };
+            crate::prompts::draw_all(g, &gs, x0, y, 15.0, 1.0);
+            draw::text_t(g, F::UiSemi, label, x0 + kw + 10.0, y, 15.0, 0.16, TEXT_DIM, Align::Left);
+            return total;
+        }
+    }
     let kw = draw::measure(g, F::UiBold, key, 15.0, 0.08) + 18.0;
     let lw = draw::measure(g, F::UiSemi, label, 15.0, 0.16);
     let total = kw + 10.0 + lw;
@@ -510,7 +524,11 @@ pub fn esc_back(ui: &mut Ui, g: &Gfx, label: &str) -> bool {
     }
     let h = ui.anim(id("esc_back"), over, 14.0);
     let c = mix(TEXT_DIM, TEXT, h);
-    draw::keycap(g, 34.0, 44.0, "ESC", 16.0, c);
+    if crate::prompts::active() {
+        crate::prompts::draw(g, crate::prompts::Glyph::B, 34.0, 44.0, 16.0, 0.6 + 0.4 * h);
+    } else {
+        draw::keycap(g, 34.0, 44.0, "ESC", 16.0, c);
+    }
     draw::text_t(g, F::UiBold, label, 34.0, 78.0, 17.0, 0.2, c, Align::Left);
     let clicked = over && ui.pressed && !ui.consumed;
     if clicked {
@@ -538,12 +556,16 @@ pub fn next_button(ui: &mut Ui, g: &Gfx, label: &str, color: Color) -> bool {
     draw::skew(rr, 16.0, mix(color, WHITE, 0.15 * h));
     draw::skew_line(Rect::new(rr.x - 5.0, rr.y - 5.0, rr.w + 10.0, rr.h + 10.0), 16.0, 1.5, alpha(color, 0.35 + 0.35 * pulse));
     draw::text_t(g, F::Hero, label, rr.x + rr.w / 2.0 - 12.0, rr.y + rr.h / 2.0, 34.0, 0.02, WHITE, Align::Center);
-    // Return-key glyph.
+    // Return-key glyph (A with a controller).
     let gx = rr.x + rr.w - 38.0;
     let gy = rr.y + rr.h / 2.0;
-    draw_line(gx + 10.0, gy - 10.0, gx + 10.0, gy + 2.0, 4.0, WHITE);
-    draw_line(gx + 12.0, gy + 2.0, gx - 6.0, gy + 2.0, 4.0, WHITE);
-    draw::poly(&[vec2(gx - 12.0, gy + 2.0), vec2(gx - 3.0, gy - 6.0), vec2(gx - 3.0, gy + 10.0)], WHITE);
+    if crate::prompts::active() {
+        crate::prompts::draw(g, crate::prompts::Glyph::A, gx - 14.0, gy, 15.0, 1.0);
+    } else {
+        draw_line(gx + 10.0, gy - 10.0, gx + 10.0, gy + 2.0, 4.0, WHITE);
+        draw_line(gx + 12.0, gy + 2.0, gx - 6.0, gy + 2.0, 4.0, WHITE);
+        draw::poly(&[vec2(gx - 12.0, gy + 2.0), vec2(gx - 3.0, gy - 6.0), vec2(gx - 3.0, gy + 10.0)], WHITE);
+    }
     let clicked = over && ui.pressed && !ui.consumed;
     if clicked {
         ui.consumed = true;
@@ -557,10 +579,19 @@ pub fn next_button(ui: &mut Ui, g: &Gfx, label: &str, color: Color) -> bool {
 
 /// Width `hint_bar` needs for these hints.
 pub fn hint_bar_width(g: &Gfx, hints: &[(&str, &str)]) -> f32 {
+    let pad = crate::prompts::active();
     let mut w = 0.0;
     for (keys, label) in hints {
-        for k in keys.split(' ') {
-            w += draw::measure(g, F::UiBold, k, 14.0, 0.04) + 14.0 * 1.1 + 6.0;
+        if pad {
+            let gs = crate::prompts::for_keys(keys);
+            if gs.is_empty() {
+                continue;
+            }
+            w += crate::prompts::width_all(&gs, 14.0) + 6.0;
+        } else {
+            for k in keys.split(' ') {
+                w += draw::measure(g, F::UiBold, k, 14.0, 0.04) + 14.0 * 1.1 + 6.0;
+            }
         }
         w += draw::measure(g, F::UiSemi, label, 17.0, 0.04) + 6.0 + 34.0;
     }
@@ -578,15 +609,27 @@ pub fn hint_bar_fit(g: &Gfx, x_right: f32, y: f32, max_w: f32, hints: &[(&str, &
 
 /// Row of key hints along the bottom: [(keys, label)].
 pub fn hint_bar(g: &Gfx, x_right: f32, y: f32, hints: &[(&str, &str)]) {
+    // With a controller in hand the keys become its buttons; hints it can't do are left out.
+    let pad = crate::prompts::active();
     let mut x = x_right;
     for (keys, label) in hints.iter().rev() {
-        let mut parts: Vec<&str> = keys.split(' ').collect();
-        parts.reverse();
-        for k in parts {
-            let w = draw::measure(g, F::UiBold, k, 14.0, 0.04) + 14.0 * 1.1;
-            x -= w;
-            draw::keycap(g, x, y, k, 14.0, alpha(TEXT, 0.8));
+        if pad {
+            let gs = crate::prompts::for_keys(keys);
+            if gs.is_empty() {
+                continue;
+            }
+            x -= crate::prompts::width_all(&gs, 14.0);
+            crate::prompts::draw_all(g, &gs, x, y, 14.0, 0.9);
             x -= 6.0;
+        } else {
+            let mut parts: Vec<&str> = keys.split(' ').collect();
+            parts.reverse();
+            for k in parts {
+                let w = draw::measure(g, F::UiBold, k, 14.0, 0.04) + 14.0 * 1.1;
+                x -= w;
+                draw::keycap(g, x, y, k, 14.0, alpha(TEXT, 0.8));
+                x -= 6.0;
+            }
         }
         let lw = draw::measure(g, F::UiSemi, label, 17.0, 0.04);
         x -= lw + 6.0;

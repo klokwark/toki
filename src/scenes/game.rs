@@ -19,6 +19,8 @@ use crate::song::{LoadedSong, SongEntry};
 use crate::ui::theme::*;
 use crate::util::*;
 use macroquad::prelude::*;
+// Keyboard *and* controller (see input.rs).
+use crate::input::{is_key_down, is_key_pressed};
 
 // ------------------------------------------------------------------ world layout
 
@@ -274,6 +276,8 @@ pub struct Game {
     hist: VecDeque<(f64, f32)>,
     trail: VecDeque<(f32, f32)>,
     using_mouse: bool,
+    /// The controller's stick drove the paddle this frame.
+    stick: bool,
     last_mouse: Vec2,
 
     notes: Vec<NoteRt>,
@@ -525,6 +529,7 @@ impl Game {
             hist: VecDeque::new(),
             trail: VecDeque::new(),
             using_mouse: false,
+            stick: false,
             last_mouse: Vec2::ZERO,
             notes,
             first: 0,
@@ -1094,6 +1099,7 @@ impl Game {
         let tj = self.vis_time(ctx);
         let limit = 1.0;
         let old = self.paddle;
+        self.stick = false;
         if self.mods.auto || self.mods.bot {
             let bot = self.mods.bot;
             let off = |i: usize| if bot { self.bot_offset(i) } else { 0.0 };
@@ -1120,14 +1126,22 @@ impl Game {
             let m = ctx.ui.mouse;
             if (m - self.last_mouse).length() > 0.5 {
                 self.using_mouse = true;
+                crate::input::stick_released();
             }
             self.last_mouse = m;
             let left = is_key_down(KeyCode::Left) || is_key_down(KeyCode::A);
             let right = is_key_down(KeyCode::Right) || is_key_down(KeyCode::D);
             if left || right {
                 self.using_mouse = false;
+                crate::input::stick_released();
             }
-            if self.using_mouse {
+            if let Some(x) = crate::input::paddle_axis() {
+                // Controller: the left stick *is* the paddle position (fully right = rightmost).
+                self.using_mouse = false;
+                self.stick = true;
+                self.paddle = (x * limit).clamp(-limit, limit);
+                self.paddle_v = 0.0;
+            } else if self.using_mouse {
                 // Map mouse x onto the paddle line through the camera.
                 let near_l = ctx.gfx.world_to_ui(self.project(ctx, vec3(-1.0, 0.0, 0.0)));
                 let near_r = ctx.gfx.world_to_ui(self.project(ctx, vec3(1.0, 0.0, 0.0)));
@@ -1146,7 +1160,7 @@ impl Game {
                 }
             }
         }
-        if self.mods.auto || self.mods.bot || self.using_mouse {
+        if self.mods.auto || self.mods.bot || self.using_mouse || self.stick {
             self.paddle_v = (self.paddle - old) / dt.max(0.001);
         }
         self.hist.push_back((tj, self.paddle));
@@ -1810,6 +1824,8 @@ impl Scene for Game {
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         set_horizon(ctx.gfx.vh);
         let dt = ctx.dt;
+        // Controller: A smashes and the stick is the paddle only while the song runs.
+        crate::input::set_song_running(matches!(self.phase, Phase::Playing | Phase::Countdown(_)));
         if let Some(e) = self.want_exit.take() {
             return Some(match e {
                 Exit::Restart => self.restart(ctx),
@@ -3020,12 +3036,18 @@ impl Scene for Game {
                 let pk = clamp01((rt - 0.35) / 0.3);
                 let py = vh * 0.82;
                 let bump = 1.0 + beat.pulse * 0.06;
-                let kw = draw::measure(g, F::UiBold, "SPACE", 20.0 * bump, 0.04) + 22.0 * bump;
+                let pad = crate::prompts::active();
+                let kw = if pad { crate::prompts::width(crate::prompts::Glyph::A, 20.0 * bump) } else { draw::measure(g, F::UiBold, "SPACE", 20.0 * bump, 0.04) + 22.0 * bump };
                 let total = kw + 16.0 + draw::measure(g, F::Hero, "TO START", 40.0 * bump, 0.02);
                 let x0 = cx - total / 2.0;
-                draw::keycap(g, x0, py, "SPACE", 20.0 * bump, alpha(WHITE, pk));
+                if pad {
+                    crate::prompts::draw(g, crate::prompts::Glyph::A, x0, py, 20.0 * bump, pk);
+                } else {
+                    draw::keycap(g, x0, py, "SPACE", 20.0 * bump, alpha(WHITE, pk));
+                }
                 draw::text_t(g, F::Hero, "TO START", x0 + kw + 16.0, py, 40.0 * bump, 0.02, alpha(WHITE, pk), Align::Left);
-                draw::text_t(g, F::UiSemi, "MOUSE / ← →  MOVE      SPACE  SMASH      SHIFT  DASH      ESC  BACK", cx, py + 54.0, 16.0, 0.14, alpha(TEXT_DIM, pk), Align::Center);
+                let help = if pad { "LEFT STICK  PADDLE      A  BOUNCE / SMASH      MENU  PAUSE      B  BACK" } else { "MOUSE / ← →  MOVE      SPACE  SMASH      SHIFT  DASH      ESC  BACK" };
+                draw::text_t(g, F::UiSemi, help, cx, py + 54.0, 16.0, 0.14, alpha(TEXT_DIM, pk), Align::Center);
             }
             Phase::Paused => {
                 draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.72));

@@ -25,6 +25,7 @@ A game by **Liliya** · [klokwark.com](https://klokwark.com)
 | Smash | <kbd>Space</kbd> / <kbd>J</kbd> / <kbd>K</kbd> / left click — right as the gold ball lands |
 | Pause | <kbd>Esc</kbd> |
 | Fullscreen | <kbd>Cmd</kbd>+<kbd>F</kbd> / <kbd>F11</kbd> |
+| Controller | Left stick = paddle position (1:1) · A = bounce / smash · Menu = pause. In menus: D-pad / stick move, A confirm, B back, LB/RB tabs, View drawer, X favorite, Y add to playlist, L3 sort, R3 genre. Prompts switch to controller buttons while it's in use. |
 
 **Song select:** <kbd>Q</kbd>/<kbd>E</kbd> SONGS · PLAYLISTS · PLAYER MAPS · <kbd>O</kbd> sort · <kbd>G</kbd> genre / <kbd>M</kbd> mood filters · <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>F</kbd> (or just type) search · <kbd>F</kbd> favorite · <kbd>P</kbd> add to playlist · <kbd>Tab</kbd> drawer (song board, rankings, friends) · <kbd>↑</kbd><kbd>↓</kbd> song · <kbd>←</kbd><kbd>→</kbd> difficulty · <kbd>Space</kbd>/<kbd>Enter</kbd> play. In the PLAYLISTS grid: <kbd>N</kbd> new, <kbd>R</kbd> rename, <kbd>V</kbd> show on profile, <kbd>Del</kbd> delete; in an own playlist <kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd> reorders and <kbd>Del</kbd> removes a song.
 

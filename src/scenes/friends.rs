@@ -13,6 +13,8 @@ use crate::ui::{self, hint_bar, FieldOpts};
 use crate::util::*;
 use macroquad::miniquad;
 use macroquad::prelude::*;
+// Keyboard *and* controller (see input.rs).
+use crate::input::{is_key_down, is_key_pressed};
 
 #[derive(Clone, PartialEq)]
 enum Click {

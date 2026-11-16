@@ -14,6 +14,8 @@ use crate::ui::theme::*;
 use crate::ui::FieldOpts;
 use crate::util::*;
 use macroquad::prelude::*;
+// Keyboard *and* controller (see input.rs).
+use crate::input::{is_key_down, is_key_pressed};
 
 const INPUT: &str = "dev_console_input";
 

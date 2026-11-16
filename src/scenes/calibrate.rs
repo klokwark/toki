@@ -10,6 +10,8 @@ use crate::ui::theme::*;
 use crate::ui::{self, hint_bar};
 use crate::util::*;
 use macroquad::prelude::*;
+// Keyboard *and* controller (see input.rs).
+use crate::input::{is_key_down, is_key_pressed};
 
 const BPM: f64 = 100.0;
 const BEATS: usize = 32;

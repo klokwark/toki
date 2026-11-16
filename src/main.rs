@@ -12,6 +12,8 @@ mod dev;
 mod export;
 mod focus;
 mod icons;
+mod input;
+mod prompts;
 mod fx;
 mod gfx;
 mod icon;
@@ -29,6 +31,8 @@ mod util;
 mod video;
 
 use macroquad::prelude::*;
+// Keyboard *and* controller (see input.rs).
+use crate::input::{is_key_down, is_key_pressed};
 
 use app::{Ctx, Scene};
 
@@ -423,6 +427,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             if let Some(f) = focus.update(ctx.dt) {
                 ctx.audio.set_background(!f);
             }
+            // Controller: buttons -> keys; "playing" only while a song runs (the game says so).
+            let playing = scene.name() == "game" && input::song_running();
+            input::begin_frame(ctx.dt, playing);
         }
         ctx.gfx.post = gfx::PostFx::default();
         ctx.gfx.shake = Vec2::ZERO;

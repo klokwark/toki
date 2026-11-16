@@ -19,6 +19,8 @@ use crate::song::{DlPhase, Preview, SongEntry, INTRO_SONG};
 use crate::ui::theme::*;
 use crate::util::*;
 use macroquad::prelude::*;
+// Keyboard *and* controller (see input.rs).
+use crate::input::{is_key_down, is_key_pressed};
 
 pub struct Boot {
     t: f32,
@@ -209,7 +211,7 @@ impl Scene for Boot {
             self.ready_t = Some(self.t);
         }
         if let Some(rt) = self.ready_t {
-            let any = get_last_key_pressed().is_some() || is_mouse_button_pressed(MouseButton::Left);
+            let any = get_last_key_pressed().is_some() || is_mouse_button_pressed(MouseButton::Left) || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Escape);
             if !self.leaving && self.t - rt > 0.3 && any {
                 self.leaving = true;
                 ctx.play(Sfx::UiSelect);
