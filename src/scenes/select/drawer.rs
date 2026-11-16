@@ -18,6 +18,10 @@ use crate::util::*;
 use macroquad::prelude::*;
 
 const TABS: [&str; 3] = ["SONG", "RANKINGS", "FRIENDS"];
+
+// Open / closed and the tab are remembered while the game runs (it always starts collapsed).
+static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TAB: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 const ADD: &str = "drawer_add";
 const ROW: f32 = 46.0;
 
@@ -63,10 +67,12 @@ pub struct Drawer {
 
 impl Drawer {
     pub fn new() -> Drawer {
+        use std::sync::atomic::Ordering::Relaxed;
+        let open = OPEN.load(Relaxed);
         Drawer {
-            open: false,
-            t: 0.0,
-            tab: 0,
+            open,
+            t: if open { 1.0 } else { 0.0 },
+            tab: TAB.load(Relaxed).min(2),
             song_friends: false,
             rank_friends: false,
             sel: [0; 3],
@@ -194,6 +200,8 @@ impl Drawer {
     /// Per frame: animation, the clicks of the last draw, data the open tab needs.
     pub fn update(&mut self, ctx: &mut Ctx, song: Option<(String, usize)>) {
         self.t = (self.t + ctx.dt / 0.2 * if self.open { 1.0 } else { -1.0 }).clamp(0.0, 1.0);
+        OPEN.store(self.open, std::sync::atomic::Ordering::Relaxed);
+        TAB.store(self.tab, std::sync::atomic::Ordering::Relaxed);
         let token = ctx.account.token().cloned();
         for a in std::mem::take(&mut self.acts) {
             match a {
