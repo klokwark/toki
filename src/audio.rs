@@ -214,7 +214,7 @@ impl Audio {
                 offline: None,
             },
             Err(e) => {
-                eprintln!("[audio] no output device, running silent: {e}");
+                elog!("[audio] no output device, running silent: {e}");
                 Audio {
                     tx: None,
                     status,
@@ -943,7 +943,7 @@ where
                     .clamp(0.0, 0.25);
                 let frames = data.len() / channels.max(1);
                 if std::env::var("TOKI_AUDIO_DEBUG").is_ok() {
-                    eprintln!("[audio] callback frames {frames} latency {:.1} ms", latency * 1000.0);
+                    elog!("[audio] callback frames {frames} latency {:.1} ms", latency * 1000.0);
                 }
                 scratch.resize(frames * 2, 0.0);
                 mixer.render(&mut scratch, latency);
@@ -963,7 +963,7 @@ where
                     }
                 }
             },
-            |e| eprintln!("[audio] stream error: {e}"),
+            |e| elog!("[audio] stream error: {e}"),
             None,
         )
         .map_err(|e| e.to_string())

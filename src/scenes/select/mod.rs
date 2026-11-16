@@ -979,7 +979,7 @@ impl Scene for Select {
                         return self.launch(ctx, &e, Difficulty::from_index(diff), s);
                     }
                     Err(e) => {
-                        eprintln!("load failed: {e}");
+                        elog!("load failed: {e}");
                         ctx.play(Sfx::UiError);
                     }
                 }

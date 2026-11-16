@@ -72,7 +72,7 @@ thread_local! {
     static SONG_RUNNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LAST_MOUSE: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
     static PAD: RefCell<Pad> = RefCell::new(Pad {
-        gilrs: Gilrs::new().map_err(|e| eprintln!("[input] no controller support: {e}")).ok(),
+        gilrs: Gilrs::new().map_err(|e| elog!("[input] no controller support: {e}")).ok(),
         pressed: HashSet::new(),
         held: HashSet::new(),
         by_button: HashMap::new(),

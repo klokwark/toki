@@ -237,7 +237,7 @@ impl SfxBank {
         for (s, name, bytes) in SYNTH {
             match crate::audio::decode_bytes(bytes.to_vec(), Some("wav")) {
                 Ok((b, _)) => set(s, b),
-                Err(e) => eprintln!("[sfx] {name}.wav: {e}"),
+                Err(e) => elog!("[sfx] {name}.wav: {e}"),
             }
         }
         // Recorded clips (CC0, see assets/sfx/CREDITS.txt): UI, transitions, results.
@@ -291,7 +291,7 @@ impl SfxBank {
         for p in PACKS.iter().filter(|(pid, _)| *pid == id).flat_map(|(_, sounds)| sounds.iter()) {
             match render_pack_sound(p, self.rate) {
                 Ok(b) => self.bufs[p.sfx as usize] = Some(Arc::new(b)),
-                Err(e) => eprintln!("[sfx] hit pack {id} {:?}: {e}", p.sfx),
+                Err(e) => elog!("[sfx] hit pack {id} {:?}: {e}", p.sfx),
             }
         }
         for s in HIT_SOUNDS {

@@ -161,7 +161,7 @@ impl Scene for Boot {
                         self.music_t = Some(self.t);
                     }
                     (Err(err), _) => {
-                        eprintln!("[boot] intro music: {err}");
+                        elog!("[boot] intro music: {err}");
                         self.silent_t = Some(self.t);
                     }
                     _ => {}

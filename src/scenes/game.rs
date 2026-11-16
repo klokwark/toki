@@ -3313,7 +3313,7 @@ impl Scene for LoadThenPlay {
                     Some(s)
                 }
                 Some(Err(e)) => {
-                    eprintln!("load failed: {e}");
+                    elog!("load failed: {e}");
                     return Some(Box::new(super::title::Title::new(ctx)));
                 }
                 None => None,

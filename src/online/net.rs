@@ -100,7 +100,7 @@ impl Images {
                     Img::Ready(t)
                 }
                 Err(e) => {
-                    eprintln!("[images] {path}: {e}");
+                    elog!("[images] {path}: {e}");
                     Img::Failed
                 }
             };

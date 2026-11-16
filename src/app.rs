@@ -455,7 +455,7 @@ impl Ctx {
                 false
             }
             Ok(Err(e)) => {
-                eprintln!("[preview] {id}: {e}");
+                elog!("[preview] {id}: {e}");
                 false
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => true,

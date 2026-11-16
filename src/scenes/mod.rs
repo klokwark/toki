@@ -139,7 +139,7 @@ pub fn finish_update(ctx: &mut Ctx) {
     let State::Ready(rel, path) = std::mem::replace(&mut ctx.updater.state, State::Idle) else { return };
     match install(&path, &rel) {
         Ok(Installed::Restarting) => {
-            eprintln!("[update] installed v{}, restarting", rel.version);
+            elog!("[update] installed v{}, restarting", rel.version);
             ctx.settings.save();
             ctx.quit = true;
         }

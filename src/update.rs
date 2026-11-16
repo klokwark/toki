@@ -359,7 +359,7 @@ pub fn download(r: &Release, done: Arc<AtomicU64>) -> Result<PathBuf, String> {
         match result {
             Ok(()) => break,
             Err(e) if attempt < 4 && !e.starts_with("HTTP 4") => {
-                eprintln!("[update] download: {e} (resuming)");
+                elog!("[update] download: {e} (resuming)");
                 std::thread::sleep(std::time::Duration::from_secs(1 << attempt));
             }
             Err(e) => return Err(format!("download failed: {e}")),
@@ -523,13 +523,13 @@ impl Updater {
         if let Some(r) = poll(&mut self.check_job) {
             match r {
                 Ok(Some(rel)) => {
-                    eprintln!("[update] v{} available", rel.version);
+                    elog!("[update] v{} available", rel.version);
                     self.later = false;
                     self.state = State::Available(rel);
                 }
                 Ok(None) => self.state = State::UpToDate,
                 Err(e) => {
-                    eprintln!("[update] check failed: {e}");
+                    elog!("[update] check failed: {e}");
                     self.state = if self.manual { State::Failed(format!("couldn't reach {}", crate::online::api::host_label())) } else { State::Idle };
                 }
             }
@@ -539,7 +539,7 @@ impl Updater {
             self.state = match r {
                 Ok(p) => State::Ready(rel, p),
                 Err(e) => {
-                    eprintln!("[update] {e}");
+                    elog!("[update] {e}");
                     State::Failed(e)
                 }
             };

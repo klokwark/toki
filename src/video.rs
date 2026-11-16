@@ -108,7 +108,7 @@ impl Video {
         match self.info_rx.try_recv() {
             Ok(Ok(i)) => self.info = Some(i),
             Ok(Err(e)) => {
-                eprintln!("video {}: {e}", self.path.display());
+                elog!("video {}: {e}", self.path.display());
                 self.error = Some(e);
             }
             Err(_) => {}

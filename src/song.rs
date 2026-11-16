@@ -372,7 +372,7 @@ impl Library {
                         changed = true;
                     }
                     Err(e) => {
-                        eprintln!("[import] {key}: {e}");
+                        elog!("[import] {key}: {e}");
                         if let Some(j) = self.jobs.iter_mut().find(|j| j.key == key) {
                             j.error = Some(e);
                             j.stage = "FAILED".into();
@@ -397,7 +397,7 @@ impl Library {
                                 changed = true;
                             }
                             Err(e) => {
-                                eprintln!("[player maps] {id}: {e}");
+                                elog!("[player maps] {id}: {e}");
                                 d.error = Some(e);
                             }
                         }
@@ -852,7 +852,7 @@ impl Library {
             st.essentials_done = true;
             st.speed = 0.0;
             if let DlPhase::Failed(e) = &st.phase {
-                eprintln!("[songs] download failed: {e}");
+                elog!("[songs] download failed: {e}");
             }
             let _ = tx.send(ImportMsg::Dl(st));
             sync_player_songs(&player_root, &tx);
@@ -1038,7 +1038,7 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
     if todo.is_empty() {
         return Ok(());
     }
-    eprintln!("[songs] downloading {} songs ({} MB) into {}", todo.len(), fmt_mb(st.bytes_total), dest.display());
+    elog!("[songs] downloading {} songs ({} MB) into {}", todo.len(), fmt_mb(st.bytes_total), dest.display());
     st.phase = DlPhase::Downloading;
     let _ = tx.send(ImportMsg::Dl(st.clone()));
 
@@ -1076,7 +1076,7 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
                 match fetch(&agent, &url, &part, *size, &mut on) {
                     Ok(()) => break Ok(()),
                     Err(FetchErr::Net(e)) if attempt < 4 => {
-                        eprintln!("[songs] {}/{name}: {e} (retrying)", song.id);
+                        elog!("[songs] {}/{name}: {e} (retrying)", song.id);
                         std::thread::sleep(Duration::from_secs(1 << (attempt - 1)));
                     }
                     Err(e) => break Err(e),
@@ -1093,7 +1093,7 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
                 }
                 Err(FetchErr::Net(e)) => return Err(format!("download interrupted: {e}")),
                 Err(FetchErr::File(e)) => {
-                    eprintln!("[songs] {}/{name}: {e}, skipping this song", song.id);
+                    elog!("[songs] {}/{name}: {e}, skipping this song", song.id);
                     song_ok = false;
                     break;
                 }
@@ -1264,7 +1264,7 @@ impl Library {
                         match fetch(&agent, &url, &part, *size, &mut on) {
                             Ok(()) => break,
                             Err(FetchErr::Net(e)) if attempt < 4 => {
-                                eprintln!("[player maps] {name}: {e} (retrying)");
+                                elog!("[player maps] {name}: {e} (retrying)");
                                 std::thread::sleep(std::time::Duration::from_secs(1 << (attempt - 1)));
                             }
                             Err(FetchErr::Net(e)) | Err(FetchErr::File(e)) => return Err(format!("{name}: {e}")),
@@ -1319,7 +1319,7 @@ fn sync_player_songs(root: &Path, tx: &Sender<ImportMsg>) {
     if !ids.is_empty() {
         for id in &local {
             if !ids.contains(id.as_str()) {
-                eprintln!("[player maps] {id} was removed from tokigame.com, deleting the local copy");
+                elog!("[player maps] {id} was removed from tokigame.com, deleting the local copy");
                 let _ = std::fs::remove_dir_all(root.join(id));
                 changed = true;
             }
