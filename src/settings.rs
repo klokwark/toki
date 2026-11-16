@@ -51,6 +51,8 @@ pub struct Settings {
     pub update_beta: bool,
     /// "SKIP THIS VERSION" on the update banner.
     pub update_skip: Option<String>,
+    /// Song select SORT chip (index into select::view::SORTS).
+    pub select_sort: usize,
 }
 
 impl Default for Settings {
@@ -85,6 +87,7 @@ impl Default for Settings {
             update_auto_check: true,
             update_beta: false,
             update_skip: None,
+            select_sort: 0,
         }
     }
 }

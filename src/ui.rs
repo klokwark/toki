@@ -555,6 +555,27 @@ pub fn next_button(ui: &mut Ui, g: &Gfx, label: &str, color: Color) -> bool {
     go
 }
 
+/// Width `hint_bar` needs for these hints.
+pub fn hint_bar_width(g: &Gfx, hints: &[(&str, &str)]) -> f32 {
+    let mut w = 0.0;
+    for (keys, label) in hints {
+        for k in keys.split(' ') {
+            w += draw::measure(g, F::UiBold, k, 14.0, 0.04) + 14.0 * 1.1 + 6.0;
+        }
+        w += draw::measure(g, F::UiSemi, label, 17.0, 0.04) + 6.0 + 34.0;
+    }
+    w
+}
+
+/// `hint_bar`, dropping hints from the front until the rest fit in `max_w`.
+pub fn hint_bar_fit(g: &Gfx, x_right: f32, y: f32, max_w: f32, hints: &[(&str, &str)]) {
+    let mut from = 0;
+    while from < hints.len() && hint_bar_width(g, &hints[from..]) > max_w {
+        from += 1;
+    }
+    hint_bar(g, x_right, y, &hints[from..]);
+}
+
 /// Row of key hints along the bottom: [(keys, label)].
 pub fn hint_bar(g: &Gfx, x_right: f32, y: f32, hints: &[(&str, &str)]) {
     let mut x = x_right;

@@ -79,7 +79,6 @@ struct Undo {
 }
 
 enum Done {
-    Index(Vec<Playlist>),
     Created(Playlist),
     Updated(Playlist),
     Deleted,
@@ -191,10 +190,6 @@ impl Playlists {
 
     pub fn loading_own(&self) -> bool {
         self.own_job.is_some()
-    }
-
-    pub fn busy(&self) -> bool {
-        !self.actions.is_empty()
     }
 
     pub fn find(&self, id: &str) -> Option<&Playlist> {
@@ -356,7 +351,6 @@ impl Playlists {
 
     fn apply_done(&mut self, done: Done) {
         match done {
-            Done::Index(list) => self.index = list,
             Done::Created(p) => {
                 self.index.retain(|x| x.id != p.id && x.id != "new");
                 let at = self.index.iter().position(|x| !x.is_favorites()).unwrap_or(self.index.len());

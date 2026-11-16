@@ -9,6 +9,7 @@ mod app;
 mod audio;
 mod chart;
 mod dev;
+mod icons;
 mod fx;
 mod gfx;
 mod icon;
@@ -462,6 +463,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
         // just the stage, for banners and key art.
         if !(ctx.recording && std::env::var("TOKI_REC_CLEAN").is_ok()) {
             scene.draw(&mut ctx);
+        }
+        // Online toasts on menus (not over a song or a recording).
+        if !ctx.recording && !matches!(scene.name(), "game" | "loading" | "boot" | "logos") {
+            scenes::draw_toasts(&ctx);
         }
         ctx.draw_transition();
         dev::DevConsole::draw(&mut ctx);

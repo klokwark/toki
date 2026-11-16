@@ -5,7 +5,7 @@ use crate::app::{Ctx, Scene};
 use crate::gfx::draw::{self, Align, F};
 use crate::online::api::{self, ApiError, Token};
 use crate::online::net::{poll, spawn, Job};
-use crate::online::types::{self, ago, now_unix, song_title, thousands, AddFriend, FeedItem, ProfileResponse, UserRef};
+use crate::online::types::{self, ago, now_unix, song_title, thousands, ProfileResponse, UserRef};
 use crate::online::Status;
 use crate::sfx::Sfx;
 use crate::ui::theme::*;
@@ -47,20 +47,12 @@ struct ProfileView {
 
 pub struct Friends {
     t: f32,
-    data: Option<types::Friends>,
-    data_err: Option<ApiError>,
-    data_job: Option<Job<Result<types::Friends, ApiError>>>,
-    feed: Option<Vec<FeedItem>>,
-    feed_err: Option<ApiError>,
-    feed_job: Option<Job<Result<Vec<FeedItem>, ApiError>>>,
     add_text: String,
-    add_job: Option<Job<Result<AddFriend, ApiError>>>,
     search: Vec<UserRef>,
     search_job: Option<Job<Result<Vec<UserRef>, ApiError>>>,
     search_seen: String,
     search_t: f32,
     searched: String,
-    action_job: Option<Job<Result<String, ApiError>>>,
     msg: Option<(String, Color, f32)>,
     profile: Option<ProfileView>,
     clicks: Vec<Click>,
@@ -70,6 +62,8 @@ pub struct Friends {
     copied: f32,
     /// Esc already used this frame (closing the profile) — don't also leave the screen.
     esc_eaten: bool,
+    /// An action from the profile is on its way: reload the profile once the store settles.
+    profile_dirty: bool,
 }
 
 const ADD_KEY: &str = "friends_add";
@@ -83,20 +77,12 @@ impl Friends {
     pub fn new(ctx: &mut Ctx) -> Friends {
         let mut f = Friends {
             t: 0.0,
-            data: None,
-            data_err: None,
-            data_job: None,
-            feed: None,
-            feed_err: None,
-            feed_job: None,
             add_text: String::new(),
-            add_job: None,
             search: Vec::new(),
             search_job: None,
             search_seen: String::new(),
             search_t: 0.0,
             searched: String::new(),
-            action_job: None,
             msg: None,
             profile: None,
             clicks: Vec::new(),
@@ -105,8 +91,16 @@ impl Friends {
             back: false,
             copied: 0.0,
             esc_eaten: false,
+            profile_dirty: false,
         };
         f.reload(ctx);
+        f
+    }
+
+    /// Straight into a player's profile (from the song-select drawer).
+    pub fn with_profile(ctx: &mut Ctx, name: &str) -> Friends {
+        let mut f = Friends::new(ctx);
+        f.open_profile(ctx, name);
         f
     }
 
@@ -114,15 +108,9 @@ impl Friends {
         ctx.account.token().cloned()
     }
 
-    fn reload(&mut self, ctx: &Ctx) {
-        let Some(t) = Self::token(ctx) else { return };
-        if self.data_job.is_none() {
-            let t2 = t.clone();
-            self.data_job = Some(spawn(move || types::friends(&t2)));
-        }
-        if self.feed_job.is_none() {
-            self.feed_job = Some(spawn(move || types::feed(&t)));
-        }
+    fn reload(&mut self, ctx: &mut Ctx) {
+        let t = Self::token(ctx);
+        ctx.online.social.reload(t.as_ref());
     }
 
     fn open_profile(&mut self, ctx: &Ctx, name: &str) {
@@ -143,30 +131,25 @@ impl Friends {
         self.msg = Some((m.into(), c, 5.0));
     }
 
-    /// accept / decline / cancel / remove: one at a time, then refresh.
-    fn act(&mut self, ctx: &Ctx, what: Click) {
-        if self.action_job.is_some() {
-            return;
+    /// accept / decline / cancel / remove: through the shared store (optimistic, reconciled).
+    fn act(&mut self, ctx: &mut Ctx, what: Click) {
+        let t = Self::token(ctx);
+        let s = &mut ctx.online.social;
+        match what {
+            Click::Accept(id) => s.accept(&id, t.as_ref()),
+            Click::Decline(id) => s.decline(&id, t.as_ref()),
+            Click::Cancel(id) => s.cancel(&id, t.as_ref()),
+            Click::Remove(id) => {
+                let name = self.profile.as_ref().map(|p| p.name.clone()).unwrap_or_default();
+                s.remove(&id, &name, t.as_ref());
+            }
+            _ => return,
         }
-        let Some(t) = Self::token(ctx) else { return };
-        self.action_job = Some(spawn(move || match what {
-            Click::Accept(id) => types::answer_friend(&id, true, &t).map(|_| "REQUEST ACCEPTED".to_string()),
-            Click::Decline(id) => types::answer_friend(&id, false, &t).map(|_| "REQUEST DECLINED".to_string()),
-            Click::Cancel(id) => types::remove_friend(&id, &t).map(|_| "REQUEST CANCELLED".to_string()),
-            Click::Remove(id) => types::remove_friend(&id, &t).map(|_| "FRIEND REMOVED".to_string()),
-            _ => Ok(String::new()),
-        }));
+        if self.profile.is_some() {
+            self.profile_dirty = true;
+        }
     }
 
-    fn error_text(e: &ApiError) -> String {
-        match e.code() {
-            Some("not_found") => "NO PLAYER WITH THAT NAME OR CODE".into(),
-            Some("self") => "THAT'S YOUR OWN CODE!".into(),
-            Some("already_friends") => "YOU'RE ALREADY FRIENDS".into(),
-            Some("already_requested") => "REQUEST ALREADY SENT".into(),
-            _ => e.message().to_uppercase(),
-        }
-    }
 }
 
 impl Scene for Friends {
@@ -180,73 +163,24 @@ impl Scene for Friends {
         self.copied = (self.copied - ctx.dt).max(0.0);
         super::title::ensure_menu_music(ctx);
         // Session came online after we opened (or reconnected): load now.
-        if ctx.account.status == Status::Online && self.data.is_none() && self.data_job.is_none() && self.data_err.is_none() {
-            self.reload(ctx);
+        if ctx.account.status == Status::Online {
+            let t = Self::token(ctx);
+            ctx.online.social.ensure(t.as_ref());
+        }
+        if std::mem::take(&mut ctx.online.social.added) {
+            self.add_text.clear();
+            self.search.clear();
+            ctx.play(Sfx::UiSelect);
+            self.profile_dirty = self.profile.is_some();
+        }
+        if self.profile_dirty && !ctx.online.social.busy() {
+            self.profile_dirty = false;
+            self.reload_profile(ctx);
         }
         if let Some((_, _, t)) = &mut self.msg {
             *t -= ctx.dt;
             if *t <= 0.0 {
                 self.msg = None;
-            }
-        }
-        // Finished requests.
-        if let Some(r) = poll(&mut self.data_job) {
-            match r {
-                Ok(d) => {
-                    self.data = Some(d);
-                    self.data_err = None;
-                }
-                Err(e) => {
-                    if e == ApiError::Unauthorized {
-                        ctx.account.on_unauthorized();
-                    }
-                    self.data_err = Some(e);
-                }
-            }
-        }
-        if let Some(r) = poll(&mut self.feed_job) {
-            match r {
-                Ok(f) => {
-                    self.feed = Some(f);
-                    self.feed_err = None;
-                }
-                Err(e) => self.feed_err = Some(e),
-            }
-        }
-        if let Some(r) = poll(&mut self.add_job) {
-            match r {
-                Ok(a) => {
-                    let who = a.username.to_uppercase();
-                    if a.status == "accepted" {
-                        self.say(format!("YOU AND {who} ARE FRIENDS NOW"), MINT);
-                    } else {
-                        self.say(format!("REQUEST SENT TO {who}"), MINT);
-                    }
-                    self.add_text.clear();
-                    self.search.clear();
-                    ctx.play(Sfx::UiSelect);
-                    self.reload(ctx);
-                    self.reload_profile(ctx);
-                }
-                Err(e) => {
-                    ctx.play(Sfx::UiError);
-                    let m = Self::error_text(&e);
-                    self.say(m, CORAL);
-                }
-            }
-        }
-        if let Some(r) = poll(&mut self.action_job) {
-            match r {
-                Ok(m) => {
-                    self.say(m, MINT);
-                    self.reload(ctx);
-                    self.reload_profile(ctx);
-                }
-                Err(e) => {
-                    ctx.play(Sfx::UiError);
-                    let m = Self::error_text(&e);
-                    self.say(m, CORAL);
-                }
             }
         }
         if let Some(r) = poll(&mut self.search_job) {
@@ -298,8 +232,9 @@ impl Scene for Friends {
                     let target = self.add_text.trim().to_string();
                     if target.chars().count() < 2 {
                         self.say("TYPE A PLAYER NAME OR A FRIEND CODE (ABCD-1234)", AMBER);
-                    } else if let (Some(t), None) = (Self::token(ctx), &self.add_job) {
-                        self.add_job = Some(spawn(move || types::add_friend(&target, &t)));
+                    } else {
+                        let t = Self::token(ctx);
+                        ctx.online.social.add(&target, t.as_ref());
                     }
                 }
                 Click::CopyCode => {
@@ -414,7 +349,18 @@ impl Scene for Friends {
             self.back = true;
         }
         let _ = acc;
-        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("ENTER", "ADD"), ("R", "REFRESH"), ("ESC", "BACK")]);
+        let live = match ctx.online.social.live_state {
+            crate::online::social::LiveState::Live => ("", "LIVE"),
+            _ => ("R", "REFRESH"),
+        };
+        if live.0.is_empty() {
+            let g = &ctx.gfx;
+            draw::disc(vec2(vw - 470.0, vh - 56.0), 5.0, alpha(MINT, 0.6 + 0.4 * (ctx.time * 3.0).sin().abs()), 14);
+            draw::text_t(g, F::UiBold, "LIVE", vw - 458.0, vh - 56.0, 13.0, 0.24, MINT, Align::Left);
+            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("ENTER", "ADD"), ("ESC", "BACK")]);
+        } else {
+            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("ENTER", "ADD"), live, ("ESC", "BACK")]);
+        }
     }
 }
 
@@ -454,7 +400,7 @@ impl Friends {
         }
         // Add friend + live search.
         let fr = Rect::new(x, 330.0, w - 180.0, 54.0);
-        let busy = self.add_job.is_some();
+        let busy = ctx.online.social.adding();
         ctx.ui.text_field_ex(
             &ctx.gfx,
             ADD_KEY,
@@ -496,9 +442,9 @@ impl Friends {
             return;
         }
 
-        let Some(data) = self.data.clone() else {
+        let Some(data) = ctx.online.social.friends.clone() else {
             let g = &ctx.gfx;
-            let m = match &self.data_err {
+            let m = match &ctx.online.social.friends_err {
                 Some(e) => e.message().to_uppercase(),
                 None => "LOADING…".into(),
             };
@@ -568,6 +514,9 @@ impl Friends {
                     draw::chamfer(r, 8.0, alpha(acc, 0.14));
                 }
                 avatar(g, tex.as_ref(), &f.username, x, y, 50.0, acc);
+                let dot = vec2(x + 46.0, y + 44.0);
+                draw::disc(dot, 8.0, BG0, 16);
+                draw::disc(dot, 5.5, if f.online { MINT } else { TEXT_FAINT }, 16);
                 draw::text_t(g, F::HeroB, &f.username, x + 66.0, y + 16.0, 22.0, 0.0, WHITE, Align::Left);
                 let last = match &f.last_played {
                     Some(l) => format!("played {} · {} · {}", l.song.title, thousands(l.score), ago(&l.at, now_unix())),
@@ -595,8 +544,8 @@ impl Friends {
             draw::chamfer(Rect::new(x - 24.0, top - 26.0, w + 48.0, bottom - top + 40.0), 20.0, alpha(hex(0x0d0a1e), 0.8));
             ui::header(g, x, top, w, "WHAT YOUR FRIENDS PLAYED", acc);
         }
-        let Some(feed) = self.feed.clone() else {
-            let m = match &self.feed_err {
+        let Some(feed) = ctx.online.social.feed.clone() else {
+            let m = match &ctx.online.social.feed_err {
                 Some(e) => e.message().to_uppercase(),
                 None => "LOADING…".into(),
             };
@@ -761,7 +710,7 @@ impl Friends {
         let rel = resp.relationship.clone();
         let state = rel.as_ref().map(|r| r.state.as_str()).unwrap_or("none");
         let fid = rel.as_ref().and_then(|r| r.friendship_id.clone()).unwrap_or_default();
-        let busy = self.action_job.is_some() || self.add_job.is_some();
+        let busy = ctx.online.social.busy();
         let mut bx = x;
         if !editing {
             match state {

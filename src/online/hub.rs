@@ -47,12 +47,15 @@ pub struct PlayerBrowse {
     pub rev: u64,
     pub sort: usize,
     pub q: String,
+    /// Server-side filters (more moods are applied in the list).
+    pub genre: String,
+    pub mood: String,
     pub songs: Vec<RemoteSong>,
     pub loaded: bool,
     pub error: Option<ApiError>,
     job: Option<Job<Result<Vec<RemoteSong>, ApiError>>>,
-    /// (sort, query) of the listing on screen / being fetched.
-    shown: Option<(usize, String)>,
+    /// (sort, query, genre, mood) of the listing on screen / being fetched.
+    shown: Option<(usize, String, String, String)>,
 }
 
 impl PlayerBrowse {
@@ -117,6 +120,8 @@ pub struct Online {
     /// [global, friends]
     pub rankings: [RankSlot; 2],
     pub toasts: Vec<Toast>,
+    /// Space a screen keeps free on the right (song select's open drawer); reset every frame.
+    pub toast_inset: f32,
 }
 
 fn studio_cache() -> std::path::PathBuf {
@@ -150,6 +155,7 @@ impl Online {
             social: Social::new(),
             rankings: Default::default(),
             toasts: Vec::new(),
+            toast_inset: 0.0,
         }
     }
 
@@ -219,6 +225,7 @@ impl Online {
 
     pub fn poll(&mut self, account: &mut Account, now: f64, dt: f32) {
         self.images.poll();
+        self.toast_inset = 0.0;
         for t in &mut self.toasts {
             t.t += dt;
         }
@@ -412,14 +419,14 @@ impl Online {
 
     /// PLAYER MAPS listing for the browser's sort + query (no-op if already shown / loading).
     pub fn browse_players(&mut self, token: Option<&Token>, force: bool) {
-        let want = (self.player.sort, self.player.q.trim().to_string());
+        let want = (self.player.sort, self.player.q.trim().to_string(), self.player.genre.clone(), self.player.mood.clone());
         if !force && self.player.shown.as_ref() == Some(&want) {
             return;
         }
         self.player.shown = Some(want.clone());
         let t = token.cloned();
         let sort = PLAYER_SORTS[want.0 % PLAYER_SORTS.len()].0.to_string();
-        self.player.job = Some(spawn(move || types::songs("player", &sort, &want.1, t.as_ref())));
+        self.player.job = Some(spawn(move || types::songs_filtered("player", &sort, &want.1, &want.2, &want.3, t.as_ref())));
     }
 
     /// Note a score result (from the results screen) and the queue size it reported.

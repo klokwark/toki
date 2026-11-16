@@ -234,3 +234,28 @@ pub fn update_banner_click(ctx: &mut Ctx, c: u8) {
         _ => ctx.updater.state = State::Idle,
     }
 }
+
+/// Toasts from the online features (friend requests, failed playlist edits, …), top right.
+pub fn draw_toasts(ctx: &Ctx) {
+    let g = &ctx.gfx;
+    let toasts = &ctx.online.toasts;
+    if toasts.is_empty() {
+        return;
+    }
+    let w = 520.0f32.min(g.vw * 0.4);
+    let x = g.vw - w - 36.0 - ctx.online.toast_inset;
+    let mut y = 108.0;
+    for t in toasts.iter().rev() {
+        let left = crate::online::hub::TOAST_SECS - t.t;
+        let k = ease_out_cubic(clamp01(t.t / 0.22)) * clamp01(left / 0.35);
+        let r = Rect::new(x + (1.0 - k) * 60.0, y, w, 58.0);
+        let c = if t.good { MINT } else { CORAL };
+        draw::chamfer(Rect::new(r.x + 4.0, r.y + 6.0, r.w, r.h), 10.0, alpha(BLACK, 0.35 * k));
+        draw::chamfer(r, 10.0, alpha(hex(0x0f0b22), 0.97 * k));
+        draw::chamfer_line(r, 10.0, 1.2, alpha(mix(LINE, c, 0.7), k));
+        draw_rectangle(r.x, r.y + 10.0, 4.0, r.h - 20.0, alpha(c, k));
+        let line = draw::fit(g, F::UiSemi, &t.text, 17.0, 0.02, r.w - 40.0);
+        draw::text_t(g, F::UiSemi, &line, r.x + 22.0, r.y + r.h / 2.0, 17.0, 0.02, alpha(TEXT, k), Align::Left);
+        y += 66.0;
+    }
+}

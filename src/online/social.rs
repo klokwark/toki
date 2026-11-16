@@ -67,9 +67,6 @@ impl Social {
         }
     }
 
-    pub fn loading(&self) -> bool {
-        self.friends_job.is_some()
-    }
     pub fn feed_loading(&self) -> bool {
         self.feed_job.is_some()
     }
