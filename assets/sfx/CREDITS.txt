@@ -24,3 +24,44 @@ editor-click.mp3   "SFX UI Button Click" by suntemple         https://freesound.
 
 Toki's synthesized sounds (hits, overdrive, results, editor metronome and ticks) are in
 synth/*.wav, rendered from src/synth.rs by `toki --export-assets` (see assets/README.md).
+
+
+HIT-SOUND PACKS (packs/<pack>/*.ogg, Settings > hit sounds)
+
+All Creative Commons 0 (public domain), from OpenGameArt.org; the licence was checked on each
+page (and in the download where it has a licence file), downloaded 2026-11-16 without an account.
+Each .ogg is an excerpt of the source file named: decoded, mixed to mono (the left channel only
+where noted: that stereo pair cancels when summed), cut from 2 ms before the onset (first sample
+over 2 % of the peak) for the length given, 3 ms fade-in, cosine fade-out over the last quarter,
+peak-normalised to -1 dBFS, saved as Ogg Vorbis quality 6. Nothing else is changed in the files.
+The game layers them, peak-limits and levels them to Toki's own hits (PACKS in src/sfx.rs).
+
+DRUM KIT (packs/drums)
+kick.ogg       "Bass Drum__002.wav" (Bass Drum/Wav/), 240 ms
+hat.ogg        "Hi-hat__010.wav" (Hi-hat/Wav/), 60 ms (whole file)
+               both from "SFX: The Ultimate 2017 16 bit Mini pack" by phoenix1291 (SwissArcadeGameEntertainment), CC0
+               https://opengameart.org/content/sfx-the-ultimate-2017-16-bit-mini-pack
+snare.ogg      "best_snare.wav", 480 ms
+               "An Interesting Snare Drum Sound" by Spring Spring, CC0
+               https://opengameart.org/content/an-interesting-snare-drum-sound
+
+WOODBLOCK (packs/wood)
+block-low.ogg  "ui_wav/click_1.wav", left channel, 220 ms
+block-high.ogg "ui_wav/click_2.wav", left channel, 140 ms
+               both from "UI Sound Effects (Button Clicks, User Feedback, Notifications)" by Robin Lamb, CC0
+               (made from the public-domain VCSL and VSCO 2 CE sample libraries by Versilian Studios)
+               https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications
+knock.ogg      "wood_hit_05.ogg", 220 ms
+hammer.ogg     "wood_hammer_01.ogg", 306 ms (to the end of the file)
+               both from "100 CC0 metal and wood SFX" by rubberduck, CC0
+               https://opengameart.org/content/100-cc0-metal-and-wood-sfx
+
+CHIME (packs/chime)
+ping.ogg       "Audio/glass_001.ogg", 276 ms (whole file)
+pluck.ogg      "Audio/pluck_001.ogg", 100 ms (whole file)
+glass.ogg      "Audio/glass_005.ogg", 120 ms
+               all from "Interface Sounds" by Kenney (kenney.nl), CC0 (License.txt in the zip)
+               https://opengameart.org/content/interface-sounds
+bell.ogg       "bell_ding2.wav", 900 ms
+               "Bell dings/chimes" by PWL, CC0 ("Releasing as public domain.")
+               https://opengameart.org/content/bell-dingschimes

@@ -59,6 +59,8 @@ pub struct Settings {
     pub select_sort: usize,
     /// Song select SORT chip ("default", "az", "artist", "bpm", "length", "newest").
     pub select_sort_key: String,
+    /// Hit-sound pack (an id of `sfx::HIT_PACKS`; unknown ids play "toki").
+    pub hit_pack: String,
 }
 
 impl Default for Settings {
@@ -97,6 +99,7 @@ impl Default for Settings {
             offset_runs: Vec::new(),
             select_sort: 0,
             select_sort_key: String::new(),
+            hit_pack: "toki".into(),
         }
     }
 }

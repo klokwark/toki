@@ -8,6 +8,7 @@ so `Toki.exe` and `Toki.app` need no files next to them and the bundle scripts c
 | `fonts/` | typefaces (licences next to them) | third-party, SIL OFL |
 | `icon/` | app, window and dock icon | `tools/brand_assets.py appicon` |
 | `sfx/*.mp3` | recorded sound effects | freesound.org, CC0 (`sfx/CREDITS.txt`) |
+| `sfx/packs/*/*.ogg` | hit-sound packs (excerpts of recordings) | OpenGameArt.org, CC0 (`sfx/CREDITS.txt`) |
 | `sfx/synth/*.wav` | Toki's synthesized sound effects | `toki --export-assets` from `src/synth.rs` |
 | `textures/*.png` | glow sprite, lit sphere and its highlight | `toki --export-assets` from `src/gfx/mod.rs` |
 | `logo/*.png` | logo art | `toki --export-assets` from `src/logo.rs` |
@@ -45,6 +46,26 @@ no longer matches its recipe.
   border so mipmaps don't darken the edges, and every side is a multiple of 16 px. The layout is
   fixed (`Sheet` in `src/logo.rs`): the art can be repainted at the same size and positions.
   Re-rendering on another GPU can change edge pixels slightly.
+
+## Hit-sound packs
+
+`sfx/packs/<pack>/` holds the recordings of the selectable hit-sound packs (`HIT_PACKS` in
+`src/sfx.rs`; the setting is `hit_pack` in settings.json). The default pack, TOKI, is
+`sfx/synth/hit.wav`, `hit-soft.wav`, `smash.wav` and `smash-zap.wav`. The others are DRUM KIT
+(`drums/`), WOODBLOCK (`wood/`) and CHIME (`chime/`). They replace HIT (every catch), HIT-SOFT
+(chain balls) and SMASH. A pack that leaves a sound out (all of them leave out SMASH-ZAP) keeps
+Toki's sound for it.
+
+- The files are short excerpts of CC0 recordings: mono Ogg Vorbis, cut at the onset, faded and
+  peak-normalised. `sfx/CREDITS.txt` names the source of each, with the exact cut.
+- `PACKS` in `src/sfx.rs` says how each sound is made from them: which excerpts are layered and
+  at what gain, how long it may ring, how many dB its peaks are limited (`synth::limit`), and its
+  final peak. Switching packs (`SfxBank::set_hit_pack`) renders the sounds at the sound card's
+  rate in a few milliseconds, with no restart.
+- `cargo test` checks that every pack decodes, has HIT, HIT-SOFT and SMASH, starts on the beat,
+  stays short and peaks where it should, and that each sound plays within 1.5 dB of Toki's own
+  sound in that slot (K-weighted loudness of the loudest 100 ms). `TOKI_SFX_OUT=<dir> cargo test
+  sfx::` also writes every pack sound and each pack's preview phrase as WAV files to listen to.
 
 ## Not in this folder
 
