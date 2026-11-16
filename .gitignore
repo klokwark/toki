@@ -29,3 +29,6 @@
 
 # Temporary git worktrees of Claude Code helper agents
 /.claude/worktrees/
+
+# Python caches (tools/)
+__pycache__/

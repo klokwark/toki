@@ -44,7 +44,12 @@ thread_local! {
     /// Horizon height on screen: lower on a portrait (9:16) screen so the court sits in the
     /// lower half and the sky above it holds the visuals.
     static HORIZON_Y: std::cell::Cell<f32> = const { std::cell::Cell::new(HORIZON) };
+    /// Theme camera move on top of the classic court view: (yaw, lift, dolly).
+    static COURT_CAM: std::cell::Cell<(f32, f32, f32)> = const { std::cell::Cell::new((0.0, 0.0, 0.0)) };
 }
+
+/// Pivot of the court yaw (middle of the court).
+const YAW_PIVOT: f32 = LEN * 0.45;
 
 fn set_horizon(vh: f32) {
     HORIZON_Y.with(|h| h.set(HORIZON + (vh - 1080.0).max(0.0) * 0.6));
@@ -52,9 +57,22 @@ fn set_horizon(vh: f32) {
 
 /// Project a court point (x across, y height, z depth) to virtual screen space.
 fn proj2d(cx: f32, p: Vec3) -> (Vec2, f32) {
-    let z = (p.z + CAM_BACK).max(0.35);
+    let (yaw, lift, dolly) = COURT_CAM.with(|c| c.get());
+    let p = if yaw != 0.0 {
+        let (sn, cs) = yaw.sin_cos();
+        let dz = p.z - YAW_PIVOT;
+        vec3(p.x * cs - dz * sn, p.y, YAW_PIVOT + p.x * sn + dz * cs)
+    } else {
+        p
+    };
+    let z = (p.z + CAM_BACK + dolly).max(0.35);
     let s = FOCAL / z;
-    (vec2(cx + p.x * s, HORIZON_Y.with(|h| h.get()) + (CAM_H - p.y) * s), s)
+    (vec2(cx + p.x * s, HORIZON_Y.with(|h| h.get()) + (CAM_H + lift - p.y) * s), s)
+}
+
+/// Set the theme's court camera move for this frame (zero for every other song).
+fn set_court_cam(c: (f32, f32, f32)) {
+    COURT_CAM.with(|x| x.set(c));
 }
 const SMASH_WIN: f64 = 0.13;
 /// Seconds a tick stays on the hit-error bar.
@@ -2334,6 +2352,7 @@ impl Scene for Game {
             v.warm_step(&ctx.gfx, 5.0);
             ctx.gfx.post.grain = if ctx.recording { 0.0 } else { v.grain() };
         }
+        set_court_cam(self.viz.as_ref().map(|v| v.court_cam(ctx.recording)).unwrap_or((0.0, 0.0, 0.0)));
         // Post FX.
         let calm = ctx.settings.reduce_flashing;
         ctx.gfx.post.chroma = if ctx.settings.chromatic { 0.15 + if calm { 0.0 } else { self.impact * 2.5 } } else { 0.0 };
@@ -3226,7 +3245,8 @@ impl Scene for Game {
 
         // ---- lead-in READY / GO
         let lead_left = (self.start_at - self.t) as f32;
-        if self.phase == Phase::Playing && lead_left > 0.0 && lead_left < 1.4 && !self.tutorial {
+        let edit = ctx.recording && std::env::var("TOKI_REC_EDIT").is_ok();
+        if self.phase == Phase::Playing && lead_left > 0.0 && lead_left < 1.4 && !self.tutorial && !edit {
             let txt = if lead_left > 0.7 { "READY" } else { "GO!" };
             let k = 1.0 - (lead_left % 0.7) / 0.7;
             let s = if k < 0.2 { ease_out_back(k / 0.2) } else { 1.0 };
@@ -3357,6 +3377,12 @@ impl Scene for Game {
                 draw::text_fancy(g, F::Hero, text, vw / 2.0, vh / 2.0 - 40.0, 124.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), if ap { (ctx.time * 0.3) % 1.0 } else { 0.0 }, Align::Center);
             }
             Phase::Playing => {}
+        }
+        // Recording edits (TOKI_REC_EDIT=1): the theme's social-video layer over the HUD.
+        if ctx.recording && std::env::var("TOKI_REC_EDIT").is_ok() {
+            if let Some(v) = &self.viz {
+                v.draw_edit(&ctx.gfx, tj, self.end_time, self.combo);
+            }
         }
     }
 }

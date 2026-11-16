@@ -110,6 +110,8 @@ pub struct Ctx {
     pub frame: u64,
     /// Video export: fixed 60 fps steps, offline audio.
     pub recording: bool,
+    /// Frame rate of the fixed recording clock (`TOKI_REC_FPS`, default 60).
+    pub rec_fps: f64,
     /// tokigame.com session.
     pub account: crate::online::Account,
     /// Online features: catalog, leaderboards, score queue, images.
@@ -168,6 +170,7 @@ impl Ctx {
             fps_avg: 60.0,
             frame: 0,
             recording: false,
+            rec_fps: 60.0,
             account: crate::online::Account::new(),
             online: crate::online::Online::new(),
             updater: crate::update::Updater::new(),
@@ -241,7 +244,7 @@ impl Ctx {
     }
 
     pub fn begin_frame(&mut self) {
-        self.dt = if self.recording { 1.0 / 60.0 } else { get_frame_time().clamp(0.0005, 0.1) };
+        self.dt = if self.recording { (1.0 / self.rec_fps) as f32 } else { get_frame_time().clamp(0.0005, 0.1) };
         self.time += self.dt;
         self.frame += 1;
         self.fps_avg = self.fps_avg * 0.95 + (1.0 / self.dt) * 0.05;

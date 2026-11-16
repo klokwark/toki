@@ -77,7 +77,7 @@ struct Shot {
 }
 
 /// `--record <song-id> <difficulty 0-3> <out-prefix>`: plays the song with the bot at a fixed
-/// 60 fps clock, renders offscreen at 1920x1080 and writes `<out>.video.mp4` (frames piped to
+/// 60 fps clock (`TOKI_REC_FPS=120` for 120), renders offscreen at 1920x1080 and writes `<out>.video.mp4` (frames piped to
 /// ffmpeg, `TOKI_FFMPEG` or `ffmpeg` on PATH) plus `<out>.wav` (the mixed audio timeline).
 struct Rec {
     song: String,
@@ -93,19 +93,20 @@ struct Recorder {
     started: std::time::Instant,
     results_at: Option<u64>,
     total: u64,
+    fps: f64,
 }
 
 impl Recorder {
-    fn start(out: &str, w: u32, h: u32) -> Recorder {
+    fn start(out: &str, w: u32, h: u32, fps: f64) -> Recorder {
         let bin = std::env::var("TOKI_FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
         let ff = std::process::Command::new(bin)
-            .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", "60", "-i", "-"])
+            .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", &format!("{fps}"), "-i", "-"])
             .args(["-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p"])
             .arg(format!("{out}.video.mp4"))
             .stdin(std::process::Stdio::piped())
             .spawn()
             .expect("could not start ffmpeg (set TOKI_FFMPEG)");
-        Recorder { w, h, ff, frames: 0, started: std::time::Instant::now(), results_at: None, total: 0 }
+        Recorder { w, h, ff, frames: 0, started: std::time::Instant::now(), results_at: None, total: 0, fps }
     }
 
     /// Grab the capture target (holds the frame drawn before the last `next_frame`).
@@ -121,7 +122,7 @@ impl Recorder {
     fn finish(mut self, ctx: &Ctx, out: &str) {
         drop(self.ff.stdin.take());
         let _ = self.ff.wait();
-        let secs = self.frames as f64 / 60.0;
+        let secs = self.frames as f64 / self.fps;
         if let Some(off) = &ctx.audio.offline {
             let pcm = audio::render_offline(off, secs, 48000, 1.0, 0.7);
             write_wav(&format!("{out}.wav"), &pcm, 48000);
@@ -395,8 +396,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             ctx.gfx.world_cap = ch as f32;
             ctx.audio.offline = Some(audio::Offline::default());
             let s = scenes::game::record_game(&mut ctx, &r.song, r.diff);
-            let mut rc = Recorder::start(&r.out, cw, ch);
-            rc.total = (ctx.lib.find(&r.song).map(|e| e.meta.duration).unwrap_or(120.0) * 60.0) as u64 + 60 * 10;
+            ctx.rec_fps = std::env::var("TOKI_REC_FPS").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(60.0).clamp(24.0, 240.0);
+            let fps = ctx.rec_fps;
+            let mut rc = Recorder::start(&r.out, cw, ch, fps);
+            rc.total = ((ctx.lib.find(&r.song).map(|e| e.meta.duration).unwrap_or(120.0) + 10.0) * fps) as u64;
             recorder = Some(rc);
             s
         }
@@ -419,19 +422,19 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
                 r.grab(&cap);
             }
             if let Some(off) = ctx.audio.offline.as_mut() {
-                off.now = rec_frame as f64 / 60.0;
+                off.now = rec_frame as f64 / r.fps;
             }
             if r.frames % 120 == 0 && r.frames > 0 {
                 let el = r.started.elapsed().as_secs_f64();
                 let fps = r.frames as f64 / el;
                 let total = r.total as f64;
-                println!("[rec] {:6.1}s recorded  {:4.1} fps  ~{:.0}s left", r.frames as f64 / 60.0, fps, ((total - r.frames as f64) / fps).max(0.0));
+                println!("[rec] {:6.1}s recorded  {:4.1} fps  ~{:.0}s left", r.frames as f64 / r.fps, fps, ((total - r.frames as f64) / fps).max(0.0));
             }
             if scene.name() == "results" && r.results_at.is_none() {
                 r.results_at = Some(r.frames);
             }
             let cap_s: f64 = std::env::var("TOKI_REC_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(480.0);
-            if r.results_at.is_some_and(|f| r.frames >= f + 60 * 7) || r.frames as f64 >= cap_s * 60.0 {
+            if r.results_at.is_some_and(|f| r.frames as f64 >= f as f64 + r.fps * 7.0) || r.frames as f64 >= cap_s * r.fps {
                 break;
             }
             rec_frame += 1;
@@ -571,7 +574,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             set_default_camera();
             clear_background(BLACK);
             draw_texture_ex(&cap.texture, 0.0, 0.0, WHITE, DrawTextureParams { dest_size: Some(vec2(screen_width(), screen_height())), ..Default::default() });
-            draw_text(&format!("RECORDING {:.1}s", rec_frame as f64 / 60.0), 12.0, 28.0, 28.0, RED);
+            draw_text(&format!("RECORDING {:.1}s", rec_frame as f64 / ctx.rec_fps), 12.0, 28.0, 28.0, RED);
         }
         if ctx.settings.show_fps && shot.is_none() && rec.is_none() {
             draw_text(&format!("{:.0} FPS", ctx.fps_avg), 10.0, 20.0, 20.0, YELLOW);

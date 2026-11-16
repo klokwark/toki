@@ -725,6 +725,7 @@ impl VizLayer {
 pub enum Viz {
     Slab(VizLayer),
     Goth(super::gothic::GothLayer),
+    Split(Box<super::splitscreen::SplitLayer>),
 }
 
 impl Viz {
@@ -732,6 +733,7 @@ impl Viz {
         match entry.meta.mode.as_str() {
             "visualizer" => Some(Viz::Slab(VizLayer::new(entry, draw::display_count(g)))),
             "gothic" => Some(Viz::Goth(super::gothic::GothLayer::new(entry))),
+            "splitscreen" => Some(Viz::Split(Box::new(super::splitscreen::SplitLayer::new(entry, g)))),
             _ => None,
         }
     }
@@ -740,6 +742,7 @@ impl Viz {
         match self {
             Viz::Slab(v) => v.accent(t),
             Viz::Goth(v) => v.accent(),
+            Viz::Split(v) => v.accent(t),
         }
     }
 
@@ -747,6 +750,7 @@ impl Viz {
         match self {
             Viz::Slab(v) => v.accent2(t),
             Viz::Goth(v) => v.accent2(),
+            Viz::Split(v) => v.accent2(),
         }
     }
 
@@ -755,6 +759,7 @@ impl Viz {
         match self {
             Viz::Slab(_) => flag(4),
             Viz::Goth(_) => hex(0xff4d5e),
+            Viz::Split(_) => hex(0xb8f3ff),
         }
     }
 
@@ -762,6 +767,7 @@ impl Viz {
         match self {
             Viz::Slab(v) => v.color_amt,
             Viz::Goth(v) => v.color_amt,
+            Viz::Split(v) => v.color_amt,
         }
     }
 
@@ -770,6 +776,7 @@ impl Viz {
         match self {
             Viz::Slab(v) => mix(WHITE, flag_at(k), v.color_amt),
             Viz::Goth(v) => v.chase(k),
+            Viz::Split(v) => v.chase(k),
         }
     }
 
@@ -778,6 +785,7 @@ impl Viz {
         match self {
             Viz::Slab(_) => WHITE,
             Viz::Goth(v) => mix(super::gothic::BONE, super::gothic::EMBER, v.color_amt),
+            Viz::Split(_) => hex(0xdaf6ff),
         }
     }
 
@@ -785,6 +793,7 @@ impl Viz {
         match self {
             Viz::Slab(_) => 0.05,
             Viz::Goth(_) => 0.07,
+            Viz::Split(_) => 0.03,
         }
     }
 
@@ -792,6 +801,7 @@ impl Viz {
         match self {
             Viz::Slab(v) => v.update(dt, t, song, show, beat_len, offset),
             Viz::Goth(v) => v.update(dt, t, song, show, beat_len, offset),
+            Viz::Split(v) => v.update(dt, t, song, show, beat_len, offset),
         }
     }
 
@@ -799,6 +809,7 @@ impl Viz {
         match self {
             Viz::Slab(v) => v.warm_step(g, budget_ms),
             Viz::Goth(v) => v.warm_step(g, budget_ms),
+            Viz::Split(v) => v.warm_step(g, budget_ms),
         }
     }
 
@@ -806,6 +817,7 @@ impl Viz {
         match self {
             Viz::Slab(v) => v.draw_world(g, proj, time, pulse, title, artist),
             Viz::Goth(v) => v.draw_world(g, proj, time, pulse, title, artist),
+            Viz::Split(v) => v.draw_world(g, proj, time, pulse, title, artist),
         }
     }
 
@@ -813,6 +825,7 @@ impl Viz {
         match self {
             Viz::Slab(v) => v.draw_lyrics_3d(g, proj, t, time),
             Viz::Goth(v) => v.draw_lyrics(g, proj, t, time),
+            Viz::Split(v) => v.draw_lyrics(g, proj, t, time),
         }
     }
 
@@ -820,6 +833,22 @@ impl Viz {
         match self {
             Viz::Slab(v) => v.word_hits(t0, t1),
             Viz::Goth(v) => v.word_hits(t0, t1),
+            Viz::Split(v) => v.word_hits(t0, t1),
+        }
+    }
+
+    /// Overlay for social-video recordings (hook, countdowns, prompts, end card).
+    pub fn draw_edit(&self, g: &Gfx, t: f64, end: f64, combo: u32) {
+        if let Viz::Split(v) = self {
+            v.draw_edit(g, t, end, combo);
+        }
+    }
+
+    /// Court camera move for this moment: (yaw radians, lift, dolly). Only some themes move it.
+    pub fn court_cam(&self, cine: bool) -> (f32, f32, f32) {
+        match self {
+            Viz::Split(v) => v.court_cam(cine),
+            _ => (0.0, 0.0, 0.0),
         }
     }
 }
