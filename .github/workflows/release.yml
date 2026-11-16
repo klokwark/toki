@@ -170,6 +170,8 @@ jobs:
   publish:
     needs: [meta, macos, windows]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
     steps:
