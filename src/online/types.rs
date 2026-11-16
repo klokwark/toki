@@ -771,6 +771,71 @@ pub fn thousands(n: u64) -> String {
 #[cfg(test)]
 mod tests {
 
+    /// The logged-in 0.3.2 endpoints on the real server. Needs a session token of a (test)
+    /// account; every change is undone at the end:
+    /// `TOKI_TEST_TOKEN=<token> cargo test --bin toki live_contract_authed -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_contract_authed() {
+        let t = Token::new(&std::env::var("TOKI_TEST_TOKEN").expect("set TOKI_TEST_TOKEN")).expect("token");
+        // Live events: the stream opens and says hello.
+        let live = crate::online::live::Live::start(t.clone());
+        let (mut connected, mut hello) = (false, false);
+        for _ in 0..150 {
+            while let Some(m) = live.try_recv() {
+                match m {
+                    crate::online::live::LiveMsg::Connected => connected = true,
+                    crate::online::live::LiveMsg::Event(n, d) => {
+                        println!("event {n}: {d}");
+                        hello |= n == "hello";
+                    }
+                    crate::online::live::LiveMsg::Down(why, _) => println!("stream down: {why}"),
+                    crate::online::live::LiveMsg::Unauthorized => panic!("events: 401 — token not valid"),
+                }
+            }
+            if hello {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(connected && hello, "events stream: connected={connected} hello={hello}");
+        drop(live);
+        let f = friends(&t).expect("friends");
+        println!("friends: {} ({} online), {} in, {} out", f.friends.len(), f.friends.iter().filter(|x| x.online).count(), f.incoming.len(), f.outgoing.len());
+        let r = rankings(true, 10, 0, Some(&t)).expect("friends rankings");
+        println!("friends rankings: {} of {}, me: {:?}", r.players.len(), r.total, r.me.as_ref().map(|m| m.rank));
+        // Index with the player's own lists first.
+        let list = playlists(Some(&t)).expect("playlists");
+        assert!(list.first().map(|p| p.is_favorites()).unwrap_or(false), "favorites first");
+        // Favorites: toggle one song and put it back.
+        let studio = songs("studio", "", "", None).expect("songs");
+        let (a, b) = (&studio[0], &studio[1]);
+        let fav = playlist(FAVORITES, Some(&t)).expect("favorites");
+        let had = fav.songs.iter().any(|s| s.id == a.id);
+        playlist_song(FAVORITES, &a.slug, !had, &t).expect("favorite toggle (slug in the path)");
+        let now = playlist(FAVORITES, Some(&t)).unwrap().songs.iter().any(|s| s.id == a.id);
+        assert_eq!(now, !had);
+        playlist_song(FAVORITES, &a.id, had, &t).expect("favorite restore");
+        let public = fav.playlist.is_public.unwrap_or(false);
+        patch_playlist(FAVORITES, serde_json::json!({ "isPublic": !public }), &t).expect("favorites show on profile");
+        patch_playlist(FAVORITES, serde_json::json!({ "isPublic": public }), &t).expect("favorites restore");
+        assert!(delete_playlist(FAVORITES, &t).is_err(), "favorites can't be deleted");
+        // Own playlist: create, add, reorder, remove, rename, delete.
+        let p = create_playlist("toki-selftest", &[a.id.clone()], &t).expect("create");
+        assert_eq!(p.kind, "user");
+        assert_eq!(playlist_song(&p.id, &b.id, true, &t).expect("add"), 2);
+        assert_eq!(playlist_song(&p.id, &b.id, true, &t).expect("add again = no-op"), 2);
+        patch_playlist(&p.id, serde_json::json!({ "songs": [b.id, a.id] }), &t).expect("reorder");
+        let d = playlist(&p.id, Some(&t)).expect("open own");
+        assert_eq!(d.songs.iter().map(|s| s.id.clone()).collect::<Vec<_>>(), vec![b.id.clone(), a.id.clone()]);
+        assert_eq!(playlist_song(&p.id, &a.id, false, &t).expect("remove"), 1);
+        let renamed = patch_playlist(&p.id, serde_json::json!({ "title": "toki-selftest 2", "isPublic": true }), &t).expect("rename");
+        assert_eq!((renamed.title.as_str(), renamed.is_public), ("toki-selftest 2", Some(true)));
+        delete_playlist(&p.id, &t).expect("delete");
+        assert!(playlist(&p.id, Some(&t)).is_err(), "deleted playlist still opens");
+        println!("playlists: create / add / reorder / remove / rename / delete OK, favorites restored");
+    }
+
     /// The 0.3.2 endpoints on the real server, through the game's own calls and parsers:
     /// `cargo test --bin toki live_contract -- --ignored --nocapture`.
     #[test]
