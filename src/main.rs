@@ -32,10 +32,18 @@ use app::{Ctx, Scene};
 fn window_conf() -> Conf {
     let s = settings::Settings::load();
     let _ = s.high_dpi;
+    // QA: TOKI_WINDOW=1920x1080 opens the window at that size (native-size screenshots).
+    let (ww, wh) = std::env::var("TOKI_WINDOW")
+        .ok()
+        .and_then(|v| {
+            let (a, b) = v.split_once('x')?;
+            Some((a.parse().ok()?, b.parse().ok()?))
+        })
+        .unwrap_or((1280, 720));
     Conf {
         window_title: "Toki".to_owned(),
-        window_width: 1280,
-        window_height: 720,
+        window_width: ww,
+        window_height: wh,
         high_dpi: true,
         fullscreen: s.fullscreen,
         window_resizable: true,
