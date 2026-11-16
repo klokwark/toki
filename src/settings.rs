@@ -45,6 +45,10 @@ pub struct Settings {
     pub videos: bool,
     /// Player name of the last tokigame.com login (shown while offline; never the token).
     pub account_name: Option<String>,
+    /// Smash timing meter above the life bar.
+    pub hit_error_bar: bool,
+    /// Recent runs' average smash timing (ms, + = late) and press count (offset suggestion).
+    pub offset_runs: Vec<(f32, u32)>,
     /// Look for game updates on start and every few hours.
     pub update_auto_check: bool,
     /// Also offer pre-releases (beta channel).
@@ -89,6 +93,8 @@ impl Default for Settings {
             update_auto_check: true,
             update_beta: false,
             update_skip: None,
+            hit_error_bar: true,
+            offset_runs: Vec::new(),
             select_sort: 0,
             select_sort_key: String::new(),
         }

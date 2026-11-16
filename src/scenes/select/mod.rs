@@ -919,7 +919,16 @@ impl Select {
                 Act::Mod(m) => match m {
                     0 => self.mods.no_fail = !self.mods.no_fail,
                     1 => self.mods.auto = !self.mods.auto,
-                    _ => self.mods.mirror = !self.mods.mirror,
+                    2 => self.mods.mirror = !self.mods.mirror,
+                    // PRACTICE: off -> 100 % -> 75 % -> 50 % -> off
+                    _ => {
+                        self.mods.practice = match self.mods.practice {
+                            0 => 100,
+                            100 => 75,
+                            75 => 50,
+                            _ => 0,
+                        }
+                    }
                 },
                 Act::Fav => self.toggle_favorite(ctx),
                 Act::Play => return self.start(ctx),
@@ -1750,16 +1759,27 @@ impl Select {
         if let Some(c) = &e.authors[self.diff] {
             draw::text_t(g, F::UiSemi, &format!("CHART BY {}", c.to_uppercase()), r.x + r.w + 24.0, r.y + 30.0, 14.0, 0.2, TEXT_DIM, Align::Left);
         }
-        // Mods.
-        let names = [("NO FAIL", self.mods.no_fail), ("AUTO", self.mods.auto), ("MIRROR", self.mods.mirror)];
+        // Mods (PRACTICE cycles its speed). Chips shrink to fit narrow windows.
+        let practice = match self.mods.practice {
+            0 => "PRACTICE".to_string(),
+            100 => "PRACTICE".to_string(),
+            p => format!("PRACTICE {p}%"),
+        };
+        let names = [("NO FAIL".to_string(), self.mods.no_fail), ("AUTO".to_string(), self.mods.auto), ("MIRROR".to_string(), self.mods.mirror), (practice, self.mods.practice > 0)];
+        let x0 = r.x + r.w + 24.0;
+        let room = ctx.gfx.vw - 30.0 - x0;
+        let widths = [96.0f32, 80.0, 96.0, 150.0];
+        let k = (room / (widths.iter().sum::<f32>() + 8.0 * 3.0)).min(1.0);
+        let mut mx = x0;
         for (i, (name, on)) in names.iter().enumerate() {
-            let mr = Rect::new(r.x + r.w + 24.0 + i as f32 * 120.0, r.y + 50.0, 110.0, 40.0);
-            if mr.x + mr.w > ctx.gfx.vw - 20.0 {
-                break;
-            }
-            if ctx.ui.chip(&ctx.gfx, &format!("sel_mod{i}"), mr, name, *on, acc) {
+            let mr = Rect::new(mx, r.y + 50.0, widths[i] * k, 40.0);
+            mx += widths[i] * k + 8.0;
+            if ctx.ui.chip(&ctx.gfx, &format!("sel_mod{i}"), mr, name, *on, if i == 3 { AMBER } else { acc }) {
                 self.acts.push(Act::Mod(i));
             }
+        }
+        if self.mods.practice > 0 {
+            draw::text_t(&ctx.gfx, F::UiBold, "NOTHING SAVED · L LOOPS A SECTION", x0, r.y + 106.0, 12.0, 0.2, AMBER, Align::Left);
         }
     }
 

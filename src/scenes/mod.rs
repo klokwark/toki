@@ -3,6 +3,7 @@ pub mod calibrate;
 pub mod credits;
 pub mod editor;
 pub mod friends;
+pub mod offset;
 pub mod game;
 pub mod gothic;
 pub mod login;

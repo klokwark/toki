@@ -56,6 +56,8 @@ fn proj2d(cx: f32, p: Vec3) -> (Vec2, f32) {
     (vec2(cx + p.x * s, HORIZON_Y.with(|h| h.get()) + (CAM_H - p.y) * s), s)
 }
 const SMASH_WIN: f64 = 0.13;
+/// Seconds a tick stays on the hit-error bar.
+const ERR_LIFE: f32 = 4.0;
 /// Half height of the perfect-zone ticks (paddle and landing guides share it).
 const TICK_H: f32 = 6.0;
 /// Smash balls are always hot pink so they read against any song colour.
@@ -109,6 +111,9 @@ struct EclipseRt {
 
 #[derive(Clone, Copy, Default)]
 pub struct Mods {
+    /// Practice at this speed in percent (0 = not practice): no fail, nothing saved or
+    /// uploaded, A-B section loop.
+    pub practice: u8,
     pub no_fail: bool,
     pub auto: bool,
     pub mirror: bool,
@@ -168,6 +173,7 @@ enum NState {
     Dodged,
 }
 
+#[derive(Clone)]
 struct NoteRt {
     n: Note,
     state: NState,
@@ -281,7 +287,15 @@ pub struct Game {
     last_mouse: Vec2,
 
     notes: Vec<NoteRt>,
+    /// The notes as they were at the start (practice loops re-arm them).
+    notes_init: Vec<NoteRt>,
     first: usize,
+    /// Practice: the looped section (song time of A and B).
+    loop_a: Option<f64>,
+    loop_b: Option<f64>,
+    /// Hit-error bar: recent smash timing errors (ms, age) and all of this run's errors.
+    errors: VecDeque<(f32, f32)>,
+    smash_errs: Vec<f32>,
 
     score: u64,
     shown_score: f64,
@@ -515,7 +529,8 @@ impl Game {
             diff: l.diff,
             chart: l.chart,
             song: l.song,
-            mods: l.mods,
+            // Practice never fails.
+            mods: Mods { no_fail: l.mods.no_fail || l.mods.practice > 0, ..l.mods },
             tutorial: l.tutorial,
             return_to: l.return_to,
             start_at: l.start_at,
@@ -531,8 +546,13 @@ impl Game {
             using_mouse: false,
             stick: false,
             last_mouse: Vec2::ZERO,
+            notes_init: notes.clone(),
             notes,
             first: 0,
+            loop_a: None,
+            loop_b: None,
+            errors: VecDeque::new(),
+            smash_errs: Vec::new(),
             score: 0,
             shown_score: 0.0,
             combo: 0,
@@ -609,6 +629,96 @@ impl Game {
 
     fn overdrive(&self, t: f64) -> bool {
         t < self.od_until
+    }
+
+    /// Song speed: practice can run at 75 % / 50 %.
+    fn rate(&self) -> f64 {
+        if self.mods.practice > 0 {
+            self.mods.practice as f64 / 100.0
+        } else {
+            1.0
+        }
+    }
+
+    /// Practice: L (controller View) marks A, then B (both snapped to bars), then clears.
+    /// Past B the song jumps back to one bar before A and the notes come again.
+    fn practice_loop(&mut self, ctx: &mut Ctx) {
+        let bar = 4.0 * 60.0 / self.entry.meta.bpm.max(30.0);
+        let off = self.entry.meta.offset;
+        let t = self.t;
+        if is_key_pressed(KeyCode::L) {
+            match (self.loop_a, self.loop_b) {
+                (None, _) => {
+                    self.loop_a = Some((off + ((t - off) / bar).floor() * bar).max(0.0));
+                    ctx.play(Sfx::UiToggle);
+                }
+                (Some(a), None) => {
+                    self.loop_b = Some((off + ((t - off) / bar).ceil() * bar).max(a + bar));
+                    ctx.play(Sfx::UiSelect);
+                }
+                _ => {
+                    self.loop_a = None;
+                    self.loop_b = None;
+                    ctx.play(Sfx::UiBack);
+                }
+            }
+        }
+        if let (Some(a), Some(b)) = (self.loop_a, self.loop_b) {
+            if self.started && t >= b {
+                self.seek_to(ctx, (a - bar).max(0.0));
+            }
+        }
+    }
+
+    /// Jump the song to `target` (song seconds) and re-arm every note from there on.
+    fn seek_to(&mut self, ctx: &mut Ctx, target: f64) {
+        let tj = target - self.offset_s(ctx);
+        for (i, n) in self.notes.iter_mut().enumerate() {
+            if n.n.t >= tj - 0.05 {
+                if let Some(id) = n.sound.take() {
+                    ctx.audio.cancel_sfx(id);
+                }
+                *n = self.notes_init[i].clone();
+            }
+        }
+        self.first = self.notes.iter().position(|n| n.n.t >= tj - 0.3).unwrap_or(self.notes.len());
+        ctx.audio.seek_music(target);
+        self.t = target;
+        ctx.play(Sfx::Glitch);
+    }
+
+    /// One smash press: how early (-) or late (+) it was, in seconds.
+    fn note_smash_err(&mut self, e: f64) {
+        let ms = (e * 1000.0) as f32;
+        self.errors.push_back((ms, 0.0));
+        while self.errors.len() > 32 {
+            self.errors.pop_front();
+        }
+        self.smash_errs.push(ms);
+    }
+
+    /// Timing meter for smashes: early on the left, late on the right, zones in the judgement
+    /// colours, recent presses as fading ticks and their average as a marker.
+    fn draw_error_bar(&self, g: &crate::gfx::Gfx, cx: f32, y: f32, k: f32) {
+        let half_w = 150.0;
+        let win = SMASH_WIN as f32 * 1000.0;
+        let x = |ms: f32| cx + (ms / win).clamp(-1.0, 1.0) * half_w;
+        for (lim, j) in [(win, Judge::Good), (90.0, Judge::Great), (50.0, Judge::Perfect)] {
+            draw_rectangle(x(-lim), y - 2.0, x(lim) - x(-lim), 4.0, alpha(j.color(), 0.35 * k));
+        }
+        draw_rectangle(cx - 1.0, y - 9.0, 2.0, 18.0, alpha(WHITE, 0.8 * k));
+        for (ms, age) in &self.errors {
+            let a = (1.0 - age / ERR_LIFE).clamp(0.0, 1.0) * k;
+            draw_rectangle(x(*ms) - 1.5, y - 8.0, 3.0, 16.0, alpha(smash_timing(*ms as f64 / 1000.0).color(), a));
+        }
+        if self.errors.len() >= 3 {
+            let recent: Vec<f32> = self.errors.iter().rev().take(10).map(|e| e.0).collect();
+            let avg = recent.iter().sum::<f32>() / recent.len() as f32;
+            let p = x(avg);
+            draw::poly(&[vec2(p, y - 12.0), vec2(p - 6.0, y - 20.0), vec2(p + 6.0, y - 20.0)], alpha(WHITE, 0.9 * k));
+        }
+        draw::text_t(g, F::UiBold, "EARLY", x(-win) - 10.0, y, 11.0, 0.24, alpha(TEXT_DIM, 0.8 * k), Align::Right);
+        draw::text_t(g, F::UiBold, "LATE", x(win) + 10.0, y, 11.0, 0.24, alpha(TEXT_DIM, 0.8 * k), Align::Left);
     }
 
     fn eff_half(&self, t: f64) -> f32 {
@@ -1026,7 +1136,10 @@ impl Game {
         let prev = ctx.scores.get(&key).cloned();
         let accuracy = self.accuracy();
         let mut new_best = false;
-        if !self.mods.auto && !ctx.recording && !self.tutorial && !failed {
+        if !self.mods.auto && !self.mods.bot && !ctx.recording && !self.tutorial && self.mods.practice == 0 {
+            crate::scenes::offset::record_run(ctx, &self.smash_errs);
+        }
+        if !self.mods.auto && !ctx.recording && !self.tutorial && !failed && self.mods.practice == 0 {
             new_best = ctx.scores.submit(
                 &key,
                 ScoreRecord {
@@ -1345,6 +1458,9 @@ impl Game {
                                     NoteKind::Smash => {
                                         let press = if self.mods.auto { Some(nt) } else { npress };
                                         if let Some(p) = press {
+                                            if !self.mods.auto {
+                                                self.note_smash_err(p - nt);
+                                            }
                                             self.catch(ctx, i, smash_timing(p - nt), true, nt);
                                         } else {
                                             self.notes[i].state = NState::Caught;
@@ -1363,6 +1479,7 @@ impl Game {
                 }
                 NState::Caught => {
                     if let Some(p) = npress {
+                        self.note_smash_err(p - nt);
                         self.catch(ctx, i, smash_timing(p - nt), true, nt);
                     } else if tj >= nt + SMASH_WIN {
                         self.catch(ctx, i, Judge::Good, false, nt);
@@ -1958,18 +2075,19 @@ impl Scene for Game {
             return None;
         }
 
-        // ---- clock
+        // ---- clock (practice can run slower: music and judging follow the same clock)
+        let rate = self.rate();
         if !self.started {
-            self.t += dt as f64;
+            self.t += dt as f64 * rate;
             if self.t >= self.start_at {
                 ctx.audio.play_music(self.song.buffer.clone(), self.t.max(0.0), MusicOpts::default());
                 ctx.audio.set_lowpass(22000.0, 0.0);
                 ctx.audio.set_music_gain(1.0, 0.0);
-                ctx.audio.set_music_rate(1.0, 0.0);
+                ctx.audio.set_music_rate(rate, 0.0);
                 self.started = true;
             }
         } else {
-            self.t += dt as f64;
+            self.t += dt as f64 * rate;
             if let Some(mt) = ctx.audio.music_time() {
                 let err = mt - self.t;
                 if err.abs() > 0.06 {
@@ -1980,6 +2098,15 @@ impl Scene for Game {
             }
         }
 
+        if self.mods.practice > 0 {
+            self.practice_loop(ctx);
+        }
+        for e in self.errors.iter_mut() {
+            e.1 += dt;
+        }
+        while self.errors.front().map(|e| e.1 > ERR_LIFE).unwrap_or(false) {
+            self.errors.pop_front();
+        }
         self.update_paddle(ctx, dt);
         self.judge_notes(ctx);
         self.fire_cues(ctx);
@@ -2793,6 +2920,17 @@ impl Scene for Game {
         let prog = clamp01(((tj - self.start_at) / (self.end_time - self.start_at).max(1.0)) as f32);
         draw_rectangle(0.0, 0.0, vw, 4.0, alpha(WHITE, 0.12 * hk));
         draw_rectangle(0.0, 0.0, vw * prog, 4.0, alpha(brighten(acc, 0.3), 0.9 * hk));
+        // Practice loop: A and B on the progress line, the section lit.
+        let span = (self.end_time - self.start_at).max(1.0);
+        let px = |t: f64| vw * clamp01(((t - self.start_at) / span) as f32);
+        if let Some(a) = self.loop_a {
+            let xb = self.loop_b.map(px).unwrap_or(px(tj));
+            draw_rectangle(px(a), 0.0, (xb - px(a)).max(2.0), 8.0, alpha(AMBER, 0.55 * hk));
+            draw_rectangle(px(a) - 1.5, 0.0, 3.0, 16.0, alpha(AMBER, hk));
+            if let Some(b) = self.loop_b {
+                draw_rectangle(px(b) - 1.5, 0.0, 3.0, 16.0, alpha(AMBER, hk));
+            }
+        }
         draw::sparkle(vec2(vw * prog, 2.0), 12.0, ctx.time * 2.0, alpha(WHITE, hk));
 
         // ---- song card (top-left)
@@ -2807,7 +2945,11 @@ impl Scene for Game {
         let pw = draw::measure(g, F::HeroB, &label, 18.0, 0.04) + 34.0;
         draw::skew(Rect::new(148.0 + sl, 84.0, pw, 30.0), 8.0, self.diff.color());
         draw::text_t(g, F::HeroB, &label, 148.0 + sl + pw / 2.0 + 4.0, 99.0, 18.0, 0.04, BG0, Align::Center);
-        let mods: Vec<&str> = [(self.mods.auto, "AUTO"), (self.mods.no_fail, "NO FAIL"), (self.mods.mirror, "MIRROR")].iter().filter(|m| m.0).map(|m| m.1).collect();
+        let practice = (self.mods.practice > 0).then(|| if self.mods.practice == 100 { "PRACTICE".to_string() } else { format!("PRACTICE {}%", self.mods.practice) });
+        let mut mods: Vec<String> = [(self.mods.auto, "AUTO"), (self.mods.no_fail && practice.is_none(), "NO FAIL"), (self.mods.mirror, "MIRROR")].iter().filter(|m| m.0).map(|m| m.1.to_string()).collect();
+        if let Some(p) = practice {
+            mods.insert(0, p);
+        }
         if !mods.is_empty() {
             draw::text_t(g, F::UiBold, &mods.join("  ·  "), 148.0 + sl + pw + 16.0, 99.0, 14.0, 0.2, AMBER, Align::Left);
         }
@@ -2845,6 +2987,10 @@ impl Scene for Game {
             draw::text_t(g, F::UiBold, "STREAK", cx + 4.0, 606.0, 18.0, 0.42, alpha(WHITE, 0.85), Align::Left);
         }
 
+        // ---- hit-error bar (smash timing): early left, late right
+        if ctx.settings.hit_error_bar && !self.mods.auto {
+            self.draw_error_bar(g, vw / 2.0, vh - 92.0 + (1.0 - hk) * 120.0, hk);
+        }
         // ---- life / drive (bottom)
         let sb = (1.0 - hk) * 120.0;
         let hb = Rect::new(vw / 2.0 - 300.0, vh - 52.0 + sb, 600.0, 14.0);
@@ -3048,7 +3194,12 @@ impl Scene for Game {
                     draw::keycap(g, x0, py, "SPACE", 20.0 * bump, alpha(WHITE, pk));
                 }
                 draw::text_t(g, F::Hero, "TO START", x0 + kw + 16.0, py, 40.0 * bump, 0.02, alpha(WHITE, pk), Align::Left);
-                let help = if pad { "LEFT STICK  PADDLE      A  BOUNCE / SMASH      MENU  PAUSE      B  BACK" } else { "MOUSE / ← →  MOVE      SPACE  SMASH      SHIFT  DASH      ESC  BACK" };
+                let help = match (pad, self.mods.practice > 0) {
+                    (true, true) => "LEFT STICK  PADDLE      A  SMASH      VIEW  LOOP A–B      MENU  PAUSE",
+                    (false, true) => "MOUSE / ← →  MOVE      SPACE  SMASH      L  LOOP A–B (PRESS AGAIN TO SET B, AGAIN TO CLEAR)      ESC  BACK",
+                    (true, false) => "LEFT STICK  PADDLE      A  BOUNCE / SMASH      MENU  PAUSE      B  BACK",
+                    (false, false) => "MOUSE / ← →  MOVE      SPACE  SMASH      SHIFT  DASH      ESC  BACK",
+                };
                 draw::text_t(g, F::UiSemi, help, cx, py + 54.0, 16.0, 0.14, alpha(TEXT_DIM, pk), Align::Center);
             }
             Phase::Paused => {

@@ -12,7 +12,7 @@
 //! | X / Y        | F / P              | Space            |
 //! | LB / RB      | Q / E (tabs)       | Space            |
 //! | LT / RT      | Page Up / Down     | Space            |
-//! | View         | Tab (drawer)       | —                |
+//! | View         | Tab (drawer)       | L (practice loop) |
 //! | Menu         | Enter              | Esc (pause)      |
 //! | D-pad, stick | arrows (repeat)    | D-pad: ← →       |
 //! | L3 / R3      | O (sort) / G (genre) | —              |
@@ -84,6 +84,7 @@ fn keys_for(b: Button, playing: bool) -> Vec<KeyCode> {
         return match b {
             South | West | North | LeftTrigger | RightTrigger | LeftTrigger2 | RightTrigger2 => vec![K::Space],
             Start => vec![K::Escape],
+            Select => vec![K::L],
             DPadLeft => vec![K::Left],
             DPadRight => vec![K::Right],
             DPadUp => vec![K::Up],
