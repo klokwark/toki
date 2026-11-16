@@ -41,11 +41,16 @@ pub struct Results {
     retry: bool,
     /// Which results whooshes have played.
     sfx_step: u8,
+    /// SAVE CARD: the shareable result card (src/share.rs).
+    share: crate::share::Share,
 }
 
 /// Debug entry for `--shot results`.
 pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
-    let e = ctx.lib.find("rezadead-pretend").cloned().or_else(|| ctx.lib.songs.first().cloned()).expect("songs");
+    // QA: TOKI_SHOT_RESULTS=song=<id>,card,rank,failed,auto,practice,fc,ap,tutorial varies the run; `card` saves its card.
+    let qa = std::env::var("TOKI_SHOT_RESULTS").unwrap_or_default();
+    let id = qa.split(',').find_map(|f| f.trim().strip_prefix("song=")).unwrap_or("rezadead-pretend");
+    let e = ctx.lib.find(id).cloned().or_else(|| ctx.lib.songs.first().cloned()).expect("songs");
     let chart = e.load_chart(Difficulty::Expert).expect("chart");
     let buf = crate::audio::SoundBuffer { samples: vec![0.0; 4410 * 2], rate: 44100 };
     let song = Arc::new(LoadedSong { id: e.id.clone(), buffer: Arc::new(buf), analysis: Arc::new(crate::analysis::Analysis::empty(0.1)) });
@@ -82,6 +87,28 @@ pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
         false,
     );
     r.t = 4.0;
+    for f in qa.split(',') {
+        match f.trim() {
+            "failed" => {
+                (r.d.failed, r.d.grade, r.d.new_best) = (true, "F".into(), false);
+                r.d.timeline.retain(|(x, _)| *x < 0.63);
+            }
+            "auto" => (r.d.mods.auto, r.d.new_best) = (true, false),
+            "practice" => (r.d.mods.practice, r.d.mods.no_fail, r.d.mods.mirror, r.d.new_best) = (75, true, true, false),
+            "fc" => (r.d.full_combo, r.d.counts) = (true, [301, 19, 0, 0]),
+            "ap" => {
+                (r.d.full_combo, r.d.counts, r.d.grade, r.d.accuracy) = (true, [320, 0, 0, 0], "SS".into(), 1.0);
+                (r.d.score, r.d.max_combo) = (12_345_678, 320);
+            }
+            "tutorial" => r.d.tutorial = true,
+            "rank" => {
+                let res = crate::online::types::ScoreResult { rank: Some(12), previous_rank: Some(40), new_best: true, ..Default::default() };
+                r.upload = Upload::Done(Outcome::Uploaded(res));
+            }
+            "card" => r.share.request(),
+            _ => {}
+        }
+    }
     Box::new(r)
 }
 
@@ -94,7 +121,8 @@ impl Results {
         let e = d.entry.clone();
         ctx.preview(&e);
         let (upload, upload_job) = Self::start_upload(ctx, &d, may_upload);
-        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0 }
+        let share = crate::share::Share::new(ctx);
+        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0, share }
     }
 
     /// AUTO and NO FAIL runs are never uploaded (MIRROR is fine); failed runs are, unranked.
@@ -161,6 +189,12 @@ impl Scene for Results {
                 None => {}
             }
         }
+        // C / X: save the result card (waits briefly for the worldwide rank).
+        let online = match &self.upload {
+            Upload::Done(Outcome::Uploaded(r)) => Some(r),
+            _ => None,
+        };
+        self.share.update(ctx, &self.d, matches!(self.upload, Upload::Sending), online);
         let k = ease_out_cubic(clamp01((self.t - 0.45) / 1.5)) as f64;
         self.shown = self.d.score as f64 * k;
         // Recorded whooshes: panels sweeping in, then a heavy one whose peak is the grade stamp.
@@ -420,6 +454,8 @@ impl Scene for Results {
         if ui::next_button(&mut ctx.ui, &ctx.gfx, "NEXT", acc) {
             self.next_clicked = true;
         }
+        let sx = if self.d.tutorial { vw - 530.0 } else { vw - 744.0 };
+        self.share.draw(ctx, Rect::new(sx, vh - 82.0, 250.0, 52.0));
         let g = &ctx.gfx;
         if !self.d.tutorial {
             let rr = Rect::new(vw - 470.0, vh - 82.0, 190.0, 52.0);
