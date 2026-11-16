@@ -4,8 +4,9 @@
 #
 # Trigger: push a tag vX.Y.Z that equals the version in Cargo.toml (tags with "-", e.g.
 # v0.2.0-beta.1, become pre-releases that only players with BETA UPDATES on are offered).
-# Secrets and how to get them: RELEASING.md. Missing signing secrets -> the build still runs, but
-# the release is named "(unsigned)" and marked as a pre-release, never as "latest".
+# Secrets and how to get them: RELEASING.md. Apple / Windows certificates are optional; without
+# the update key (UPDATE_SIGNING_KEY) the release is named "(unsigned)", marked as a pre-release
+# and never offered as an update.
 name: release
 
 on:
@@ -186,9 +187,11 @@ jobs:
         run: |
           MAC=$(cat dist/macos-signed.txt 2>/dev/null || echo 0)
           WIN=$(cat dist/windows-signed.txt 2>/dev/null || echo 0)
+          # Apple / Windows certificates are optional (ad-hoc signed builds work, with the
+          # usual first-launch warning). The free ed25519 update key is what the updater needs.
           UNSIGNED=false
-          if [ "$MAC" != 1 ]; then echo "::warning::macOS build is not signed + notarized"; UNSIGNED=true; fi
-          if [ "$WIN" != 1 ]; then echo "::warning::Windows build is not signed"; UNSIGNED=true; fi
+          if [ "$MAC" != 1 ]; then echo "::notice::macOS build is ad-hoc signed (no Apple certificate)"; fi
+          if [ "$WIN" != 1 ]; then echo "::notice::Windows build is not Authenticode signed (no certificate)"; fi
           if [ -z "$UPDATE_SIGNING_KEY" ]; then echo "::warning::UPDATE_SIGNING_KEY missing - games will not accept this release as an update"; UNSIGNED=true; fi
           PRE="${{ needs.meta.outputs.prerelease }}"
           NAME="Toki ${{ needs.meta.outputs.tag }}"
