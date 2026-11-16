@@ -770,6 +770,51 @@ pub fn thousands(n: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    /// The 0.3.2 endpoints on the real server, through the game's own calls and parsers:
+    /// `cargo test --bin toki live_contract -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_contract() {
+        let studio = songs("studio", "", "", None).expect("songs");
+        assert!(!studio.is_empty());
+        let tagged = studio.iter().filter(|s| !s.genre.is_empty() || !s.moods.is_empty()).count();
+        println!("studio: {} songs, {tagged} tagged", studio.len());
+        for s in &studio {
+            for m in &s.moods {
+                assert!(crate::song::MOODS.contains(&m.as_str()), "{}: unknown mood {m:?}", s.slug);
+            }
+            assert!(super::parse_iso(&s.created_at).is_some(), "{}: createdAt {:?}", s.slug, s.created_at);
+        }
+        // Server-side filters.
+        let g = studio.iter().find(|s| !s.genre.is_empty()).unwrap().genre.clone();
+        let by_genre = songs_filtered("studio", "", "", &g, "", None).expect("genre filter");
+        assert!(!by_genre.is_empty() && by_genre.iter().all(|s| s.genre == g), "genre={g}");
+        let m = studio.iter().find(|s| !s.moods.is_empty()).unwrap().moods[0].clone();
+        let by_mood = songs_filtered("studio", "", "", "", &m, None).expect("mood filter");
+        assert!(!by_mood.is_empty() && by_mood.iter().all(|s| s.moods.contains(&m)), "mood={m}");
+        // Playlists: index, then every kind opened once.
+        let list = playlists(None).expect("playlists");
+        println!("playlists: {} ({:?})", list.len(), list.iter().map(|p| p.kind.as_str()).collect::<std::collections::BTreeSet<_>>());
+        let mut kinds = std::collections::HashSet::new();
+        for p in &list {
+            if kinds.insert(p.kind.clone()) {
+                let d = playlist(&p.id, None).expect("playlist");
+                assert_eq!(d.playlist.id, p.id);
+                assert_eq!(d.songs.len() as u64, d.playlist.song_count, "{}", p.id);
+                println!("  {} {:?}: {} songs", p.kind, p.title, d.songs.len());
+            }
+        }
+        assert_eq!(playlist(FAVORITES, None).map(|_| ()), Err(ApiError::Unauthorized));
+        let r = rankings(false, 5, 0, None).expect("rankings");
+        println!("rankings: {} of {}", r.players.len(), r.total);
+        assert_eq!(rankings(true, 5, 0, None).map(|_| ()), Err(ApiError::Unauthorized));
+        // Auth is optional on the index: a dead token is treated as no token (public lists only).
+        let bogus = Token::new("not-a-real-session-token").unwrap();
+        let anon = playlists(Some(&bogus)).expect("playlists with a dead token");
+        assert!(anon.iter().all(|p| !p.is_own()));
+    }
+
     use super::*;
     use crate::online::api::parse_json;
 
