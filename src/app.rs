@@ -530,6 +530,9 @@ impl Ctx {
         if self.transition.t >= 0.32 && !self.transition.swapped {
             self.transition.swapped = true;
             out = self.transition.pending.take();
+            // A visualizer song mutes the effects while it draws (also under the cover): the
+            // next scene starts with them on.
+            self.sfx.muted = false;
         }
         if self.transition.t >= 0.75 {
             self.transition.active = false;

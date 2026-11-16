@@ -302,6 +302,8 @@ pub struct Game {
     smash_errs: Vec<f32>,
     /// Settings → REDUCE FLASHING (mirrored each update for the draw code).
     calm: bool,
+    /// Seconds left before the clock follows the music again after a practice seek.
+    seek_hold: f32,
     /// Paddle / trail styles for this run (Settings → STYLE, if unlocked).
     paddle_style: &'static str,
     trail_style: &'static str,
@@ -345,8 +347,9 @@ pub struct Game {
     pad_rec: Spring,
     pad_flash: f32,
     combo_bump: Spring,
-    digit_bump: [Spring; 7],
-    last_digits: [u8; 7],
+    /// Per-digit bump of the score (7 digits, more for scores past 9,999,999).
+    digit_bump: [Spring; SCORE_DIGITS_MAX],
+    last_digits: [u8; SCORE_DIGITS_MAX],
     hud_in: f32,
     flash: f32,
     flash_color: Color,
@@ -561,7 +564,7 @@ impl Game {
             trail: VecDeque::new(),
             using_mouse: false,
             stick: false,
-            last_mouse: Vec2::ZERO,
+            last_mouse: ctx.ui.mouse,
             notes_init: notes.clone(),
             notes,
             first: 0,
@@ -571,6 +574,7 @@ impl Game {
             smash_errs: Vec::new(),
             finished: false,
             calm: ctx.settings.reduce_flashing,
+            seek_hold: 0.0,
             paddle_style: {
                 let have = crate::cosmetics::unlocked(ctx);
                 crate::cosmetics::active(&crate::cosmetics::PADDLES, &ctx.settings.paddle_style, have).id
@@ -609,8 +613,8 @@ impl Game {
             pad_rec: s0,
             pad_flash: 0.0,
             combo_bump: s0,
-            digit_bump: [s0; 7],
-            last_digits: [0; 7],
+            digit_bump: [s0; SCORE_DIGITS_MAX],
+            last_digits: [0; SCORE_DIGITS_MAX],
             hud_in: if instant { 1.0 } else { 0.0 },
             flash: 0.0,
             flash_color: WHITE,
@@ -680,7 +684,9 @@ impl Game {
                     ctx.play(Sfx::UiToggle);
                 }
                 (Some(a), None) => {
-                    self.loop_b = Some((off + ((t - off) / bar).ceil() * bar).max(a + bar));
+                    // Inside the song: a B past the last notes would clear the run, not loop.
+                    let last = (self.end_time - 0.5).max(a + bar * 0.5);
+                    self.loop_b = Some((off + ((t - off) / bar).ceil() * bar).max(a + bar).min(last));
                     ctx.play(Sfx::UiSelect);
                 }
                 _ => {
@@ -691,26 +697,35 @@ impl Game {
             }
         }
         if let (Some(a), Some(b)) = (self.loop_a, self.loop_b) {
-            if self.started && t >= b {
-                self.seek_to(ctx, (a - bar).max(0.0));
+            if self.started && t >= b && self.seek_hold <= 0.0 {
+                self.seek_to(ctx, (a - bar).max(0.0), Some(a));
             }
         }
     }
 
-    /// Jump the song to `target` (song seconds) and re-arm every note from there on.
-    fn seek_to(&mut self, ctx: &mut Ctx, target: f64) {
-        let tj = target - self.offset_s(ctx);
+    /// Jump the song to `target` (song seconds) and re-arm every note from `arm_from` on
+    /// (default: from the target). Notes between the target and `arm_from` (the practice loop's
+    /// lead-in bar) are skipped without being judged.
+    fn seek_to(&mut self, ctx: &mut Ctx, target: f64, arm_from: Option<f64>) {
+        let off = self.offset_s(ctx);
+        let tj = target - off;
+        let arm = arm_from.map(|a| a - off).unwrap_or(tj - 0.05);
         for (i, n) in self.notes.iter_mut().enumerate() {
             if n.n.t >= tj - 0.05 {
                 if let Some(id) = n.sound.take() {
                     ctx.audio.cancel_sfx(id);
                 }
                 *n = self.notes_init[i].clone();
+                if n.n.t < arm {
+                    n.state = NState::Hit;
+                }
             }
         }
         self.first = self.notes.iter().position(|n| n.n.t >= tj - 0.3).unwrap_or(self.notes.len());
         ctx.audio.seek_music(target);
         self.t = target;
+        // The music clock reports the old position until the mixer has taken the seek.
+        self.seek_hold = 0.25;
         ctx.play(Sfx::Glitch);
     }
 
@@ -2082,6 +2097,9 @@ impl Scene for Game {
                         ctx.audio.pause_music(false);
                     }
                     ctx.audio.set_lowpass(22000.0, 0.25);
+                    // The pause filter replaced whatever the song had (low life, eclipse,
+                    // tutorial duck): send it again.
+                    self.last_lp = -1.0;
                 } else {
                     if (l / 0.4).ceil() != (left / 0.4).ceil() {
                         ctx.play_v(Sfx::Count, 0.6);
@@ -2149,7 +2167,8 @@ impl Scene for Game {
             }
         } else {
             self.t += dt as f64 * rate;
-            if let Some(mt) = ctx.audio.music_time() {
+            self.seek_hold = (self.seek_hold - dt).max(0.0);
+            if let Some(mt) = ctx.audio.music_time().filter(|_| self.seek_hold <= 0.0) {
                 let err = mt - self.t;
                 if err.abs() > 0.06 {
                     self.t = mt;
@@ -2169,6 +2188,9 @@ impl Scene for Game {
             self.errors.pop_front();
         }
         self.update_paddle(ctx, dt);
+        // Catch sounds, scheduled sample-accurately just ahead of each landing (Settings →
+        // HIT SOUNDS / HIT SOUND PACK).
+        self.schedule_sounds(ctx);
         self.judge_notes(ctx);
         self.fire_cues(ctx);
         self.update_moments(ctx, dt);
@@ -2268,7 +2290,7 @@ impl Scene for Game {
             self.shown_score = self.score as f64;
         }
         let digits: Vec<u8> = format!("{:07}", self.shown_score as u64).bytes().map(|b| b - b'0').collect();
-        for i in 0..7 {
+        for i in 0..digits.len().min(SCORE_DIGITS_MAX) {
             if digits[i] != self.last_digits[i] {
                 self.digit_bump[i].kick(9.0);
                 self.last_digits[i] = digits[i];
@@ -3028,7 +3050,7 @@ impl Scene for Game {
         let leading = digits.chars().take_while(|c| *c == '0').count().min(6);
         for (i, ch) in digits.chars().enumerate() {
             let s = ch.to_string();
-            let b = self.digit_bump[i].x * 0.6;
+            let b = self.digit_bump.get(i).map(|s| s.x).unwrap_or(0.0) * 0.6;
             let dim = if i < leading { 0.28 } else { 1.0 };
             draw::text_fancy(g, F::Hero, &s, x, 70.0 - b + hud_shake.y, size, 0.0, alpha(WHITE, dim), alpha(mix(acc, WHITE, 0.5), dim), alpha(scale_rgb(acc, 0.25), dim), 0.0, Align::Left);
             x += draw::measure(g, F::Hero, &s, size, 0.0) + size * 0.02;
@@ -3351,6 +3373,8 @@ pub struct LoadThenPlay {
     pad: bool,
     handle: Option<crate::song::LoadHandle>,
     t: f32,
+    /// The Game was handed over (the transition keeps updating this scene).
+    left: bool,
 }
 
 impl LoadThenPlay {
@@ -3358,7 +3382,7 @@ impl LoadThenPlay {
         let e = ctx.lib.songs.iter().find(|s| s.has_tutorial()).cloned()?;
         let chart = Chart::load(&e.dir.join("tutorial.json"))?;
         let handle = if ctx.cached(&e.id).is_some() { None } else { Some(crate::song::load_async(&e)) };
-        Some(LoadThenPlay { entry: e, diff: Difficulty::Easy, chart, tutorial: true, pad: false, handle, t: 0.0 })
+        Some(LoadThenPlay { entry: e, diff: Difficulty::Easy, chart, tutorial: true, pad: false, handle, t: 0.0, left: false })
     }
 
     /// The tutorial explained for a controller (stick, A, MENU).
@@ -3373,7 +3397,7 @@ impl LoadThenPlay {
     pub fn song(ctx: &mut Ctx, e: &SongEntry, d: Difficulty) -> Option<LoadThenPlay> {
         let chart = e.load_chart(d)?;
         let handle = if ctx.cached(&e.id).is_some() { None } else { Some(crate::song::load_async(e)) };
-        Some(LoadThenPlay { entry: e.clone(), diff: d, chart, tutorial: false, pad: false, handle, t: 0.0 })
+        Some(LoadThenPlay { entry: e.clone(), diff: d, chart, tutorial: false, pad: false, handle, t: 0.0, left: false })
     }
 }
 
@@ -3418,10 +3442,11 @@ impl Scene for LoadThenPlay {
                 None => None,
             },
         };
-        if self.t < 0.6 {
+        if self.t < 0.6 || self.left {
             return None;
         }
         let s = song?;
+        self.left = true;
         if self.pad {
             crate::input::force_pad_prompts(true);
         }
@@ -3458,6 +3483,9 @@ fn song_over(notes_done: bool, started: bool, music_finished: bool, chart_end_pa
 }
 
 /// True the first time only: a run ends once, however many frames still ask.
+/// Score digits the HUD can bump (7 shown, more once a score passes 9,999,999).
+const SCORE_DIGITS_MAX: usize = 10;
+
 pub(super) fn claim_end(finished: &mut bool) -> bool {
     !std::mem::replace(finished, true)
 }

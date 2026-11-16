@@ -618,7 +618,9 @@ impl Mixer {
             }
             Cmd::StopMusic { fade } => {
                 if let Some(mut old) = self.music.take() {
-                    if fade <= 0.0 {
+                    // Paused music is silent: it goes now (a fade would play it again).
+                    if fade <= 0.0 || self.paused {
+                        self.paused = false;
                         return;
                     }
                     old.gain_target = 0.0;
