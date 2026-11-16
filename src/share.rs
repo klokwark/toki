@@ -945,7 +945,8 @@ impl Share {
         let Some(n) = &self.notice else { return };
         let g = &ctx.gfx;
         let k = ease_out_cubic(clamp01(n.t / 0.25)) * if n.result.is_err() { clamp01((7.0 - n.t) / 0.4) } else { 1.0 };
-        let w = 720.0f32.min(g.vw - 80.0);
+        // Right half only: the song header is on the left.
+        let w = 720.0f32.min(g.vw * 0.5 - 40.0);
         let r = Rect::new(g.vw - 40.0 - w + (1.0 - k) * 60.0, 24.0, w, 92.0);
         let c = if n.result.is_ok() { MINT } else { CORAL };
         draw::chamfer(Rect::new(r.x + 4.0, r.y + 6.0, r.w, r.h), 12.0, alpha(BLACK, 0.35 * k));
