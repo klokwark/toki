@@ -26,6 +26,8 @@ pub struct DevConsole {
     log: Vec<(String, Color)>,
     /// Songs started from song select are played by the bot.
     pub bot: bool,
+    /// Every paddle / trail style is unlocked (this session only; nothing is saved).
+    pub unlock_styles: bool,
     /// Enter pressed: run after the field took this frame's typing.
     submit: bool,
     /// Checked once: may this machine open the console at all.
@@ -85,6 +87,7 @@ impl DevConsole {
         match (parts.next().unwrap_or(""), parts.next()) {
             ("help", _) => {
                 self.say("bot [on|off]   human-like bot plays songs you start (saved + uploaded, no marker)", TEXT_DIM);
+                self.say("unlock [on|off]  unlock every paddle + trail style (this session, nothing saved)", TEXT_DIM);
                 self.say("status         show what's on", TEXT_DIM);
                 self.say("clear          clear this log      ·  Esc closes", TEXT_DIM);
             }
@@ -97,8 +100,17 @@ impl DevConsole {
                 let m = if self.bot { "bot ON — start a song from song select" } else { "bot off" };
                 self.say(m, if self.bot { MINT } else { TEXT_DIM });
             }
+            ("unlock", arg) => {
+                self.unlock_styles = match arg {
+                    Some("on") | Some("all") => true,
+                    Some("off") => false,
+                    _ => !self.unlock_styles,
+                };
+                let m = if self.unlock_styles { "all styles unlocked — Settings → STYLE (until you quit)" } else { "styles back to your S-ranks" };
+                self.say(m, if self.unlock_styles { MINT } else { TEXT_DIM });
+            }
             ("status", _) => {
-                let m = format!("bot: {}", if self.bot { "on" } else { "off" });
+                let m = format!("bot: {} · styles: {}", if self.bot { "on" } else { "off" }, if self.unlock_styles { "all unlocked" } else { "by S-ranks" });
                 self.say(m, TEXT_DIM);
             }
             ("clear", _) => self.log.clear(),

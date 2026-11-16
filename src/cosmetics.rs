@@ -56,6 +56,15 @@ pub fn s_ranks(ctx: &Ctx) -> u32 {
     set.len() as u32
 }
 
+/// What unlocking checks against: the S-rank count, or everything with the dev console's `unlock`.
+pub fn unlocked(ctx: &Ctx) -> u32 {
+    if ctx.dev.unlock_styles {
+        u32::MAX
+    } else {
+        s_ranks(ctx)
+    }
+}
+
 /// The chosen style if it's unlocked, else the default.
 pub fn active<'a>(list: &'a [Style], chosen: &str, have: u32) -> &'a Style {
     list.iter().find(|s| s.id == chosen && s.need <= have).unwrap_or(&list[0])

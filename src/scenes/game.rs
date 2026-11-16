@@ -570,11 +570,11 @@ impl Game {
             finished: false,
             calm: ctx.settings.reduce_flashing,
             paddle_style: {
-                let have = crate::cosmetics::s_ranks(ctx);
+                let have = crate::cosmetics::unlocked(ctx);
                 crate::cosmetics::active(&crate::cosmetics::PADDLES, &ctx.settings.paddle_style, have).id
             },
             trail_style: {
-                let have = crate::cosmetics::s_ranks(ctx);
+                let have = crate::cosmetics::unlocked(ctx);
                 crate::cosmetics::active(&crate::cosmetics::TRAILS, &ctx.settings.trail_style, have).id
             },
             score: 0,

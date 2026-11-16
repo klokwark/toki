@@ -523,14 +523,19 @@ impl SettingsScene {
     fn draw_style(&mut self, ctx: &mut Ctx, px: f32, pw: f32, y: f32) -> bool {
         use crate::cosmetics::{self, PADDLES, TRAILS};
         let acc = ctx.stage.accent;
-        let have = cosmetics::s_ranks(ctx);
+        let ranks = cosmetics::s_ranks(ctx);
+        let have = cosmetics::unlocked(ctx);
         let mut changed = false;
         {
             let g = &ctx.gfx;
             draw::text_t(g, F::UiBold, "S-RANKS", px + 4.0, y, 15.0, 0.3, TEXT_DIM, Align::Left);
-            draw::text_t(g, F::HeroB, &have.to_string(), px + 2.0, y + 44.0, 48.0, 0.0, WHITE, Align::Left);
-            let nx = px + 20.0 + draw::measure(g, F::HeroB, &have.to_string(), 48.0, 0.0);
-            draw::text_t(g, F::Ui, "An S or SS on a song and difficulty counts once. More S-ranks, more styles.", nx + 16.0, y + 46.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::HeroB, &ranks.to_string(), px + 2.0, y + 44.0, 48.0, 0.0, WHITE, Align::Left);
+            let nx = px + 20.0 + draw::measure(g, F::HeroB, &ranks.to_string(), 48.0, 0.0);
+            if ctx.dev.unlock_styles {
+                draw::text_t(g, F::UiBold, "ALL STYLES UNLOCKED (DEV CONSOLE · UNTIL YOU QUIT)", nx + 16.0, y + 46.0, 15.0, 0.1, MINT, Align::Left);
+            } else {
+                draw::text_t(g, F::Ui, "An S or SS on a song and difficulty counts once. More S-ranks, more styles.", nx + 16.0, y + 46.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+            }
         }
         let pick = |ctx: &mut Ctx, list: &[cosmetics::Style], chosen: &str, key: &str, ry: f32, msg: &mut Option<(String, Color, f32)>| -> Option<String> {
             let active = cosmetics::active(list, chosen, have).id;
