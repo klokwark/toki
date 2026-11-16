@@ -119,7 +119,7 @@ impl Ctx {
     pub fn new() -> Ctx {
         let settings = Settings::load();
         let audio = Audio::new();
-        let sfx = SfxBank::new(audio.out_rate);
+        let sfx = SfxBank::new(audio.out_rate).with_hit_pack(&settings.hit_pack);
         let gfx = Gfx::new();
         let mut ctx = Ctx {
             gfx,
