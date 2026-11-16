@@ -13,6 +13,7 @@ use crate::gfx::draw::{self, Align, F};
 use crate::gfx::stage::StageLook;
 use crate::gfx::Gfx;
 use crate::settings::{ScoreRecord, Scores};
+use crate::keybinds::Action;
 use crate::show::{Fx, Section, Show};
 use crate::sfx::Sfx;
 use crate::song::{LoadedSong, SongEntry};
@@ -20,7 +21,7 @@ use crate::ui::theme::*;
 use crate::util::*;
 use macroquad::prelude::*;
 // Keyboard *and* controller (see input.rs).
-use crate::input::{is_key_down, is_key_pressed};
+use crate::input::is_key_pressed;
 
 // ------------------------------------------------------------------ world layout
 
@@ -299,6 +300,11 @@ pub struct Game {
     /// Hit-error bar: recent smash timing errors (ms, age) and all of this run's errors.
     errors: VecDeque<(f32, f32)>,
     smash_errs: Vec<f32>,
+    /// Settings → REDUCE FLASHING (mirrored each update for the draw code).
+    calm: bool,
+    /// Paddle / trail styles for this run (Settings → STYLE, if unlocked).
+    paddle_style: &'static str,
+    trail_style: &'static str,
     /// The run has been handed to the results. This scene keeps getting `update()` while the
     /// transition covers it and the end-of-song timers stay past their mark, so everything that
     /// ends a run (local best, offset data, the score upload) must happen only once. A restart
@@ -562,6 +568,15 @@ impl Game {
             errors: VecDeque::new(),
             smash_errs: Vec::new(),
             finished: false,
+            calm: ctx.settings.reduce_flashing,
+            paddle_style: {
+                let have = crate::cosmetics::s_ranks(ctx);
+                crate::cosmetics::active(&crate::cosmetics::PADDLES, &ctx.settings.paddle_style, have).id
+            },
+            trail_style: {
+                let have = crate::cosmetics::s_ranks(ctx);
+                crate::cosmetics::active(&crate::cosmetics::TRAILS, &ctx.settings.trail_style, have).id
+            },
             score: 0,
             shown_score: 0.0,
             combo: 0,
@@ -904,6 +919,11 @@ impl Game {
                     self.od_until -= self.beat_len * 2.0;
                 }
                 ctx.play_v(Sfx::Miss, if kind == NoteKind::Chain { 0.35 } else { 0.6 });
+                if kind == NoteKind::Chain {
+                    self.rumble(ctx, 0.15, 50);
+                } else {
+                    self.rumble(ctx, 0.3, 90);
+                }
                 if kind == NoteKind::Comet {
                     self.comet_impact(ctx, at, false);
                 }
@@ -942,6 +962,7 @@ impl Game {
                         self.health -= self.diff.drain() * 1.2;
                     }
                     ctx.play_v(Sfx::Miss, 0.9);
+                    self.rumble(ctx, 0.5, 140);
                     ctx.fx.burst(pos, 40, SPIKE_COL, 900.0, 0.6, 5.0);
                     ctx.fx.shake(0.45);
                     self.cam_kick.kick(vec2(0.0, 700.0));
@@ -1027,6 +1048,7 @@ impl Game {
                         self.od = 0.0;
                         self.od_until = t + self.beat_len * 16.0;
                         ctx.play(Sfx::Charge);
+                        self.rumble(ctx, 0.4, 220);
                         self.banner = Some(("OVERDRIVE".into(), 0.0, AMBER));
                         self.flash = 0.5;
                         self.flash_color = AMBER;
@@ -1037,6 +1059,7 @@ impl Game {
                 if smashed {
                     self.smashes += 1;
                     ctx.play(Sfx::Smash);
+                    self.rumble(ctx, 0.65, 70);
                     ctx.fx.burst(pos, 50, brighten(SMASH_COL, 0.25), 1400.0, 0.6, 5.5);
                     ctx.fx.ring(pos, 20.0, 360.0, 0.45, SMASH_COL, 9.0);
                     ctx.fx.stars(pos, 10, WHITE, 700.0);
@@ -1131,12 +1154,20 @@ impl Game {
         .into()
     }
 
+    /// Controller rumble for a real player (not AUTO / bot / recordings), if it's on.
+    fn rumble(&self, ctx: &Ctx, strength: f32, ms: u32) {
+        if ctx.settings.rumble && !self.mods.auto && !self.mods.bot && !ctx.recording {
+            crate::input::rumble(strength, ms);
+        }
+    }
+
     /// End the run and build the results — once. Later calls (the frames until the transition
     /// swaps scenes) return None and do nothing.
     fn finish(&mut self, ctx: &mut Ctx, failed: bool) -> Option<Box<dyn Scene>> {
         if !claim_end(&mut self.finished) {
             return None;
         }
+        crate::input::force_pad_prompts(false);
         ctx.audio.stop_music(0.8);
         ctx.audio.set_lowpass(22000.0, 0.5);
         ctx.audio.set_music_rate(1.0, 0.0);
@@ -1257,8 +1288,8 @@ impl Game {
                 crate::input::stick_released();
             }
             self.last_mouse = m;
-            let left = is_key_down(KeyCode::Left) || is_key_down(KeyCode::A);
-            let right = is_key_down(KeyCode::Right) || is_key_down(KeyCode::D);
+            let left = crate::keybinds::down(&ctx.settings, Action::Left);
+            let right = crate::keybinds::down(&ctx.settings, Action::Right);
             if left || right {
                 self.using_mouse = false;
                 crate::input::stick_released();
@@ -1277,7 +1308,7 @@ impl Game {
                 let target = ((m.x - (near_l.x + near_r.x) / 2.0) / (span / 2.0)) * ctx.settings.mouse_sensitivity;
                 self.paddle = target.clamp(-limit, limit);
             } else {
-                let dash = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+                let dash = crate::keybinds::down(&ctx.settings, Action::Dash);
                 let max = if dash { DASH_SPEED } else { PADDLE_SPEED };
                 let dir = (right as i32 - left as i32) as f32;
                 let accel = if dir == 0.0 { 16.0 } else { 10.0 };
@@ -1386,12 +1417,7 @@ impl Game {
                 }
             }
         }
-        let pressed = is_key_pressed(KeyCode::Space)
-            || is_key_pressed(KeyCode::J)
-            || is_key_pressed(KeyCode::K)
-            || is_key_pressed(KeyCode::Z)
-            || is_key_pressed(KeyCode::X)
-            || (is_mouse_button_pressed(MouseButton::Left) && !self.mods.auto);
+        let pressed = crate::keybinds::pressed(&ctx.settings, Action::Smash) || (is_mouse_button_pressed(MouseButton::Left) && !self.mods.auto);
         if pressed && !self.mods.auto {
             let mut best: Option<(usize, f64)> = None;
             for (i, n) in self.notes.iter().enumerate().skip(self.first) {
@@ -1849,7 +1875,7 @@ impl Game {
                     draw::text_t(g, F::UiBold, &self.entry.meta.artist.to_uppercase(), cx, 296.0 + rise, 22.0, 0.42, alpha(brighten(acc, 0.5), a), Align::Center);
                 }
                 Fx::Strobe => {
-                    if ((k * 16.0) as i32) % 2 == 0 {
+                    if !self.calm && ((k * 16.0) as i32) % 2 == 0 {
                         draw_rectangle(0.0, 0.0, g.vw, g.vh, alpha(WHITE, 0.14 * k));
                     }
                 }
@@ -1958,12 +1984,14 @@ impl Scene for Game {
         let dt = ctx.dt;
         // Controller: A smashes and the stick is the paddle only while the song runs.
         crate::input::set_song_running(matches!(self.phase, Phase::Playing | Phase::Countdown(_)));
+        self.calm = ctx.settings.reduce_flashing;
         // Once the run is over, nothing may start another way out.
         if let Some(e) = self.want_exit.take().filter(|_| !self.finished) {
             return match e {
                 Exit::Restart => Some(self.restart(ctx)),
                 Exit::Quit => {
                     self.finished = true;
+                    crate::input::force_pad_prompts(false);
                     ctx.audio.stop_music(0.3);
                     ctx.audio.set_lowpass(22000.0, 0.3);
                     ctx.audio.set_music_rate(1.0, 0.0);
@@ -1987,7 +2015,7 @@ impl Scene for Game {
         match self.phase {
             Phase::Ready(rt) => {
                 self.phase = Phase::Ready(rt + dt);
-                let go = rt > 0.35 && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) || is_mouse_button_pressed(MouseButton::Left));
+                let go = rt > 0.35 && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) || crate::keybinds::pressed(&ctx.settings, Action::Smash) || is_mouse_button_pressed(MouseButton::Left));
                 if go {
                     self.phase = Phase::Playing;
                     // The loading loop sinks under a low-pass as it fades.
@@ -2077,7 +2105,8 @@ impl Scene for Game {
         self.cam_intro += dt;
         self.hud_in = (self.hud_in + dt * 2.2).min(1.0);
 
-        if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::P) {
+        // Esc always pauses, whatever the bindings say.
+        if is_key_pressed(KeyCode::Escape) || crate::keybinds::pressed(&ctx.settings, Action::Pause) {
             self.phase = Phase::Paused;
             self.pause_sel = 0;
             if self.started {
@@ -2176,6 +2205,7 @@ impl Scene for Game {
             ctx.audio.set_music_rate(0.0, 1.6);
             ctx.audio.set_lowpass(250.0, 1.4);
             ctx.play(Sfx::WhooshFail);
+            self.rumble(ctx, 0.9, 450);
             ctx.fx.shake(0.7);
             self.cam_zoom.kick(-2.0);
             return None;
@@ -2226,6 +2256,12 @@ impl Scene for Game {
         self.flash = (self.flash - dt * 3.0).max(0.0);
         self.impact = (self.impact - dt * 14.0).max(0.0);
         self.wall_flash = (self.wall_flash - dt * 3.0).max(0.0);
+        if ctx.settings.reduce_flashing {
+            // Photosensitivity: no white impact frames; flashes and wall glows stay faint.
+            self.flash = self.flash.min(0.25);
+            self.wall_flash = self.wall_flash.min(0.3);
+            self.impact = 0.0;
+        }
         self.key_flash = (self.key_flash - dt * 4.0).max(0.0);
         if let Some(b) = &mut self.banner {
             b.1 += dt;
@@ -2255,8 +2291,9 @@ impl Scene for Game {
             ctx.gfx.post.grain = if ctx.recording { 0.0 } else { v.grain() };
         }
         // Post FX.
-        ctx.gfx.post.chroma = if ctx.settings.chromatic { 0.15 + self.impact * 2.5 } else { 0.0 };
-        ctx.gfx.post.flash = if self.impact > 0.5 { alpha(WHITE, 0.45) } else { alpha(self.flash_color, self.flash * 0.35) };
+        let calm = ctx.settings.reduce_flashing;
+        ctx.gfx.post.chroma = if ctx.settings.chromatic { 0.15 + if calm { 0.0 } else { self.impact * 2.5 } } else { 0.0 };
+        ctx.gfx.post.flash = if self.impact > 0.5 && !calm { alpha(WHITE, 0.45) } else { alpha(self.flash_color, self.flash.min(if calm { 0.25 } else { 1.0 }) * 0.35) };
         ctx.gfx.post.bloom = 0.5 + 0.15 * energy;
         if let Phase::Failed(ft) = self.phase {
             ctx.gfx.post.desat = (ft / 1.2).min(1.0);
@@ -2289,7 +2326,7 @@ impl Scene for Game {
         }
         ctx.gfx.post.vignette += 0.38 * charge * charge;
         ctx.gfx.cam_zoom *= 1.0 + 0.035 * charge * charge;
-        if ctx.settings.chromatic {
+        if ctx.settings.chromatic && !ctx.settings.reduce_flashing {
             ctx.gfx.post.chroma += self.prism_chroma * 3.5;
         }
         let mut zoom = (self.zoom_at, self.zoom_k);
@@ -2307,7 +2344,7 @@ impl Scene for Game {
             let life = 1.0 - r.1 / 0.9;
             ctx.gfx.post.ripples[slot] = vec4(u.x, u.y, 0.02 + r.1 * 1.25, r.2 * life * life);
         }
-        if self.impact_t > 0.0 {
+        if self.impact_t > 0.0 && !ctx.settings.reduce_flashing {
             ctx.gfx.post.impact = 1.0;
         }
         // Glass prism: a real lens bending the stage behind the sphere; bursts as it shatters.
@@ -2874,32 +2911,25 @@ impl Scene for Game {
         let lift = 0.0;
         let thick = 16.0 * (1.0 - sq * 1.6).max(0.45);
         let tilt = 0.0;
-        let pcol = if self.overdrive(tj) { AMBER } else { acc };
-        g.additive(true);
-        for (i, (x, v)) in self.trail.iter().enumerate().skip(1) {
-            let a = (v / 6.0).min(0.45) * (1.0 - i as f32 / 7.0);
-            if a > 0.02 {
+        // Overdrive always shows as the amber paddle; otherwise the player's style.
+        let overdrive = self.overdrive(tj);
+        let pcol = if overdrive { AMBER } else { acc };
+        let look = crate::cosmetics::look(if overdrive { "classic" } else { self.paddle_style }, pcol, ctx.time, self.paddle);
+        let _ = tilt;
+        let pts: Vec<(Vec2, f32, f32)> = self
+            .trail
+            .iter()
+            .enumerate()
+            .skip(1)
+            .map(|(i, (x, v))| {
                 let (tc, ts) = p3(*x, 0.0, 0.0);
-                let tw = half * ts;
-                draw::quad(
-                    [tc + vec2(-tw, -lift - thick), tc + vec2(tw, -lift - thick), tc + vec2(tw, -lift), tc + vec2(-tw, -lift)],
-                    [alpha(pcol, a), alpha(pcol, a), alpha(pcol, a * 0.3), alpha(pcol, a * 0.3)],
-                );
-            }
-        }
-        draw::glow_ellipse_raw(g, pc + vec2(0.0, -lift - thick / 2.0), w * 1.5, 70.0, alpha(pcol, 0.35 + 0.4 * self.pad_flash));
-        draw::glow_ellipse_raw(g, pc + vec2(0.0, 6.0), w * 1.2, 22.0, alpha(pcol, 0.3));
+                (tc + vec2(0.0, -lift), half * ts, (v / 6.0).min(0.45) * (1.0 - i as f32 / 7.0))
+            })
+            .collect();
+        g.additive(true);
+        crate::cosmetics::draw_trail(g, self.trail_style, &pts, thick, look.glow, ctx.time);
         g.additive(false);
-        let top_l = pc + vec2(-w, -lift - thick + tilt);
-        let top_r = pc + vec2(w, -lift - thick - tilt);
-        let bot_l = pc + vec2(-w, -lift + tilt);
-        let bot_r = pc + vec2(w, -lift - tilt);
-        draw::quad([top_l, top_r, bot_r, bot_l], [mix(pcol, WHITE, 0.6), mix(pcol, WHITE, 0.6), pcol, pcol]);
-        draw::quad(
-            [bot_l, bot_r, bot_r + vec2(0.0, 7.0), bot_l + vec2(0.0, 7.0)],
-            [scale_rgb(pcol, 0.55), scale_rgb(pcol, 0.55), scale_rgb(pcol, 0.3), scale_rgb(pcol, 0.3)],
-        );
-        draw_line(top_l.x + 6.0, top_l.y + 3.0, top_r.x - 6.0, top_r.y + 3.0, 3.0, alpha(WHITE, 0.85 + 0.15 * self.pad_flash));
+        crate::cosmetics::draw_paddle(g, &look, pc + vec2(0.0, -lift), w, thick, self.pad_flash);
         let pz = half * 0.38 * s;
         for side in [-1.0f32, 1.0] {
             let tx = pc0.x + side * pz;
@@ -3286,6 +3316,8 @@ pub struct LoadThenPlay {
     diff: Difficulty,
     chart: Chart,
     tutorial: bool,
+    /// The controller tutorial: same song, captions in controller words.
+    pad: bool,
     handle: Option<crate::song::LoadHandle>,
     t: f32,
 }
@@ -3295,7 +3327,36 @@ impl LoadThenPlay {
         let e = ctx.lib.songs.iter().find(|s| s.has_tutorial()).cloned()?;
         let chart = Chart::load(&e.dir.join("tutorial.json"))?;
         let handle = if ctx.cached(&e.id).is_some() { None } else { Some(crate::song::load_async(&e)) };
-        Some(LoadThenPlay { entry: e, diff: Difficulty::Easy, chart, tutorial: true, handle, t: 0.0 })
+        Some(LoadThenPlay { entry: e, diff: Difficulty::Easy, chart, tutorial: true, pad: false, handle, t: 0.0 })
+    }
+
+    /// The tutorial explained for a controller (stick, A, MENU).
+    pub fn pad_tutorial(ctx: &mut Ctx) -> Option<LoadThenPlay> {
+        let mut l = LoadThenPlay::tutorial(ctx)?;
+        l.pad = true;
+        pad_captions(&mut l.chart.captions);
+        Some(l)
+    }
+}
+
+/// Tutorial captions in controller words. The captions come with the tutorial song (written
+/// for mouse and keyboard); the ones that name keys are reworded by their title, anything else
+/// stays as it is.
+pub fn pad_captions(caps: &mut [crate::chart::Caption]) {
+    for c in caps.iter_mut() {
+        let sub = match c.title.as_str() {
+            "WELCOME TO TOKI" => Some("Balls fly at you on the beat. Send every one back - this time with your controller."),
+            "MOVE YOUR PADDLE" => Some("Left stick: the paddle follows it 1:1. All the way right = the right edge."),
+            "SMASH!" => Some("Pink balls: catch them AND press A the moment they land."),
+            "TUTORIAL COMPLETE" => Some("You're ready. MENU pauses any song. Pick one and go."),
+            _ => None,
+        };
+        if let Some(s) = sub {
+            c.sub = s.to_string();
+        } else {
+            // Unknown wording from a newer tutorial: swap the obvious key names.
+            c.sub = c.sub.replace("SPACE (or click)", "A").replace("press SPACE", "press A").replace("Hold SHIFT to dash.", "").trim().to_string();
+        }
     }
 }
 
@@ -3323,6 +3384,9 @@ impl Scene for LoadThenPlay {
             return None;
         }
         let s = song?;
+        if self.pad {
+            crate::input::force_pad_prompts(true);
+        }
         Some(Box::new(Game::new(
             ctx,
             Launch {
@@ -3341,7 +3405,7 @@ impl Scene for LoadThenPlay {
         let g = &ctx.gfx;
         let acc = ctx.stage.accent;
         let p = self.handle.as_ref().map(|h| h.progress()).unwrap_or(1.0);
-        draw::text_fancy(g, F::Hero, if self.tutorial { "TUTORIAL" } else { "GET READY" }, g.vw / 2.0, g.vh / 2.0 - 30.0, 84.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
+        draw::text_fancy(g, F::Hero, if self.pad { "CONTROLLER TUTORIAL" } else if self.tutorial { "TUTORIAL" } else { "GET READY" }, g.vw / 2.0, g.vh / 2.0 - 30.0, 84.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
         let bar = Rect::new(g.vw / 2.0 - 220.0, g.vh / 2.0 + 40.0, 440.0, 8.0);
         draw::skew(bar, 6.0, alpha(WHITE, 0.15));
         draw::skew(Rect::new(bar.x, bar.y, bar.w * p, bar.h), 6.0, acc);
@@ -3381,5 +3445,27 @@ mod finish_tests {
         // A restart is a fresh Game: its run can end again.
         let mut fresh = false;
         assert!(claim_end(&mut fresh));
+    }
+}
+
+#[cfg(test)]
+mod pad_tutorial_tests {
+    use super::pad_captions;
+    use crate::chart::Caption;
+
+    #[test]
+    fn captions_speak_controller() {
+        let cap = |title: &str, sub: &str| Caption { t: 0.0, d: 1.0, title: title.into(), sub: sub.into(), focus: String::new() };
+        let mut caps = vec![
+            cap("MOVE YOUR PADDLE", "Mouse - or the arrow keys / A and D. Hold SHIFT to dash."),
+            cap("SMASH!", "Pink balls: catch them AND press SPACE (or click) the moment they land."),
+            cap("NEW THING", "Then press SPACE (or click) twice. Hold SHIFT to dash."),
+            cap("PRISM", "A glass sphere shatters on the beat."),
+        ];
+        pad_captions(&mut caps);
+        assert!(caps[0].sub.contains("Left stick") && !caps[0].sub.contains("SHIFT"));
+        assert!(caps[1].sub.contains("press A"));
+        assert_eq!(caps[2].sub, "Then press A twice.");
+        assert_eq!(caps[3].sub, "A glass sphere shatters on the beat.");
     }
 }

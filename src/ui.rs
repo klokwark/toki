@@ -55,6 +55,23 @@ pub struct Ui {
     caret_t: f32,
     /// Backspace auto-repeat timer.
     bs_t: f32,
+    /// Keyboard / controller focus for scenes that opt in (Settings): the widgets drawn this
+    /// frame are numbered in order and `knav_focus` is the one under the cursor. The scene sets
+    /// `knav` (this frame's keys) during update; without `knav.on` nothing changes.
+    pub knav_focus: Option<usize>,
+    pub knav: KNav,
+    knav_count: usize,
+    /// How many focusable widgets the previous frame drew.
+    pub knav_last: usize,
+}
+
+/// This frame's navigation keys for focused widgets.
+#[derive(Clone, Copy, Default)]
+pub struct KNav {
+    pub on: bool,
+    pub left: bool,
+    pub right: bool,
+    pub activate: bool,
 }
 
 /// Options for [`Ui::text_field_ex`].
@@ -113,7 +130,50 @@ impl Ui {
             consumed: false,
             caret_t: 0.0,
             bs_t: 0.0,
+            knav_focus: None,
+            knav: KNav::default(),
+            knav_count: 0,
+            knav_last: 0,
         }
+    }
+
+    /// The next widget in keyboard order: is it the focused one?
+    fn knext(&mut self) -> bool {
+        let i = self.knav_count;
+        self.knav_count += 1;
+        self.knav.on && self.knav_focus == Some(i)
+    }
+
+    /// Outline the focused widget.
+    fn kmark(&self, r: Rect) {
+        draw::chamfer_line(Rect::new(r.x - 5.0, r.y - 5.0, r.w + 10.0, r.h + 10.0), 10.0, 2.0, alpha(WHITE, 0.8));
+    }
+
+    /// Scenes that opt in: move the focus with ↑ / ↓ (keyboard, D-pad, stick); the mouse
+    /// moving hides it again.
+    pub fn knav_update(&mut self, up: bool, down: bool, left: bool, right: bool, activate: bool) -> bool {
+        let n = self.knav_last;
+        let before = self.knav_focus;
+        if self.mouse_moved && !(up || down || left || right || activate) {
+            self.knav_focus = None;
+        }
+        if n > 0 && (up || down) {
+            self.knav_focus = Some(match self.knav_focus {
+                None => 0,
+                Some(i) if down => (i + 1).min(n - 1),
+                Some(i) => i.saturating_sub(1),
+            });
+        }
+        if n > 0 && self.knav_focus.is_none() && (left || right || activate) {
+            self.knav_focus = Some(0);
+            self.knav = KNav { on: true, ..KNav::default() };
+            return before != self.knav_focus;
+        }
+        if let Some(i) = self.knav_focus {
+            self.knav_focus = Some(i.min(n.saturating_sub(1)));
+        }
+        self.knav = KNav { on: true, left, right, activate };
+        before != self.knav_focus && self.knav_focus.is_some()
     }
 
     /// Withhold this frame's clicks, wheel and typing (see `input::block_frame`).
@@ -151,6 +211,9 @@ impl Ui {
             self.active = 0;
         }
         self.caret_t += dt;
+        self.knav_last = self.knav_count;
+        self.knav_count = 0;
+        self.knav = KNav::default();
     }
 
     pub fn hover(&self, r: Rect) -> bool {
@@ -186,7 +249,13 @@ impl Ui {
 
     pub fn button_ex(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, primary: bool, enabled: bool) -> bool {
         let id = id(key);
-        let (over, clicked) = if enabled { self.interact(id, r) } else { (false, false) };
+        let kf = self.knext();
+        let (over, mut clicked) = if enabled { self.interact(id, r) } else { (false, false) };
+        if kf {
+            self.kmark(r);
+            clicked |= enabled && self.knav.activate;
+        }
+        let over = over || kf;
         let h = self.anim(id, over, 14.0);
         let acc = self.accent;
         let sk = r.h * 0.28;
@@ -233,7 +302,13 @@ impl Ui {
     /// Small square icon-ish button with a text glyph.
     pub fn chip(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, selected: bool, color: Color) -> bool {
         let id = id(key);
-        let (over, clicked) = self.interact(id, r);
+        let kf = self.knext();
+        let (over, mut clicked) = self.interact(id, r);
+        if kf {
+            self.kmark(r);
+            clicked |= self.knav.activate;
+        }
+        let over = over || kf;
         let h = self.anim(id, over || selected, 16.0);
         draw::chamfer(r, 6.0, alpha(mix(BG1, color, 0.18 * h + if selected { 0.25 } else { 0.0 }), 0.92));
         draw::chamfer_line(r, 6.0, 1.5, alpha(mix(LINE, color, h), 1.0));
@@ -270,10 +345,20 @@ impl Ui {
     #[allow(clippy::too_many_arguments)]
     pub fn slider(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, v: &mut f32, min: f32, max: f32, step: f32, fmt: &dyn Fn(f32) -> String) -> bool {
         let id = id(key);
+        let kf = self.knext();
         let (over, clicked) = self.interact(id, r);
-        let h = self.row_bg(g, id, r, label, over);
+        let h = self.row_bg(g, id, r, label, over || kf);
+        if kf {
+            self.kmark(r);
+        }
         let track = Rect::new(r.x + r.w * 0.48, r.y + r.h / 2.0 - 3.0, r.w * 0.36, 6.0);
         let old = *v;
+        if kf && (self.knav.left || self.knav.right) {
+            let st = if step > 0.0 { step } else { (max - min) / 20.0 };
+            let d = if self.knav.right { st } else { -st };
+            *v = (((*v + d) / st).round() * st).clamp(min, max);
+            self.sounds.push(Sfx::UiScroll);
+        }
         if clicked || (self.active == id && self.down) {
             let t = clamp01((self.mouse.x - track.x) / track.w);
             let mut nv = min + (max - min) * t;
@@ -305,8 +390,13 @@ impl Ui {
 
     pub fn toggle(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, v: &mut bool) -> bool {
         let id = id(key);
-        let (over, clicked) = self.interact(id, r);
-        self.row_bg(g, id, r, label, over);
+        let kf = self.knext();
+        let (over, mut clicked) = self.interact(id, r);
+        self.row_bg(g, id, r, label, over || kf);
+        if kf {
+            self.kmark(r);
+            clicked |= self.knav.activate || (self.knav.left && *v) || (self.knav.right && !*v);
+        }
         if clicked {
             *v = !*v;
             self.sounds.push(Sfx::UiToggle);
@@ -334,9 +424,18 @@ impl Ui {
     #[allow(clippy::too_many_arguments)]
     pub fn cycle(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, opts: &[&str], idx: &mut usize) -> bool {
         let id = id(key);
+        let kf = self.knext();
         let (over, clicked) = self.interact(id, r);
-        self.row_bg(g, id, r, label, over);
+        self.row_bg(g, id, r, label, over || kf);
         let old = *idx;
+        if kf {
+            self.kmark(r);
+            if self.knav.left {
+                *idx = (*idx + opts.len() - 1) % opts.len();
+            } else if self.knav.right || self.knav.activate {
+                *idx = (*idx + 1) % opts.len();
+            }
+        }
         let left = Rect::new(r.x + r.w * 0.48, r.y, 40.0, r.h);
         if clicked {
             if left.contains(self.mouse) {

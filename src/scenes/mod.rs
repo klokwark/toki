@@ -4,6 +4,7 @@ pub mod credits;
 pub mod editor;
 pub mod friends;
 pub mod offset;
+pub mod pad_prompt;
 pub mod game;
 pub mod gothic;
 pub mod login;

@@ -87,7 +87,8 @@ thread_local! {
         reach: 0.98,
         effects: Vec::new(),
         clock: 0.0,
-        just_connected: false,
+        // QA: TOKI_QA_PAD_CONNECT=1 acts as if a controller was plugged in at launch.
+        just_connected: std::env::var("TOKI_QA_PAD_CONNECT").is_ok(),
     });
 }
 
@@ -166,7 +167,12 @@ pub fn begin_frame(dt: f32, playing: bool) {
         while let Some(ev) = g.next_event() {
             events.push(ev.event);
         }
+        let before = p.connected;
         p.connected = g.gamepads().filter(|(_, pad)| pad.is_connected()).count();
+        // Plugged in now, or already there when the game started.
+        if p.connected > before {
+            p.just_connected = true;
+        }
         for ev in events {
             match ev {
                 EventType::ButtonPressed(b, _) => {
@@ -249,6 +255,15 @@ pub fn begin_frame(dt: f32, playing: bool) {
 }
 
 thread_local! {
+    /// The controller tutorial shows controller prompts whatever was used last.
+    static FORCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn force_pad_prompts(on: bool) {
+    FORCED.with(|f| f.set(on));
+}
+
+thread_local! {
     /// This frame's input is withheld from the scene (it is on its way out).
     static BLOCKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -260,7 +275,7 @@ pub fn block_frame() {
     BLOCKED.with(|b| b.set(true));
 }
 
-fn blocked() -> bool {
+pub fn blocked() -> bool {
     BLOCKED.with(|b| b.get())
 }
 
@@ -277,7 +292,7 @@ pub fn is_key_down(k: KeyCode) -> bool {
 pub fn last_device() -> Device {
     // QA: TOKI_PROMPTS=pad shows controller prompts without a controller.
     static FORCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *FORCE.get_or_init(|| std::env::var("TOKI_PROMPTS").map(|v| v == "pad").unwrap_or(false)) {
+    if *FORCE.get_or_init(|| std::env::var("TOKI_PROMPTS").map(|v| v == "pad").unwrap_or(false)) || FORCED.with(|f| f.get()) {
         return Device::Pad;
     }
     PAD.with(|p| {
@@ -329,6 +344,15 @@ pub fn pad_pressed(k: KeyCode) -> bool {
 
 pub fn pad_down(k: KeyCode) -> bool {
     !blocked() && PAD.with(|p| p.borrow().held.contains(&k))
+}
+
+/// Name of the first connected controller ("Xbox Wireless Controller").
+pub fn pad_name() -> Option<String> {
+    PAD.with(|p| {
+        let p = p.borrow();
+        let g = p.gilrs.as_ref()?;
+        g.gamepads().find(|(_, pad)| pad.is_connected()).map(|(_, pad)| pad.name().to_string())
+    })
 }
 
 /// A controller was plugged in (once per plug-in).

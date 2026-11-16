@@ -7,7 +7,7 @@
 //! from tools/align_lyrics.py). Without the word file, words are spread by syllables.
 
 use crate::analysis::BANDS;
-use crate::gfx::draw::{self, Align, F};
+use crate::gfx::draw::{self, F};
 use crate::gfx::Gfx;
 use crate::show::{Section, Show};
 use crate::song::{LoadedSong, SongEntry};

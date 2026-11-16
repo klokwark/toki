@@ -49,6 +49,20 @@ pub struct Settings {
     pub hit_error_bar: bool,
     /// Recent runs' average smash timing (ms, + = late) and press count (offset suggestion).
     pub offset_runs: Vec<(f32, u32)>,
+    /// Softer flashes, no strobes or white impact frames (photosensitivity).
+    pub reduce_flashing: bool,
+    /// Controller rumble (Windows / Linux; macOS has no force feedback for gamepads).
+    pub rumble: bool,
+    /// Controller stick: centre dead zone, and how far the stick must go to reach the edge.
+    pub pad_deadzone: f32,
+    pub pad_reach: f32,
+    /// Paddle / trail style ids (see cosmetics.rs), used once unlocked.
+    pub paddle_style: String,
+    pub trail_style: String,
+    /// Keyboard bindings: action -> key names (see keybinds.rs). Missing = defaults.
+    pub keys: std::collections::HashMap<String, Vec<String>>,
+    /// The controller tutorial was offered (asked once, when a controller first shows up).
+    pub pad_tutorial_asked: bool,
     /// Look for game updates on start and every few hours.
     pub update_auto_check: bool,
     /// Also offer pre-releases (beta channel).
@@ -97,6 +111,14 @@ impl Default for Settings {
             update_skip: None,
             hit_error_bar: true,
             offset_runs: Vec::new(),
+            reduce_flashing: false,
+            rumble: true,
+            pad_deadzone: 0.10,
+            pad_reach: 0.98,
+            paddle_style: "classic".into(),
+            trail_style: "classic".into(),
+            keys: std::collections::HashMap::new(),
+            pad_tutorial_asked: false,
             select_sort: 0,
             select_sort_key: String::new(),
             hit_pack: "toki".into(),

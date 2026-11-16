@@ -1,4 +1,5 @@
-//! Settings: audio, gameplay and video tabs with live-applied changes.
+//! Settings: audio, gameplay, video, controls and style tabs with live-applied changes. Every
+//! row works with the mouse, the keyboard (↑ ↓ move, ← → change, Enter) and a controller.
 
 use crate::app::{Ctx, Scene};
 use crate::gfx::draw::{self, Align, F};
@@ -9,12 +10,17 @@ use crate::util::*;
 use macroquad::prelude::*;
 // Keyboard *and* controller (see input.rs).
 use crate::input::is_key_pressed;
+use crate::keybinds::{self, Action};
 
-const TABS: [&str; 6] = ["AUDIO", "GAMEPLAY", "VIDEO", "BACKDROP", "ACCOUNT", "UPDATES"];
+const TABS: [&str; 8] = ["AUDIO", "GAMEPLAY", "VIDEO", "BACKDROP", "CONTROLS", "STYLE", "ACCOUNT", "UPDATES"];
+const TAB_CONTROLS: usize = 4;
+const TAB_STYLE: usize = 5;
+const TAB_ACCOUNT: usize = 6;
+const TAB_UPDATES: usize = 7;
 
 pub struct SettingsScene {
     tab: usize,
-    tab_anim: [f32; 6],
+    tab_anim: [f32; 8],
     t: f32,
     back: bool,
     calibrate: bool,
@@ -24,15 +30,110 @@ pub struct SettingsScene {
     login: bool,
     check_updates: bool,
     install_update: bool,
+    /// CONTROLS: waiting for a key for (action, slot); slot == number of keys adds one.
+    capture: Option<(Action, usize)>,
+    /// A short message under the tab (text, colour, seconds left).
+    msg: Option<(String, Color, f32)>,
+    /// Hit-sound pack preview throttle.
+    preview_t: f32,
+    pad_tutorial: bool,
+    apply_offset: bool,
 }
 
 impl SettingsScene {
     pub fn new(_ctx: &mut Ctx) -> SettingsScene {
-        // QA: TOKI_SETTINGS_TAB=5 opens UPDATES.
+        // QA: TOKI_SETTINGS_TAB=7 opens UPDATES.
         let tab = std::env::var("TOKI_SETTINGS_TAB").ok().and_then(|v| v.parse::<usize>().ok()).filter(|t| *t < TABS.len()).unwrap_or(0);
-        let mut tab_anim = [0.0; 6];
+        let mut tab_anim = [0.0; 8];
         tab_anim[tab] = 1.0;
-        SettingsScene { tab, tab_anim, t: 0.0, back: false, calibrate: false, pick_video: false, video_msg: None, logout: false, login: false, check_updates: false, install_update: false }
+        SettingsScene {
+            tab,
+            tab_anim,
+            t: 0.0,
+            back: false,
+            calibrate: false,
+            pick_video: false,
+            video_msg: None,
+            logout: false,
+            login: false,
+            check_updates: false,
+            install_update: false,
+            capture: None,
+            msg: None,
+            preview_t: 0.0,
+            pad_tutorial: false,
+            apply_offset: false,
+        }
+    }
+
+    fn say(&mut self, m: impl Into<String>, c: Color) {
+        self.msg = Some((m.into(), c, 3.5));
+    }
+
+    /// CONTROLS: the next key pressed goes into the slot being captured.
+    fn update_capture(&mut self, ctx: &mut Ctx) {
+        let Some((a, slot)) = self.capture else { return };
+        let Some(k) = macroquad::input::get_last_key_pressed() else {
+            if ctx.ui.pressed || ctx.ui.rpressed {
+                self.capture = None;
+            }
+            return;
+        };
+        let mut keys = keybinds::keys(&ctx.settings, a);
+        match k {
+            KeyCode::Escape => {
+                self.capture = None;
+                ctx.play(Sfx::UiBack);
+            }
+            KeyCode::Backspace | KeyCode::Delete => {
+                if slot < keys.len() {
+                    if keys.len() == 1 {
+                        ctx.play(Sfx::UiError);
+                        self.say("EVERY ACTION NEEDS AT LEAST ONE KEY", AMBER);
+                    } else {
+                        keys.remove(slot);
+                        keybinds::set_keys(&mut ctx.settings, a, &keys);
+                        ctx.settings.save();
+                        ctx.play(Sfx::UiBack);
+                    }
+                }
+                self.capture = None;
+            }
+            k if !keybinds::bindable(k) => {
+                ctx.play(Sfx::UiError);
+                self.say("THAT KEY CAN'T BE USED · PICK ANOTHER", AMBER);
+            }
+            k => {
+                // Taken by another action: it moves here (unless it's that action's only key).
+                for (other, _, label, _, _) in keybinds::ACTIONS.iter() {
+                    if *other == a {
+                        continue;
+                    }
+                    let mut ok = keybinds::keys(&ctx.settings, *other);
+                    if ok.contains(&k) {
+                        if ok.len() == 1 {
+                            ctx.play(Sfx::UiError);
+                            self.say(format!("{} IS THE ONLY KEY FOR {label}", keybinds::label(k)), AMBER);
+                            self.capture = None;
+                            return;
+                        }
+                        ok.retain(|x| *x != k);
+                        keybinds::set_keys(&mut ctx.settings, *other, &ok);
+                    }
+                }
+                let old = keys.get(slot).copied();
+                keys.retain(|x| *x != k);
+                match old.and_then(|o| keys.iter().position(|x| *x == o)) {
+                    Some(i) => keys[i] = k,
+                    None => keys.push(k),
+                }
+                keys.truncate(keybinds::MAX_KEYS);
+                keybinds::set_keys(&mut ctx.settings, a, &keys);
+                ctx.settings.save();
+                ctx.play(Sfx::UiSelect);
+                self.capture = None;
+            }
+        }
     }
 }
 
@@ -43,8 +144,21 @@ impl Scene for SettingsScene {
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.t += ctx.dt;
+        self.preview_t = (self.preview_t - ctx.dt).max(0.0);
+        if let Some((_, _, t)) = &mut self.msg {
+            *t -= ctx.dt;
+            if *t <= 0.0 {
+                self.msg = None;
+            }
+        }
         super::title::ensure_menu_music(ctx);
+        // Waiting for a key: it gets everything.
+        if self.capture.is_some() {
+            self.update_capture(ctx);
+            return None;
+        }
         if !ctx.ui.typing() {
+            let before = self.tab;
             if is_key_pressed(KeyCode::Tab) || is_key_pressed(KeyCode::E) {
                 self.tab = (self.tab + 1) % TABS.len();
                 ctx.play(Sfx::UiToggle);
@@ -53,6 +167,27 @@ impl Scene for SettingsScene {
                 self.tab = (self.tab + TABS.len() - 1) % TABS.len();
                 ctx.play(Sfx::UiToggle);
             }
+            if self.tab != before && ctx.ui.knav_focus.is_some() {
+                ctx.ui.knav_focus = Some(0);
+            }
+            // Rows: ↑ ↓ (keys, D-pad, stick) move, ← → change, Enter / Space / A press.
+            let act = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Space);
+            if ctx.ui.knav_update(is_key_pressed(KeyCode::Up), is_key_pressed(KeyCode::Down), is_key_pressed(KeyCode::Left), is_key_pressed(KeyCode::Right), act) {
+                ctx.play(Sfx::UiScroll);
+            }
+        }
+        if std::mem::take(&mut self.apply_offset) {
+            if let Some(m) = super::offset::apply(ctx) {
+                ctx.play(Sfx::UiSelect);
+                self.say(format!("AUDIO OFFSET MOVED BY {m:+.0} MS · NOW {:+.0} MS", ctx.settings.audio_offset_ms), MINT);
+            }
+        }
+        if std::mem::take(&mut self.pad_tutorial) {
+            ctx.settings.save();
+            if let Some(s) = super::title::start_pad_tutorial(ctx) {
+                return Some(s);
+            }
+            self.say("THE TUTORIAL SONG ISN'T DOWNLOADED YET · TRY AGAIN IN A MOMENT", AMBER);
         }
         if std::mem::take(&mut self.pick_video) {
             let picked = rfd::FileDialog::new().add_filter("Video (H.264 MP4)", &crate::video::EXTS).set_title("Choose a background video").pick_file();
@@ -107,7 +242,7 @@ impl Scene for SettingsScene {
         // Tabs (left column).
         for (i, name) in TABS.iter().enumerate() {
             let a = self.tab_anim[i];
-            let r = Rect::new(120.0, 290.0 + i as f32 * 96.0, 380.0, 76.0);
+            let r = Rect::new(120.0, 280.0 + i as f32 * 82.0, 380.0, 66.0);
             let over = r.contains(ctx.ui.mouse);
             if over && ctx.ui.pressed && !ctx.ui.consumed {
                 ctx.ui.consumed = true;
@@ -120,19 +255,16 @@ impl Scene for SettingsScene {
             if a > 0.02 {
                 draw::skew_grad(Rect::new(r.x, r.y, r.w * a, r.h), 16.0, alpha(acc, 0.9 * a), alpha(acc, 0.05));
             }
-            draw::text_t(g, F::Hero, name, r.x + 30.0 + a * 16.0, r.y + r.h / 2.0, 40.0, 0.02, mix(if over { TEXT } else { TEXT_DIM }, WHITE, a), Align::Left);
+            draw::text_t(g, F::Hero, name, r.x + 30.0 + a * 16.0, r.y + r.h / 2.0, 34.0, 0.02, mix(if over { TEXT } else { TEXT_DIM }, WHITE, a), Align::Left);
         }
 
         // Panel.
         let px = 600.0;
         let pw = (vw - px - 120.0).min(1000.0);
         let mut y = 290.0;
-        let row_h = 64.0;
-        let gap = 16.0;
-        {
-            let g = &ctx.gfx;
-            draw::chamfer(Rect::new(px - 30.0, y - 30.0, pw + 60.0, 640.0), 24.0, alpha(hex(0x0d0a1e), 0.82));
-        }
+        let row_h = 62.0;
+        let gap = 14.0;
+        draw::chamfer(Rect::new(px - 30.0, y - 30.0, pw + 60.0, 700.0), 24.0, alpha(hex(0x0d0a1e), 0.82));
         let mut changed = false;
         let row = |y: &mut f32| {
             let r = Rect::new(px, *y, pw, row_h);
@@ -149,6 +281,17 @@ impl Scene for SettingsScene {
                 changed |= ui_.slider(g, "music", row(&mut y), "MUSIC", &mut s.music_volume, 0.0, 1.0, 0.05, &pct);
                 changed |= ui_.slider(g, "sfx", row(&mut y), "EFFECTS", &mut s.sfx_volume, 0.0, 1.0, 0.05, &pct);
                 changed |= ui_.toggle(g, "hits", row(&mut y), "HIT SOUNDS", &mut s.hit_sounds);
+                let names: Vec<&str> = crate::sfx::HIT_PACKS.iter().map(|p| p.1).collect();
+                let mut pi = crate::sfx::hit_pack_index(&s.hit_pack);
+                if ui_.cycle(g, "hitpack", row(&mut y), "HIT SOUND PACK", &names, &mut pi) {
+                    s.hit_pack = crate::sfx::HIT_PACKS[pi].0.to_string();
+                    ctx.sfx.set_hit_pack(&s.hit_pack);
+                    if self.preview_t <= 0.0 {
+                        ctx.sfx.preview_pack(&ctx.audio, s.sfx_volume.max(0.3));
+                        self.preview_t = 0.6;
+                    }
+                    changed = true;
+                }
                 changed |= ui_.slider(g, "offset", row(&mut y), "AUDIO OFFSET", &mut s.audio_offset_ms, -200.0, 200.0, 1.0, &|v| format!("{:+.0} ms", v));
                 let r = row(&mut y);
                 if ui_.button(g, "calib", Rect::new(r.x, r.y + 4.0, 420.0, r.h - 8.0), "CALIBRATE LATENCY", true) {
@@ -163,8 +306,24 @@ impl Scene for SettingsScene {
                 changed |= ui_.slider(g, "speed", row(&mut y), "NOTE SPEED", &mut s.note_speed, 0.6, 1.8, 0.05, &|v| format!("{:.2}x", v));
                 changed |= ui_.slider(g, "sens", row(&mut y), "MOUSE SENSITIVITY", &mut s.mouse_sensitivity, 0.5, 2.0, 0.05, &|v| format!("{:.2}x", v));
                 changed |= ui_.slider(g, "shake", row(&mut y), "SCREEN SHAKE", &mut s.screen_shake, 0.0, 1.5, 0.05, &pct);
+                changed |= ui_.toggle(g, "errbar", row(&mut y), "HIT ERROR BAR", &mut s.hit_error_bar);
+                // Offset from play data (see offset.rs).
                 let r = row(&mut y);
-                draw::text_t(g, F::Ui, "Keyboard: ← → / A D to move, SHIFT to dash, SPACE / J / K / click to smash.", r.x + 4.0, r.y + r.h / 2.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+                draw::text_t(g, F::UiBold, "TIMING", r.x + 4.0, r.y + 14.0, 15.0, 0.3, TEXT_DIM, Align::Left);
+                match super::offset::suggestion(s) {
+                    Some(m) => {
+                        let side = if m > 0.0 { "late" } else { "early" };
+                        draw::text_t(g, F::UiSemi, &format!("Your smashes land {:.0} ms {side} on average.", m.abs()), r.x + 4.0, r.y + 44.0, 18.0, 0.02, AMBER, Align::Left);
+                        if ui_.button(g, "offset_apply", Rect::new(r.x + pw - 330.0, r.y + 4.0, 330.0, r.h - 8.0), &format!("FIX OFFSET ({:+.0} MS)", m), true) {
+                            self.apply_offset = true;
+                        }
+                    }
+                    None => {
+                        draw::text_t(g, F::Ui, "Toki watches your smash timing and offers an offset fix here when it's off.", r.x + 4.0, r.y + 44.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+                    }
+                }
+                let r = row(&mut y);
+                draw::text_t(g, F::Ui, "Keys and the controller: CONTROLS tab.", r.x + 4.0, r.y + r.h / 2.0, 16.0, 0.02, TEXT_DIM, Align::Left);
             }
             3 => {
                 let s = &mut ctx.settings;
@@ -200,8 +359,10 @@ impl Scene for SettingsScene {
                     draw::text_t(g, F::UiBold, m, px + 4.0, y + 120.0, 16.0, 0.1, acc, Align::Left);
                 }
             }
-            4 => self.draw_account(ctx, px, pw, y),
-            5 => changed |= self.draw_updates(ctx, px, pw, y),
+            TAB_CONTROLS => changed |= self.draw_controls(ctx, px, pw, y),
+            TAB_STYLE => changed |= self.draw_style(ctx, px, pw, y),
+            TAB_ACCOUNT => self.draw_account(ctx, px, pw, y),
+            TAB_UPDATES => changed |= self.draw_updates(ctx, px, pw, y),
             _ => {
                 let s = &mut ctx.settings;
                 let ui_ = &mut ctx.ui;
@@ -226,21 +387,218 @@ impl Scene for SettingsScene {
                 }
                 changed |= ui_.toggle(g, "aa", row(&mut y), "ANTI-ALIASING", &mut s.antialias);
                 changed |= ui_.toggle(g, "chroma", row(&mut y), "CHROMATIC ABERRATION", &mut s.chromatic);
+                changed |= ui_.toggle(g, "flashing", row(&mut y), "REDUCE FLASHING", &mut s.reduce_flashing);
                 changed |= ui_.toggle(g, "fps", row(&mut y), "SHOW FPS", &mut s.show_fps);
             }
         }
         if changed {
             ctx.apply_settings();
         }
+        if let Some((m, c, t)) = &self.msg {
+            let g = &ctx.gfx;
+            draw::text_t(g, F::UiBold, m, px + 4.0, 290.0 + 700.0 - 54.0, 16.0, 0.1, alpha(*c, clamp01(*t / 0.4)), Align::Left);
+        }
 
-        if ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
+        if self.capture.is_none() && ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
             self.back = true;
         }
-        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("Q E", "TAB"), ("ESC", "SAVE & BACK")]);
+        let hints: &[(&str, &str)] = if self.capture.is_some() {
+            &[("ESC", "CANCEL"), ("BACKSPACE", "REMOVE KEY")]
+        } else {
+            &[("Q E", "TAB"), ("↑ ↓", "MOVE"), ("← →", "CHANGE"), ("ENTER", "SELECT"), ("ESC", "SAVE & BACK")]
+        };
+        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, hints);
     }
 }
 
 impl SettingsScene {
+    /// CONTROLS tab: keyboard bindings (left) and the controller (right).
+    fn draw_controls(&mut self, ctx: &mut Ctx, px: f32, pw: f32, y: f32) -> bool {
+        let acc = ctx.stage.accent;
+        let mut changed = false;
+        let lw = (pw * 0.56).round();
+        let rx = px + lw + 40.0;
+        let rw = pw - lw - 40.0;
+        {
+            let g = &ctx.gfx;
+            draw::text_t(g, F::UiBold, "KEYBOARD", px + 4.0, y, 15.0, 0.3, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::UiBold, "CONTROLLER", rx + 4.0, y, 15.0, 0.3, TEXT_DIM, Align::Left);
+        }
+        let mut ky = y + 24.0;
+        for (a, id, label, _, _) in keybinds::ACTIONS.iter() {
+            let keys = keybinds::keys(&ctx.settings, *a);
+            let r = Rect::new(px, ky, lw, 58.0);
+            {
+                let g = &ctx.gfx;
+                draw::chamfer(r, 8.0, alpha(BG1, 0.85));
+                draw::chamfer_line(r, 8.0, 1.0, alpha(LINE, 0.9));
+                draw::text_t(g, F::UiSemi, label, r.x + 20.0, r.y + r.h / 2.0, 18.0, 0.1, TEXT, Align::Left);
+            }
+            let mut sx = r.x + 186.0;
+            let slots = keys.len() + usize::from(keys.len() < keybinds::MAX_KEYS);
+            for i in 0..slots {
+                let capturing = self.capture == Some((*a, i));
+                let text = if capturing {
+                    "PRESS A KEY"
+                } else if i < keys.len() {
+                    keybinds::label(keys[i])
+                } else {
+                    "+"
+                };
+                let w = (draw::measure(&ctx.gfx, F::UiBold, text, 15.0, 0.08) + 26.0).max(46.0);
+                if sx + w > r.x + r.w - 10.0 {
+                    break;
+                }
+                let pulse = if capturing { 0.6 + 0.4 * (self.t * 8.0).sin().abs() } else { 1.0 };
+                let col = mix(BG0, acc, pulse);
+                if ctx.ui.chip(&ctx.gfx, &format!("key_{id}_{i}"), Rect::new(sx, r.y + 11.0, w, 36.0), text, capturing, col) {
+                    self.capture = Some((*a, i));
+                    self.msg = None;
+                }
+                sx += w + 8.0;
+            }
+            ky += 66.0;
+        }
+        if ctx.ui.button(&ctx.gfx, "keys_reset", Rect::new(px, ky + 4.0, 230.0, 52.0), "RESET KEYS", false) {
+            ctx.settings.keys.clear();
+            changed = true;
+            self.say("KEYS RESET TO THE DEFAULTS", MINT);
+        }
+        {
+            let g = &ctx.gfx;
+            let tip = if self.capture.is_some() { "Press the new key · ESC cancels · BACKSPACE removes this key" } else { "Pick a key to change it. Esc always pauses." };
+            let tip = draw::fit(g, F::Ui, tip, 15.0, 0.02, lw - 4.0);
+            draw::text_t(g, F::Ui, &tip, px + 4.0, ky + 84.0, 15.0, 0.02, if self.capture.is_some() { acc } else { TEXT_DIM }, Align::Left);
+        }
+
+        // Controller.
+        let name = crate::input::pad_name();
+        {
+            let g = &ctx.gfx;
+            match &name {
+                Some(n) => {
+                    let n = draw::fit(g, F::UiBold, &n.to_uppercase(), 17.0, 0.06, rw - 8.0);
+                    draw::text_t(g, F::UiBold, &n, rx + 4.0, y + 36.0, 17.0, 0.06, MINT, Align::Left);
+                }
+                None => draw::text_t(g, F::UiSemi, "No controller connected", rx + 4.0, y + 36.0, 17.0, 0.04, TEXT_DIM, Align::Left),
+            }
+        }
+        let mut cy = y + 70.0;
+        let crow = |cy: &mut f32| {
+            let r = Rect::new(rx, *cy, rw, 58.0);
+            *cy += 70.0;
+            r
+        };
+        let pct = |v: f32| format!("{:.0}%", v * 100.0);
+        {
+            let s = &mut ctx.settings;
+            let ui_ = &mut ctx.ui;
+            let g = &ctx.gfx;
+            changed |= ui_.slider(g, "pad_dz", crow(&mut cy), "DEAD ZONE", &mut s.pad_deadzone, 0.0, 0.3, 0.01, &pct);
+            changed |= ui_.slider(g, "pad_reach", crow(&mut cy), "REACH", &mut s.pad_reach, 0.6, 1.0, 0.02, &pct);
+            let label = if cfg!(target_os = "macos") { "RUMBLE (NOT ON MAC)" } else { "RUMBLE" };
+            if ui_.toggle(g, "pad_rumble", crow(&mut cy), label, &mut s.rumble) {
+                changed = true;
+                if s.rumble {
+                    crate::input::rumble(0.6, 160);
+                }
+            }
+        }
+        if ctx.ui.button(&ctx.gfx, "pad_tut", Rect::new(rx, cy + 2.0, rw, 54.0), "CONTROLLER TUTORIAL", false) {
+            self.pad_tutorial = true;
+        }
+        let g = &ctx.gfx;
+        let lines = ["REACH: how far you push the stick", "to reach the edge of the track.", "Stick = paddle · A smashes · MENU pauses"];
+        for (i, l) in lines.iter().enumerate() {
+            draw::text_t(g, F::Ui, l, rx + 4.0, cy + 90.0 + i as f32 * 24.0, 15.0, 0.02, TEXT_DIM, Align::Left);
+        }
+        if changed {
+            crate::input::configure(ctx.settings.pad_deadzone, ctx.settings.pad_reach);
+            ctx.settings.save();
+        }
+        changed
+    }
+
+    /// STYLE tab: paddle and trail styles, unlocked by S-ranks, with a live preview.
+    fn draw_style(&mut self, ctx: &mut Ctx, px: f32, pw: f32, y: f32) -> bool {
+        use crate::cosmetics::{self, PADDLES, TRAILS};
+        let acc = ctx.stage.accent;
+        let have = cosmetics::s_ranks(ctx);
+        let mut changed = false;
+        {
+            let g = &ctx.gfx;
+            draw::text_t(g, F::UiBold, "S-RANKS", px + 4.0, y, 15.0, 0.3, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::HeroB, &have.to_string(), px + 2.0, y + 44.0, 48.0, 0.0, WHITE, Align::Left);
+            let nx = px + 20.0 + draw::measure(g, F::HeroB, &have.to_string(), 48.0, 0.0);
+            draw::text_t(g, F::Ui, "An S or SS on a song and difficulty counts once. More S-ranks, more styles.", nx + 16.0, y + 46.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+        }
+        let pick = |ctx: &mut Ctx, list: &[cosmetics::Style], chosen: &str, key: &str, ry: f32, msg: &mut Option<(String, Color, f32)>| -> Option<String> {
+            let active = cosmetics::active(list, chosen, have).id;
+            let w = ((pw - 12.0 * (list.len() as f32 - 1.0)) / list.len() as f32).min(180.0);
+            let mut out = None;
+            for (i, st) in list.iter().enumerate() {
+                let r = Rect::new(px + i as f32 * (w + 12.0), ry, w, 54.0);
+                let open = st.need <= have;
+                let label = if open { st.name.to_string() } else { format!("{} · {}", st.name, st.need) };
+                if ctx.ui.chip(&ctx.gfx, &format!("{key}_{}", st.id), r, &label, st.id == active, if open { acc } else { TEXT_FAINT }) {
+                    if open {
+                        out = Some(st.id.to_string());
+                    } else {
+                        ctx.play(Sfx::UiError);
+                        *msg = Some((format!("{} UNLOCKS AT {} S-RANKS · YOU HAVE {have}", st.name, st.need), AMBER, 3.5));
+                    }
+                }
+                if !open {
+                    crate::icons::draw(crate::icons::Icon::Lock, vec2(r.x + r.w - 16.0, r.y + 14.0), 16.0, alpha(TEXT_DIM, 0.8));
+                }
+            }
+            out
+        };
+        draw::text_t(&ctx.gfx, F::UiBold, "PADDLE", px + 4.0, y + 100.0, 15.0, 0.3, TEXT_DIM, Align::Left);
+        let chosen = ctx.settings.paddle_style.clone();
+        if let Some(id) = pick(ctx, &PADDLES, &chosen, "paddle", y + 118.0, &mut self.msg) {
+            ctx.settings.paddle_style = id;
+            changed = true;
+        }
+        draw::text_t(&ctx.gfx, F::UiBold, "TRAIL", px + 4.0, y + 206.0, 15.0, 0.3, TEXT_DIM, Align::Left);
+        let chosen = ctx.settings.trail_style.clone();
+        if let Some(id) = pick(ctx, &TRAILS, &chosen, "trail", y + 224.0, &mut self.msg) {
+            ctx.settings.trail_style = id;
+            changed = true;
+        }
+        // Preview: the paddle sweeping back and forth on a strip of stage.
+        let pr = Rect::new(px, y + 312.0, pw, 300.0);
+        let g = &ctx.gfx;
+        draw::chamfer(pr, 14.0, alpha(hex(0x07060f), 0.9));
+        draw::chamfer_line(pr, 14.0, 1.0, alpha(LINE, 0.8));
+        let line_y = pr.y + pr.h * 0.7;
+        draw_line(pr.x + 20.0, line_y, pr.x + pr.w - 20.0, line_y, 1.5, alpha(acc, 0.35));
+        let paddle = cosmetics::active(&PADDLES, &ctx.settings.paddle_style, have).id;
+        let trail = cosmetics::active(&TRAILS, &ctx.settings.trail_style, have).id;
+        let span = pr.w * 0.36;
+        let pos = |t: f32| pr.x + pr.w / 2.0 + (t * 1.9).sin() * span;
+        let t = self.t;
+        let half = 70.0;
+        let thick = 16.0;
+        let l = cosmetics::look(paddle, acc, t, (t * 1.9).sin());
+        let pts: Vec<(Vec2, f32, f32)> = (1..8)
+            .map(|i| {
+                let tt = t - i as f32 / 60.0 * 2.0;
+                let v = ((tt * 1.9).cos() * 1.9 * span / 60.0).abs();
+                (vec2(pos(tt), line_y), half, (v / 6.0).min(0.45) * (1.0 - i as f32 / 7.0))
+            })
+            .collect();
+        g.additive(true);
+        cosmetics::draw_trail(g, trail, &pts, thick, l.glow, t);
+        g.additive(false);
+        cosmetics::draw_paddle(g, &l, vec2(pos(t), line_y), half, thick, 0.0);
+        draw::text_t(g, F::UiBold, "PREVIEW", pr.x + 20.0, pr.y + 26.0, 13.0, 0.3, TEXT_FAINT, Align::Left);
+        if changed {
+            ctx.settings.save();
+        }
+        changed
+    }
+
     /// ACCOUNT tab: who is logged in, online / offline, LOG OUT.
     fn draw_account(&mut self, ctx: &mut Ctx, px: f32, pw: f32, y: f32) {
         use crate::online::Status;

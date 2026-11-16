@@ -8,11 +8,13 @@ mod analysis;
 mod app;
 mod audio;
 mod chart;
+mod cosmetics;
 mod dev;
 mod export;
 mod focus;
 mod icons;
 mod input;
+mod keybinds;
 mod prompts;
 mod fx;
 mod gfx;
@@ -397,6 +399,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
         None => initial_scene(&mut ctx, &shot),
     };
     let mut fullscreen = ctx.settings.fullscreen;
+    // A controller showed up and the controller tutorial wasn't offered yet.
+    let mut pad_offer = false;
+    let mut pad_prompt: Option<scenes::pad_prompt::PadPrompt> = None;
     // QA: `TOKI_SHOT_AT=24.5,36.2` saves a screenshot each time the song passes those times.
     let shot_at: Vec<f64> = std::env::var("TOKI_SHOT_AT").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default();
     let mut shot_i = 0;
@@ -434,6 +439,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             }
             // Controller: buttons -> keys; "playing" only while a song runs (the game says so).
             let playing = scene.name() == "game" && input::song_running();
+            input::configure(ctx.settings.pad_deadzone, ctx.settings.pad_reach);
             input::begin_frame(ctx.dt, playing);
         }
         ctx.gfx.post = gfx::PostFx::default();
@@ -463,6 +469,33 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             if ctx.transition.covering() {
                 input::block_frame();
                 ctx.ui.block_input();
+            }
+            // Controller tutorial offer: once, on a menu, after the first-run tutorial question.
+            if input::take_connected() && !ctx.settings.pad_tutorial_asked {
+                pad_offer = true;
+            }
+            let menu_now = matches!(scene.name(), "title" | "select" | "settings" | "credits" | "friends" | "builder");
+            if pad_offer && pad_prompt.is_none() && menu_now && !ctx.transition.active && !ctx.settings.first_run && !ctx.recording && shot.is_none() && rec.is_none() {
+                pad_offer = false;
+                pad_prompt = Some(scenes::pad_prompt::PadPrompt::new());
+            }
+            if let Some(p) = pad_prompt.as_mut() {
+                let ans = p.update(&mut ctx);
+                // The scene underneath keeps animating but gets none of this frame's input.
+                input::block_frame();
+                ctx.ui.block_input();
+                ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+                let decided = match ans {
+                    scenes::pad_prompt::Answer::Open => None,
+                    scenes::pad_prompt::Answer::Yes => Some(true),
+                    scenes::pad_prompt::Answer::No => Some(false),
+                };
+                if let Some(yes) = decided {
+                    pad_prompt = None;
+                    if let Some(next) = scenes::pad_prompt::answer(&mut ctx, yes) {
+                        ctx.go(next);
+                    }
+                }
             }
             if let Some(next) = scene.update(&mut ctx) {
                 if ctx.transition.active && dev::dev_machine() {
@@ -500,6 +533,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
         // just the stage, for banners and key art.
         if !(ctx.recording && std::env::var("TOKI_REC_CLEAN").is_ok()) {
             scene.draw(&mut ctx);
+        }
+        if let Some(p) = &pad_prompt {
+            p.draw(&ctx);
         }
         // Online toasts on menus (not over a song or a recording).
         if !ctx.recording && !matches!(scene.name(), "game" | "loading" | "boot" | "logos") {

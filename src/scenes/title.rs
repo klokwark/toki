@@ -348,6 +348,15 @@ impl Scene for Title {
 }
 
 /// The tutorial (loads "pretend" with its tutorial chart), or None if that song isn't here yet.
+/// The tutorial in controller words (Settings → CONTROLS, or the prompt when a controller
+/// connects). None while the tutorial song isn't downloaded.
+pub fn start_pad_tutorial(ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
+    let l = super::game::LoadThenPlay::pad_tutorial(ctx)?;
+    ctx.audio.set_lowpass(350.0, 0.45);
+    ctx.audio.set_music_gain(0.0, 0.6);
+    Some(Box::new(l))
+}
+
 fn start_tutorial(ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
     let l = super::game::LoadThenPlay::tutorial(ctx)?;
     ctx.audio.set_lowpass(350.0, 0.45);

@@ -380,6 +380,14 @@ impl Online {
         Some(self.studio.iter().any(|s| s.slug == id || s.id == id || s.folder() == id))
     }
 
+    /// (song slug or id, difficulty, grade) of every online best.
+    pub fn best_grades(&self) -> Vec<(String, String, String)> {
+        self.bests
+            .values()
+            .map(|b| (if b.song.slug.is_empty() { b.song.id.clone() } else { b.song.slug.clone() }, b.difficulty.to_lowercase(), b.grade.clone()))
+            .collect()
+    }
+
     pub fn best(&self, song: &str, diff: &str) -> Option<&OnlineBest> {
         self.bests.get(&(song.to_string(), diff.to_string()))
     }
