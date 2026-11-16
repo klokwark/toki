@@ -1,0 +1,132 @@
+<!doctype html>
+<!-- Toki devlog cover, 1920x1080. Render: node branding/devlog/render.js -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Kanit"; font-weight: 900; font-style: italic; src: url("../../assets/fonts/Kanit-BlackItalic.ttf"); }
+  @font-face { font-family: "Kanit"; font-weight: 800; font-style: italic; src: url("../../assets/fonts/Kanit-ExtraBoldItalic.ttf"); }
+  @font-face { font-family: "Chakra Petch"; font-weight: 700; src: url("../../assets/fonts/ChakraPetch-Bold.ttf"); }
+  @font-face { font-family: "Chakra Petch"; font-weight: 600; src: url("../../assets/fonts/ChakraPetch-SemiBold.ttf"); }
+
+  :root {
+    --bg0: #07060f; --bg1: #120c2a; --deep: #24103f;
+    --pink: #ff4fd8; --violet: #7c4dff; --ink: #f2f0ff; --dim: #8f88c2; --lilac: #d9ccff;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg0); }
+  .stage {
+    position: relative; width: 1920px; height: 1080px; overflow: hidden;
+    background:
+      radial-gradient(1100px 620px at 50% 8%, #3b1873 0%, rgba(59,24,115,0) 70%),
+      radial-gradient(900px 500px at 50% 100%, #4a1450 0%, rgba(74,20,80,0) 70%),
+      linear-gradient(180deg, var(--bg1) 0%, var(--bg0) 62%, #0b0716 100%);
+  }
+  /* spotlights */
+  .beam {
+    position: absolute; top: -180px; width: 420px; height: 1500px; transform-origin: 50% 0;
+    background: linear-gradient(180deg, rgba(255,255,255,0.20), rgba(217,204,255,0.06) 55%, rgba(217,204,255,0) 80%);
+    clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
+    filter: blur(6px); mix-blend-mode: screen;
+  }
+  .b1 { left: 120px; transform: rotate(-24deg); }
+  .b2 { left: 1380px; transform: rotate(24deg); }
+  .b3 { left: 750px; transform: rotate(-5deg); opacity: .55; }
+  .b4 { left: 760px; transform: rotate(7deg); opacity: .45; background: linear-gradient(180deg, rgba(255,79,216,0.28), rgba(255,79,216,0) 70%); }
+  /* the lane: perspective floor */
+  svg.floor { position: absolute; left: 0; top: 0; }
+  /* diagonal hatch, like the game's panels */
+  .hatch { position: absolute; inset: 0; background: repeating-linear-gradient(135deg, rgba(255,255,255,0.028) 0 2px, transparent 2px 18px); }
+  .vignette { position: absolute; inset: 0; background: radial-gradient(1300px 780px at 50% 46%, transparent 55%, rgba(4,3,10,0.75) 100%); }
+
+  .logo { position: absolute; left: 50%; top: 92px; width: 1180px; transform: translateX(-50%); filter: drop-shadow(0 24px 40px rgba(124,77,255,0.45)); }
+
+  /* DEVLOG badge: the game's slanted primary button */
+  .badge {
+    position: absolute; left: 50%; top: 560px; transform: translateX(-50%) skewX(-14deg);
+    padding: 6px 96px 14px; border-radius: 6px;
+    background: linear-gradient(90deg, var(--pink) 0%, #c04df0 55%, var(--violet) 100%);
+    box-shadow: 0 0 0 4px rgba(255,255,255,0.9), 0 0 60px rgba(255,79,216,0.55), 18px 18px 0 var(--deep);
+  }
+  .badge span {
+    display: block; transform: skewX(14deg);
+    font: italic 900 168px/1 "Kanit"; letter-spacing: 0.01em; color: #fff;
+    text-shadow: 0 6px 0 rgba(36,16,63,0.55);
+  }
+  .tag {
+    position: absolute; left: 0; right: 0; top: 806px; text-align: center;
+    font: 700 34px/1 "Chakra Petch"; letter-spacing: 0.42em; color: var(--lilac);
+    text-shadow: 0 2px 12px rgba(7,6,15,0.9);
+  }
+  .url {
+    position: absolute; right: 64px; bottom: 54px;
+    font: 700 26px/1 "Chakra Petch"; letter-spacing: 0.22em; color: var(--ink);
+    padding: 12px 20px; border: 2px solid rgba(242,240,255,0.55); border-radius: 8px;
+    background: rgba(18,12,42,0.7);
+  }
+  .made { position: absolute; left: 64px; bottom: 62px; font: 600 22px/1 "Chakra Petch"; letter-spacing: 0.3em; color: var(--dim); }
+  .spark { position: absolute; fill: #fff; filter: drop-shadow(0 0 10px rgba(255,255,255,0.8)); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="beam b1"></div><div class="beam b2"></div><div class="beam b3"></div><div class="beam b4"></div>
+
+  <svg class="floor" width="1920" height="1080" viewBox="0 0 1920 1080">
+    <defs>
+      <linearGradient id="laneFill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#7c4dff" stop-opacity="0.05"/>
+        <stop offset="1" stop-color="#ff4fd8" stop-opacity="0.22"/>
+      </linearGradient>
+      <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ff4fd8" stop-opacity="0.2"/>
+        <stop offset="1" stop-color="#ff4fd8" stop-opacity="0.95"/>
+      </linearGradient>
+      <radialGradient id="ballg"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#ffd9f6"/><stop offset="1" stop-color="#ff4fd8" stop-opacity="0"/></radialGradient>
+      <linearGradient id="trail" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#ff4fd8" stop-opacity="0"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.9"/>
+      </linearGradient>
+      <linearGradient id="paddle" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#ff4fd8"/><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#fff"/>
+      </linearGradient>
+      <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
+    </defs>
+    <!-- horizon glow -->
+    <rect x="0" y="652" width="1920" height="3" fill="#ff8fe6" opacity=".55"/>
+    <ellipse cx="960" cy="654" rx="520" ry="26" fill="#ff4fd8" opacity=".35" filter="url(#glow)"/>
+    <!-- lane -->
+    <polygon points="760,654 1160,654 1700,1080 220,1080" fill="url(#laneFill)"/>
+    <polyline points="760,654 220,1080" stroke="url(#edge)" stroke-width="4" fill="none"/>
+    <polyline points="1160,654 1700,1080" stroke="url(#edge)" stroke-width="4" fill="none"/>
+    <g stroke="#d9ccff" stroke-opacity=".16" stroke-width="2">
+      <line x1="860" y1="654" x2="590" y2="1080"/><line x1="960" y1="654" x2="960" y2="1080"/><line x1="1060" y1="654" x2="1330" y2="1080"/>
+      <line x1="700" y1="702" x2="1220" y2="702"/><line x1="627" y1="760" x2="1293" y2="760"/><line x1="530" y1="837" x2="1390" y2="837"/><line x1="400" y1="940" x2="1520" y2="940"/>
+    </g>
+    <!-- balls streaking in onto the paddle -->
+    <path d="M1260 420 Q1180 760 1080 978" stroke="url(#trail)" stroke-width="7" fill="none" opacity=".75"/>
+    <path d="M640 380 Q760 700 880 960" stroke="url(#trail)" stroke-width="5" fill="none" opacity=".45"/>
+    <circle cx="1080" cy="978" r="34" fill="url(#ballg)"/>
+    <circle cx="1080" cy="978" r="14" fill="#fff"/>
+    <circle cx="880" cy="958" r="22" fill="url(#ballg)" opacity=".85"/>
+    <circle cx="880" cy="958" r="9" fill="#fff" opacity=".9"/>
+    <!-- paddle + impact ring -->
+    <rect x="930" y="1004" width="300" height="20" rx="4" fill="url(#paddle)" filter="url(#glow)" opacity=".9"/>
+    <rect x="930" y="1004" width="300" height="20" rx="4" fill="url(#paddle)"/>
+    <ellipse cx="1080" cy="1006" rx="190" ry="34" fill="none" stroke="#ff8fe6" stroke-width="3" opacity=".55"/>
+  </svg>
+
+  <div class="hatch"></div>
+  <div class="vignette"></div>
+
+  <svg class="spark" style="left:212px;top:150px" width="54" height="54" viewBox="0 0 70 70"><path d="M35 0 L44 26 L70 35 L44 44 L35 70 L26 44 L0 35 L26 26 Z"/></svg>
+  <svg class="spark" style="left:1640px;top:470px" width="40" height="40" viewBox="0 0 70 70"><path d="M35 0 L44 26 L70 35 L44 44 L35 70 L26 44 L0 35 L26 26 Z"/></svg>
+  <svg class="spark" style="left:330px;top:640px" width="26" height="26" viewBox="0 0 70 70"><path d="M35 0 L44 26 L70 35 L44 44 L35 70 L26 44 L0 35 L26 26 Z"/></svg>
+  <svg class="spark" style="left:1520px;top:110px" width="22" height="22" viewBox="0 0 70 70"><path d="M35 0 L44 26 L70 35 L44 44 L35 70 L26 44 L0 35 L26 26 Z"/></svg>
+
+  <img class="logo" src="../../website/assets/logo.svg" alt="Toki">
+  <div class="badge"><span>DEVLOG</span></div>
+  <div class="made">A GAME BY LILIYA</div>
+  <div class="url">TOKIGAME.COM</div>
+</div>
+</body>
+</html>
