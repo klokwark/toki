@@ -8,6 +8,7 @@ pub mod live;
 pub mod net;
 pub mod playlists;
 pub mod publish;
+pub mod reports;
 pub mod scores;
 mod session;
 pub mod social;

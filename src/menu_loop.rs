@@ -177,7 +177,7 @@ pub fn load(sr: u32) -> Arc<SoundBuffer> {
     if let Some(p) = custom_file() {
         match crate::audio::decode_file(&p) {
             Ok((b, _)) => return Arc::new(b),
-            Err(e) => eprintln!("[loading music] {}: {e}", p.display()),
+            Err(e) => elog!("[loading music] {}: {e}", p.display()),
         }
     }
     Arc::new(render(sr))

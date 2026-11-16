@@ -48,7 +48,7 @@ pub fn save(t: &Token) -> Result<&'static str, String> {
             Ok("keychain")
         }
         Err(e) => {
-            eprintln!("[account] keychain unavailable ({e}), using the config dir");
+            elog!("[account] keychain unavailable ({e}), using the config dir");
             write_private(&file_path(), t.secret()).map(|_| "file")
         }
     }

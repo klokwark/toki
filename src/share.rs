@@ -601,7 +601,7 @@ fn save(img: Image, name: String) -> Result<Saved, String> {
                 return Ok(Saved { path, thumb: ((ow / THUMB) as u16, (oh / THUMB) as u16, thumb) });
             }
             Err(e) => {
-                eprintln!("[share] {}: {e}", dir.display());
+                elog!("[share] {}: {e}", dir.display());
                 err.get_or_insert(format!("{}: {e}", pretty_dir(&dir, dirs::home_dir().as_deref())));
             }
         }
@@ -629,7 +629,7 @@ fn reveal(path: &Path) {
                 let _ = c.wait();
             });
         }
-        Err(e) => eprintln!("[share] couldn't open the folder: {e}"),
+        Err(e) => elog!("[share] couldn't open the folder: {e}"),
     }
 }
 

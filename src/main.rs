@@ -4,6 +4,9 @@
 // Windows release builds are a GUI app (no console window behind the game).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+// First: `elog!` (stderr + the log kept for bug reports) is used by every module below.
+#[macro_use]
+mod log;
 mod analysis;
 mod app;
 mod audio;
@@ -149,6 +152,7 @@ fn write_wav(path: &str, pcm: &[f32], rate: u32) {
 }
 
 fn main() {
+    log::install_panic_hook();
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--import") {
         headless_import();
@@ -499,7 +503,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             }
             if let Some(next) = scene.update(&mut ctx) {
                 if ctx.transition.active && dev::dev_machine() {
-                    eprintln!("[scene] {} asked to leave during a transition (ignored)", scene.name());
+                    elog!("[scene] {} asked to leave during a transition (ignored)", scene.name());
                 }
                 ctx.go(next);
             }
@@ -576,7 +580,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             if !shot_at.is_empty() {
                 // Timed shots decide when to stop.
             } else if ctx.frame % 60 == 0 {
-                eprintln!("[shot] frame {} scene {} fps {:.1}", ctx.frame, scene.name(), ctx.fps_avg);
+                elog!("[shot] frame {} scene {} fps {:.1}", ctx.frame, scene.name(), ctx.fps_avg);
             }
             if ctx.frame == s.frames {
                 ctx.gfx.screenshot(&s.path);

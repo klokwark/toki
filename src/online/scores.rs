@@ -119,7 +119,7 @@ pub fn flush_with(q: &mut Vec<ScoreSubmit>, mut send: impl FnMut(&ScoreSubmit) -
                 break;
             }
             Err(e) if drop_worthy(&e) => {
-                eprintln!("[scores] dropping queued score for {} ({}): {}", s.song, s.difficulty, e.message());
+                elog!("[scores] dropping queued score for {} ({}): {}", s.song, s.difficulty, e.message());
                 q.remove(0);
                 rep.dropped += 1;
             }
@@ -143,7 +143,7 @@ fn flush_file(path: &Path, token: &Token) -> FlushReport {
     let rep = flush_with(&mut q, |s| submit_score(s, token));
     save_queue(path, &q);
     if rep.uploaded + rep.dropped > 0 {
-        eprintln!("[scores] queue: {} uploaded, {} dropped, {} waiting", rep.uploaded, rep.dropped, rep.left);
+        elog!("[scores] queue: {} uploaded, {} dropped, {} waiting", rep.uploaded, rep.dropped, rep.left);
     }
     rep
 }
@@ -201,7 +201,7 @@ pub fn submit_async(mut s: ScoreSubmit, token: Option<Token>) -> Job<(Outcome, u
                 let out = classify(&e);
                 match &out {
                     Outcome::Dropped(m) => {
-                        eprintln!("[scores] not uploaded ({} {}): {m}", s.song, s.difficulty);
+                        elog!("[scores] not uploaded ({} {}): {m}", s.song, s.difficulty);
                         let _g = lock();
                         (out, load_queue(&path).len())
                     }

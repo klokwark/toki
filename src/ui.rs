@@ -478,52 +478,7 @@ impl Ui {
         let focused = self.focus == id && o.enabled;
         let h = self.anim(id, over || focused, 14.0);
         if focused {
-            let before = value.chars().count();
-            // Cmd (mac) / Ctrl (Windows) shortcuts never type their letter. Ctrl+Alt is AltGr
-            // on Windows keyboards ('@' on a German layout), so that still types.
-            // "Pressed" too: a quick Ctrl+V can press and release Ctrl within one frame.
-            let held = |a: KeyCode, b: KeyCode| is_key_down(a) || is_key_down(b) || is_key_pressed(a) || is_key_pressed(b);
-            let cmd = held(KeyCode::LeftSuper, KeyCode::RightSuper);
-            let ctrl = held(KeyCode::LeftControl, KeyCode::RightControl);
-            let alt = held(KeyCode::LeftAlt, KeyCode::RightAlt);
-            let shortcut = cmd || (ctrl && !alt);
-            if !shortcut {
-                for &c in &self.chars.clone() {
-                    if accept_char(c, o.numeric) && value.chars().count() < o.max_chars {
-                        value.push(c);
-                    }
-                }
-            }
-            if shortcut && is_key_pressed(KeyCode::V) {
-                if let Some(clip) = miniquad::window::clipboard_get() {
-                    for c in clip.chars() {
-                        if value.chars().count() >= o.max_chars {
-                            break;
-                        }
-                        if accept_char(c, o.numeric) {
-                            value.push(c);
-                        }
-                    }
-                }
-            }
-            // Backspace: one char per press, repeating while held. Cmd/Ctrl+Backspace clears.
-            if is_key_pressed(KeyCode::Backspace) {
-                if shortcut {
-                    value.clear();
-                } else {
-                    value.pop();
-                }
-                self.bs_t = -0.45;
-            } else if is_key_down(KeyCode::Backspace) {
-                self.bs_t += self.dt;
-                while self.bs_t > 0.0 {
-                    value.pop();
-                    self.bs_t -= 0.035;
-                }
-            }
-            if value.chars().count() != before {
-                self.caret_t = 0.0;
-            }
+            self.edit_focused(value, o);
             if !o.scene_keys {
                 if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Tab) {
                     self.focus = 0;
@@ -584,9 +539,148 @@ impl Ui {
         committed
     }
 
+    /// Multi-line text box: typing like `text_field_ex` (Tab / Enter / Esc are left to the
+    /// scene), the text word-wrapped with its end in view. Returns true when clicked.
+    pub fn text_area(&mut self, g: &Gfx, key: &str, r: Rect, value: &mut String, o: &FieldOpts) -> bool {
+        let id = id(key);
+        let (over, clicked) = if o.enabled { self.interact(id, r) } else { (false, false) };
+        if clicked {
+            if self.focus != id {
+                self.caret_t = 0.0;
+            }
+            self.focus = id;
+        }
+        let focused = self.focus == id && o.enabled;
+        let h = self.anim(id, over || focused, 14.0);
+        if focused {
+            self.edit_focused(value, o);
+        }
+        let dim = if o.enabled { 1.0 } else { 0.45 };
+        draw::chamfer(r, 6.0, alpha(mix(BG0, self.accent, 0.06 * h), 0.95));
+        draw::chamfer_line(r, 6.0, 1.0 + h, alpha(mix(LINE, self.accent, h), dim));
+        let size = 18.0;
+        let lh = size * 1.45;
+        let (x, y0) = (r.x + 14.0, r.y + 12.0 + lh / 2.0);
+        if value.is_empty() {
+            if !o.placeholder.is_empty() && !focused {
+                draw::text_t(g, F::UiSemi, o.placeholder, x, y0, size, 0.0, alpha(TEXT_FAINT, dim), Align::Left);
+            }
+            if focused && (self.caret_t * 2.0) as i32 % 2 == 0 {
+                draw_line(x + 2.0, y0 - lh * 0.32, x + 2.0, y0 + lh * 0.32, 2.0, self.accent);
+            }
+            return clicked;
+        }
+        // Only the end is shown: wrap the last ~1500 characters (from a word start).
+        let n = value.chars().count();
+        let tail: String = if n > 1500 {
+            let t: String = value.chars().skip(n - 1500).collect();
+            t.split_once(' ').map(|(_, b)| b.to_string()).unwrap_or(t)
+        } else {
+            value.clone()
+        };
+        let lines = wrap_text(g, F::UiSemi, &tail, size, 0.0, r.w - 34.0);
+        let fit = (((r.h - 16.0) / lh).floor() as usize).max(1);
+        let first = lines.len().saturating_sub(fit);
+        for (i, l) in lines[first..].iter().enumerate() {
+            draw::text_t(g, F::UiSemi, l, x, y0 + i as f32 * lh, size, 0.0, alpha(TEXT, dim), Align::Left);
+        }
+        if focused && (self.caret_t * 2.0) as i32 % 2 == 0 {
+            let last = lines.len() - first - 1;
+            let cx = x + 2.0 + draw::measure(g, F::UiSemi, lines.last().map(|s| s.as_str()).unwrap_or(""), size, 0.0);
+            let cy = y0 + last as f32 * lh;
+            draw_line(cx, cy - lh * 0.32, cx, cy + lh * 0.32, 2.0, self.accent);
+        }
+        clicked
+    }
+
+    /// Typing into the focused field: characters, Cmd/Ctrl+V paste, Backspace (held: repeats;
+    /// with Cmd/Ctrl: clears).
+    fn edit_focused(&mut self, value: &mut String, o: &FieldOpts) {
+        let before = value.chars().count();
+        // Cmd (mac) / Ctrl (Windows) shortcuts never type their letter. Ctrl+Alt is AltGr
+        // on Windows keyboards ('@' on a German layout), so that still types.
+        // "Pressed" too: a quick Ctrl+V can press and release Ctrl within one frame.
+        let held = |a: KeyCode, b: KeyCode| is_key_down(a) || is_key_down(b) || is_key_pressed(a) || is_key_pressed(b);
+        let cmd = held(KeyCode::LeftSuper, KeyCode::RightSuper);
+        let ctrl = held(KeyCode::LeftControl, KeyCode::RightControl);
+        let alt = held(KeyCode::LeftAlt, KeyCode::RightAlt);
+        let shortcut = cmd || (ctrl && !alt);
+        if !shortcut {
+            for &c in &self.chars.clone() {
+                if accept_char(c, o.numeric) && value.chars().count() < o.max_chars {
+                    value.push(c);
+                }
+            }
+        }
+        if shortcut && is_key_pressed(KeyCode::V) {
+            if let Some(clip) = miniquad::window::clipboard_get() {
+                for c in clip.chars() {
+                    if value.chars().count() >= o.max_chars {
+                        break;
+                    }
+                    if accept_char(c, o.numeric) {
+                        value.push(c);
+                    }
+                }
+            }
+        }
+        // Backspace: one char per press, repeating while held. Cmd/Ctrl+Backspace clears.
+        if is_key_pressed(KeyCode::Backspace) {
+            if shortcut {
+                value.clear();
+            } else {
+                value.pop();
+            }
+            self.bs_t = -0.45;
+        } else if is_key_down(KeyCode::Backspace) {
+            self.bs_t += self.dt;
+            while self.bs_t > 0.0 {
+                value.pop();
+                self.bs_t -= 0.035;
+            }
+        }
+        if value.chars().count() != before {
+            self.caret_t = 0.0;
+        }
+    }
+
     pub fn typing(&self) -> bool {
         self.focus != 0
     }
+}
+
+/// Greedy word wrap to `max_w` (line breaks kept; words too long for a line are split).
+/// Spaces are kept, so a trailing space while typing still moves the caret.
+pub fn wrap_text(g: &Gfx, f: F, s: &str, size: f32, tracking: f32, max_w: f32) -> Vec<String> {
+    let mut out = Vec::new();
+    for para in s.split('\n') {
+        let mut cur = String::new();
+        for (i, word) in para.split(' ').enumerate() {
+            let next = if i == 0 { word.to_string() } else { format!("{cur} {word}") };
+            if i == 0 || draw::measure(g, f, &next, size, tracking) <= max_w {
+                cur = next;
+            } else {
+                out.push(std::mem::take(&mut cur));
+                cur = word.to_string();
+            }
+            // A word wider than the line: cut it by characters.
+            if draw::measure(g, f, &cur, size, tracking) > max_w {
+                let (mut line, mut w) = (String::new(), 0.0);
+                for ch in cur.chars() {
+                    let cw = draw::measure(g, f, ch.encode_utf8(&mut [0u8; 4]), size, tracking) + tracking * size;
+                    if w + cw > max_w && !line.is_empty() {
+                        out.push(std::mem::take(&mut line));
+                        w = 0.0;
+                    }
+                    line.push(ch);
+                    w += cw;
+                }
+                cur = line;
+            }
+        }
+        out.push(cur);
+    }
+    out
 }
 
 /// Section header: small tracked label with a rule.

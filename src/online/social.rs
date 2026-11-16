@@ -217,7 +217,7 @@ impl Social {
                     self.reload(t.as_ref());
                 }
                 LiveMsg::Down(why, wait) => {
-                    eprintln!("[live] {why}; retrying in {wait} s");
+                    elog!("[live] {why}; retrying in {wait} s");
                     self.live_state = LiveState::Retrying;
                 }
                 LiveMsg::Unauthorized => {

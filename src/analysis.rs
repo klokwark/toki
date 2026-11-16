@@ -483,7 +483,7 @@ fn estimate_tempo(env: &[f32], fps: f64) -> (f64, f64, f32) {
         }
         let weighted = local.0 * tempo_prior(local.1);
         if std::env::var("TOKI_DEBUG_TEMPO").is_ok() {
-            eprintln!("  cand {:>7.2} -> refined {:>7.2}  fold {:>6.2}  prior {:.2}  weighted {:>6.2}", b0, local.1, local.0, tempo_prior(local.1), weighted);
+            elog!("  cand {:>7.2} -> refined {:>7.2}  fold {:>6.2}  prior {:.2}  weighted {:>6.2}", b0, local.1, local.0, tempo_prior(local.1), weighted);
         }
         if weighted > best.0 {
             best = (weighted, local.1, local.2, local.3);
@@ -497,7 +497,7 @@ fn estimate_tempo(env: &[f32], fps: f64) -> (f64, f64, f32) {
         if (snap - bpm).abs() < 0.2 {
             let (s, _) = fold_score(env, fps * 60.0 / snap, 32);
             if std::env::var("TOKI_DEBUG_TEMPO").is_ok() {
-                eprintln!("  snap {snap:.2}: {s:.3} vs {ref_score:.3}");
+                elog!("  snap {snap:.2}: {s:.3} vs {ref_score:.3}");
             }
             if s >= ref_score * 0.96 {
                 bpm = snap;

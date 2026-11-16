@@ -116,7 +116,7 @@ impl Account {
             }
             Check::Valid(t, u) => {
                 if self.status == Status::Offline {
-                    eprintln!("[account] back online");
+                    elog!("[account] back online");
                 }
                 self.token = Some(t);
                 self.user = Some(u);
@@ -124,7 +124,7 @@ impl Account {
                 self.notice = None;
             }
             Check::Rejected(e) => {
-                eprintln!("[account] saved session no longer valid");
+                elog!("[account] saved session no longer valid");
                 self.token = None;
                 self.user = None;
                 self.status = Status::LoggedOut;
@@ -133,7 +133,7 @@ impl Account {
             }
             Check::Unreachable(t, e) => {
                 if self.status != Status::Offline {
-                    eprintln!("[account] offline: {}", short(&e));
+                    elog!("[account] offline: {}", short(&e));
                 }
                 self.token = Some(t);
                 self.status = Status::Offline;
@@ -215,8 +215,8 @@ pub fn login_async(login: String, password: String) -> Receiver<LoginResult> {
         drop(password);
         let r = r.map(|ok| {
             match token::save(&ok.token) {
-                Ok(place) => eprintln!("[account] logged in as {} (session kept in the {place})", ok.user.username),
-                Err(e) => eprintln!("[account] logged in as {}, but the session couldn't be saved: {e}", ok.user.username),
+                Ok(place) => elog!("[account] logged in as {} (session kept in the {place})", ok.user.username),
+                Err(e) => elog!("[account] logged in as {}, but the session couldn't be saved: {e}", ok.user.username),
             }
             (ok.token, ok.user)
         });
@@ -238,7 +238,7 @@ pub fn ping_async() -> Receiver<Result<(), ApiError>> {
 pub fn open_in_browser(url: String) {
     std::thread::spawn(move || {
         if let Err(e) = webbrowser::open(&url) {
-            eprintln!("[account] couldn't open the browser: {e}");
+            elog!("[account] couldn't open the browser: {e}");
         }
     });
 }

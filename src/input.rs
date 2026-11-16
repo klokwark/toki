@@ -72,7 +72,7 @@ thread_local! {
     static SONG_RUNNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LAST_MOUSE: std::cell::Cell<(f32, f32)> = const { std::cell::Cell::new((0.0, 0.0)) };
     static PAD: RefCell<Pad> = RefCell::new(Pad {
-        gilrs: Gilrs::new().map_err(|e| eprintln!("[input] no controller support: {e}")).ok(),
+        gilrs: Gilrs::new().map_err(|e| elog!("[input] no controller support: {e}")).ok(),
         pressed: HashSet::new(),
         held: HashSet::new(),
         by_button: HashMap::new(),
@@ -307,6 +307,16 @@ pub fn last_device() -> Device {
 
 pub fn pad_connected() -> bool {
     PAD.with(|p| p.borrow().connected > 0)
+}
+
+/// Name of the (first) connected controller, e.g. "Xbox Wireless Controller" (bug reports).
+pub fn pad_name() -> Option<String> {
+    PAD.with(|p| {
+        let p = p.borrow();
+        let g = p.gilrs.as_ref()?;
+        let name = g.gamepads().find(|(_, pad)| pad.is_connected()).map(|(_, pad)| pad.name().trim().to_string());
+        name.filter(|n| !n.is_empty())
+    })
 }
 
 /// Paddle position from the left stick, -1 (far left) .. 1 (far right), while the stick drives
