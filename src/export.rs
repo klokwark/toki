@@ -3,9 +3,11 @@
 //!
 //!   sfx/synth/*.wav   synthesized sound effects (synth.rs), 48 kHz 32-bit float stereo
 //!   textures/*.png    glow sprite and lit-sphere textures (gfx/mod.rs)
+//!   logo/*.png        logo art (logo.rs vector recipe)
 //!
-//! Every file is checked against its generator. Rebuild afterwards to embed changed files.
-//! Opens a small window.
+//! Every file is checked against its generator, and the logo images are compared with the
+//! vector logo at the sizes the game draws it. Rebuild afterwards to embed changed files.
+//! Opens a small window (the logo is rendered on the GPU).
 
 use std::path::{Path, PathBuf};
 
@@ -89,5 +91,75 @@ pub async fn run(dir: PathBuf) {
         write(&dir.join("textures"), name, &bytes, embedded, &format!("{}x{}, decodes bit-exact", img.width, img.height));
     }
 
+    // ---- logo art (GPU)
+    println!("\nlogo art");
+    let logo_dir = dir.join("logo");
+    let mut fresh: Vec<Vec<u8>> = Vec::new();
+    for (sheet, emb) in crate::logo::SHEETS.iter().zip(crate::logo::EMBEDDED) {
+        let img = crate::logo::render_sheet(sheet);
+        let bytes = png(&img);
+        write(&logo_dir, sheet.file, &bytes, emb, &format!("{}x{}", img.width, img.height));
+        fresh.push(bytes);
+    }
+
+    // ---- logo check: the images, drawn the way the game draws them, against the vector logo
+    println!("\nlogo images vs the vector logo (1920x1080, 4x MSAA; differences are 0..255 per channel)");
+    let mut g = crate::gfx::Gfx::new();
+    g.logo = crate::logo::LogoArt::upload(crate::logo::decode([&fresh[0], &fresh[1], &fresh[2]]).map(crate::logo::mip_chain));
+    let keep = std::env::var("TOKI_EXPORT_CHECK_DIR").ok().map(PathBuf::from);
+    let c = vec2(960.0, 540.0);
+    let acc = Color::new(0.55, 0.36, 1.0, 1.0);
+    // (label, variant, scale, progress k, beat pulse)
+    let cases: [(&str, usize, f32, f32, f32); 9] = [
+        ("title / login", 0, 0.42, 1.0, 0.0),
+        ("title on the beat", 0, 0.42, 1.0, 1.0),
+        ("credits", 0, 0.55, 1.0, 0.3),
+        ("boot", 0, 1.0, 1.0, 0.0),
+        ("boot on the beat", 0, 1.0, 1.0, 1.0),
+        ("boot assembling k=0.3", 0, 1.0, 0.3, 0.0),
+        ("boot assembling k=0.6", 0, 1.0, 0.6, 0.0),
+        ("transition mark", 1, 0.9, 1.0, 0.0),
+        ("mark on the beat", 1, 1.4, 1.0, 1.0),
+    ];
+    for (label, variant, s, k, pulse) in cases {
+        let shoot = |vector: bool| {
+            let rt = render_target_ex(1920, 1080, RenderTargetParams { sample_count: 4, depth: false });
+            set_camera(&Camera2D { target: c, zoom: vec2(2.0 / 1920.0, 2.0 / 1080.0), render_target: Some(rt.clone()), ..Default::default() });
+            clear_background(crate::ui::theme::BG0);
+            if vector {
+                crate::logo::draw_logo_vector(&g, variant, c, s, k, 1.3, pulse, acc);
+            } else {
+                crate::logo::draw_logo(&g, variant, c, s, k, 1.3, pulse, acc, acc);
+            }
+            unsafe { get_internal_gl().flush() };
+            set_default_camera();
+            rt.texture.get_texture_data()
+        };
+        let (a, b) = (shoot(true), shoot(false));
+        let (mut sum, mut big, mut max, mut lit) = (0u64, 0usize, 0u8, 0usize);
+        let bg = [7u8, 6, 15];
+        for (pa, pb) in a.bytes.chunks_exact(4).zip(b.bytes.chunks_exact(4)) {
+            let d = (0..3).map(|i| pa[i].abs_diff(pb[i])).max().unwrap_or(0);
+            sum += d as u64;
+            max = max.max(d);
+            big += (d > 24) as usize;
+            lit += (0..3).any(|i| pa[i].abs_diff(bg[i]) > 2) as usize;
+        }
+        let lit = lit.max(1);
+        println!(
+            "  {:<24} mean diff {:>5.2} over the logo's pixels, {:>5.2}% of them off by more than 24, max {:>3}",
+            label,
+            sum as f64 / lit as f64,
+            big as f64 * 100.0 / lit as f64,
+            max
+        );
+        if let Some(d) = &keep {
+            let _ = std::fs::create_dir_all(d);
+            let slug: String = label.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' }).collect();
+            for (img, tag) in [(&a, "vector"), (&b, "images")] {
+                let _ = image::save_buffer(d.join(format!("{slug}-{tag}.png")), &img.bytes, 1920, 1080, image::ColorType::Rgba8);
+            }
+        }
+    }
     println!("\nDone. Rebuild (cargo build) so the game embeds any changed file.");
 }

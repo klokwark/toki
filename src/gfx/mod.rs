@@ -205,6 +205,8 @@ pub struct Gfx {
     /// Shaded sphere body (tint with colour) and its specular highlight.
     pub tex_sphere: Texture2D,
     pub tex_spec: Texture2D,
+    /// The logo art (assets/logo).
+    pub logo: crate::logo::LogoArt,
     /// Gameplay 3D renderer and the LED "stadium screen" target.
     pub world: world3d::World3D,
     pub wall_rt: RenderTarget,
@@ -338,6 +340,8 @@ fn blit(tex: &Texture2D) {
 
 impl Gfx {
     pub fn new() -> Gfx {
+        // The logo art is the biggest image: decode it while the shaders compile.
+        let logo_art = crate::logo::decode_embedded_async();
         let (pw, ph) = Self::physical_size();
         let world_cap = 1080.0;
         let (w, h) = Self::world_size(pw, ph, world_cap);
@@ -410,6 +414,7 @@ impl Gfx {
             cam_rot: 0.0,
             tex_sphere: png_texture(TEXTURE_FILES[1].1),
             tex_spec: png_texture(TEXTURE_FILES[2].1),
+            logo: crate::logo::LogoArt::upload(logo_art.join().expect("logo art")),
             world: world3d::World3D::new(),
             wall_rt: make_rt(1024, 408),
             capture: None,
@@ -665,6 +670,15 @@ mod tests {
             assert_eq!((file.width, file.height), (made.width, made.height), "{name} size");
             let diff = file.bytes.iter().zip(&made.bytes).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
             assert!(diff <= 1, "{name} differs from its generator by {diff}: re-run toki --export-assets assets");
+        }
+    }
+
+    /// The logo images have the layout logo.rs draws them with.
+    #[test]
+    fn logo_art_has_the_expected_layout() {
+        for (sheet, img) in crate::logo::SHEETS.iter().zip(crate::logo::decode(crate::logo::EMBEDDED)) {
+            assert_eq!((img.width as u32, img.height as u32), sheet.px_size(), "{}", sheet.file);
+            assert!(img.width % 16 == 0 && img.height % 16 == 0, "{}: mip levels must halve exactly", sheet.file);
         }
     }
 }
