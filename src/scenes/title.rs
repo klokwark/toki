@@ -8,7 +8,7 @@ use crate::ui::{self, hint_bar};
 use crate::util::*;
 use macroquad::prelude::*;
 // Keyboard *and* controller (see input.rs).
-use crate::input::{is_key_down, is_key_pressed};
+use crate::input::is_key_pressed;
 
 const MODES: [(&str, &str); 6] = [
     ("PLAY", "Pick a track and rally to the beat"),

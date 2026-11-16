@@ -20,7 +20,7 @@ use crate::ui::theme::*;
 use crate::util::*;
 use macroquad::prelude::*;
 // Keyboard *and* controller (see input.rs).
-use crate::input::{is_key_down, is_key_pressed};
+use crate::input::is_key_pressed;
 
 pub struct Boot {
     t: f32,

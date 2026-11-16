@@ -12,7 +12,7 @@ use crate::ui;
 use crate::util::*;
 use macroquad::prelude::*;
 // Keyboard *and* controller (see input.rs).
-use crate::input::{is_key_down, is_key_pressed};
+use crate::input::is_key_pressed;
 
 use super::game::{Extra, Game, Judge, Launch, ResultData};
 use crate::online::net::{poll, Job};
