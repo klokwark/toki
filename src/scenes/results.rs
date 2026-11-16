@@ -47,7 +47,7 @@ pub struct Results {
 
 /// Debug entry for `--shot results`.
 pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
-    // QA: TOKI_SHOT_RESULTS=song=<id>,card,rank,failed,auto,fc,tutorial varies the run; `card` saves its card.
+    // QA: TOKI_SHOT_RESULTS=song=<id>,card,rank,failed,auto,fc,ap,tutorial varies the run; `card` saves its card.
     let qa = std::env::var("TOKI_SHOT_RESULTS").unwrap_or_default();
     let id = qa.split(',').find_map(|f| f.trim().strip_prefix("song=")).unwrap_or("rezadead-pretend");
     let e = ctx.lib.find(id).cloned().or_else(|| ctx.lib.songs.first().cloned()).expect("songs");
@@ -95,6 +95,10 @@ pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
             }
             "auto" => (r.d.mods.auto, r.d.new_best) = (true, false),
             "fc" => (r.d.full_combo, r.d.counts) = (true, [301, 19, 0, 0]),
+            "ap" => {
+                (r.d.full_combo, r.d.counts, r.d.grade, r.d.accuracy) = (true, [320, 0, 0, 0], "SS".into(), 1.0);
+                (r.d.score, r.d.max_combo) = (12_345_678, 320);
+            }
             "tutorial" => r.d.tutorial = true,
             "rank" => {
                 let res = crate::online::types::ScoreResult { rank: Some(12), previous_rank: Some(40), new_best: true, ..Default::default() };
