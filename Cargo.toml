@@ -7,6 +7,11 @@ description = "Toki - a one-paddle rhythm game"
 homepage = "https://klokwark.com"
 publish = false
 
+[features]
+# Playtest builds (the "build" workflow): songs that aren't on the song server yet ship inside
+# the binary (see playtest/README.md). Never enabled for releases.
+playtest = []
+
 [dependencies]
 macroquad = { version = "0.4", default-features = false }
 cpal = "0.16"

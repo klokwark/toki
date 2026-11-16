@@ -25,6 +25,7 @@ mod icon;
 mod logo;
 mod menu_loop;
 mod online;
+mod playtest;
 mod scenes;
 mod settings;
 mod share;
@@ -373,6 +374,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
     let mut cursor_shown = true;
     icon::set_dock_icon();
     update::cleanup_old();
+    playtest::install();
     let mut ctx = Ctx::new();
     if rec.is_none() {
         ctx.prepare_loading_music();

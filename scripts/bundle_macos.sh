@@ -22,12 +22,12 @@ rm -rf "$APP" dist/toki
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 if [ "$NATIVE" = 1 ]; then
-  cargo build --profile dist
+  cargo build --profile dist ${TOKI_FEATURES:+--features "$TOKI_FEATURES"}
   cp target/dist/toki dist/toki
 else
   rustup target add x86_64-apple-darwin aarch64-apple-darwin >/dev/null
   for t in x86_64-apple-darwin aarch64-apple-darwin; do
-    MACOSX_DEPLOYMENT_TARGET=10.15 cargo build --profile dist --target "$t"
+    MACOSX_DEPLOYMENT_TARGET=10.15 cargo build --profile dist --target "$t" ${TOKI_FEATURES:+--features "$TOKI_FEATURES"}
   done
   lipo -create -output dist/toki \
     target/x86_64-apple-darwin/dist/toki \

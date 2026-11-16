@@ -1,42 +1,34 @@
 #!/usr/bin/env python3
-"""Word-timed lyrics from lyrics.txt ([Section] tags) + openai-whisper word timestamps.
+"""Word-timed lyrics from lyrics.txt ([Section] tags) + whisper word timestamps.
 
-usage: lyrics_whisper_words.py <song_dir> <work_dir>
+usage: lyrics_whisper_words.py prepare <song_dir> <work_dir> [<model_dir>]   (slow, needs torch)
+       lyrics_whisper_words.py build <song_dir> <work_dir>                   (pure Python)
 
-<work_dir> holds what the whisper pass produced on the separated vocal stem (see the
-recipe at the end of this docstring):
-  align.json    stable-ts forced alignment of the lyric text (whisper large-v3): [{t, e, w, p}]
-  large.json    openai-whisper large-v3 transcribe(word_timestamps=True) result
-  medium.json   (optional) the same with medium.en
-  fixes.json    (optional) {"<line index>": [[t, e], ...]} hand-placed words (ad-libs whisper
-                cannot read, placed on vocal-stem onsets); "_note" keys are ignored
-  onsets.json   (optional) {"onsets": [t, ...]} vocal-stem onsets, only for the report
-Writes <song_dir>/lyrics.words.json ([{t, e, w, l, s, b?}], l = index of the non-empty .lrc
-line, s = section, b = backing line in parentheses) and "<artist> - <title>.lrc" (one stamp
-per lyric line + an empty stamp where the voice rests > 2.5 s). Prints statistics only.
-
-Timing per word, best first:
-  1. "whisper": the forced alignment where it is confident (p >= 0.5) or where the free
-     transcription heard the same word at the same place; else the free transcription
-     (large, then medium minus its measured lag), never a segment's first word (whisper
-     stretches those back to the end of the previous segment).
-  2. "borrowed": repeated lines (same words anywhere in the song: choruses, refrains, the
-     bridge/outro, echoed backing lines) share timing. Their offsets are whole bars (from
-     song.json bpm/offset) chosen by vote; a word gets the median of its other instances
-     when it has no reading, or when 2+ others agree and it is > 0.25 s off.
-  3. "whisper-low": the forced alignment's low-confidence time if it still fits between
-     its neighbours.
-  4. "interp": syllable-weighted interpolation between known neighbours.
-
-Recipe (CPU, ~20 min for a 3 min song; Python 3.12 venv):
+prepare (CPU, ~25 min for a 3 min song; Python 3.12 venv with
   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-  pip install demucs openai-whisper stable-ts soundfile
-  vocals: demucs.hf.load_safetensors_model(hf_hub_download("adefossez/HTDemucs-ft",
-          "04573f0d.safetensors")) + demucs.apply.apply_model -> vocals.wav -> 16 kHz mono
-  whisper.load_model("large-v3").transcribe(v16k, language="en", word_timestamps=True,
-          condition_on_previous_text=False)                       -> large.json
-  stable_whisper.load_model("large-v3").align(v16k, lyric_text, language="en",
-          original_split=True) -> [{t, e, w, p}] per word         -> align.json
+  pip install demucs openai-whisper stable-ts soundfile scipy)
+writes into <work_dir>:
+  vocals.wav / vocals16k.wav  vocal stem (htdemucs_ft vocals model, safetensors from Hugging Face)
+  onsets.json                 SuperFlux onsets of the vocal stem
+  large.json / medium.json    openai-whisper large-v3 / medium.en transcribe(word_timestamps=True)
+  align.json / align_medium.json  stable-ts forced alignment of the lyric text: [{t, e, w, p}]
+
+build writes <song_dir>/lyrics.words.json ([{t, e, w, l, s, b?}]: l = index of the non-empty
+.lrc line, s = section, b = backing line in parentheses) and "<artist> - <title>.lrc" (one
+stamp per lyric line + an empty stamp where the voice rests > 2.5 s). Prints statistics only.
+
+Timing per word ("src" in the statistics):
+  whisper      every whisper reading of the word (both forced alignments, both transcriptions;
+               medium's constant lag measured and removed; a transcription segment's first
+               word only after a pause) votes, weighted by its probability; repeated lines
+               (choruses, refrains, bridge/outro, echoes: same words, offset by whole bars of
+               song.json's bpm) pool their readings, so a misplaced word in one repeat follows
+               the others. Near-ties go to the reading nearer a vocal onset.
+  borrowed     no usable reading of its own: the pooled time of the same word in a repeat
+  whisper-low  a weak reading that still fits between its neighbours
+  interp       syllable interpolation inside the line
+  fixed        placed by hand on vocal-stem onsets (FIXES below / <work_dir>/fixes.json):
+               ad-libs whisper cannot read
 """
 import bisect
 import difflib
@@ -46,6 +38,24 @@ import os
 import re
 import statistics
 import sys
+
+# Hand placements per song folder: {"<line>": [[t, e], ...] for every word of the line,
+# "<line>.<word>": [t, e or null]}. Times from the vocal stem's onsets/energy.
+FIXES = {
+    "south-arcade-splitscreen": {
+        # "(Oh-ah-oh, oh-ah-oh)": a melisma whisper hears as "ooh-ah-ah"; two vocal swells
+        "0": [[0.37, 3.66], [4.18, 6.5]],
+        # "Kee-": the stutter syllable at 14.6 that whisper folds into "keeps" (14.82)
+        "3.0": [14.6, None],
+        # refrain 1 "Bet": whisper pools it onto the "bet" of "I bet" (+0.25 s) in the later refrains
+        "14.0": [48.37, None],
+        # "(But, but, but, yeah)": four held vocal-chop swells whisper hears as "bye"/"why"
+        "45": [[131.48, 133.8], [134.89, 137.2], [138.65, 141.16], [142.36, 142.9]],
+        # the "Oh," pickups: whisper's forced alignment glues them to the previous phrase
+        "46.0": [143.08, 143.86],
+        "52.0": [174.53, 174.8],
+    },
+}
 
 # ------------------------------------------------------------------ lyrics
 
@@ -221,10 +231,10 @@ def lcs_pairs(a, b):
     return out
 
 
-# ------------------------------------------------------------------ main
+# ------------------------------------------------------------------ build
 
 
-def main(song, work):
+def build(song, work):
     lines = read_lyrics(f"{song}/lyrics.txt")
     lw = flat_words(lines)
     n = len(lw)
@@ -234,7 +244,9 @@ def main(song, work):
     FM = forced(lw, f"{work}/align_medium.json") if os.path.exists(f"{work}/align_medium.json") else [None] * n
     A = align(lw, whisper_words(f"{work}/large.json"))
     M = align(lw, whisper_words(f"{work}/medium.json")) if os.path.exists(f"{work}/medium.json") else [None] * n
-    fixes = json.load(open(f"{work}/fixes.json")) if os.path.exists(f"{work}/fixes.json") else {}
+    fixes = dict(FIXES.get(os.path.basename(os.path.normpath(song)), {}))
+    if os.path.exists(f"{work}/fixes.json"):
+        fixes.update(json.load(open(f"{work}/fixes.json")))
     fixes = {k: v for k, v in fixes.items() if not k.startswith("_")}
     onsets = sorted(json.load(open(f"{work}/onsets.json"))["onsets"]) if os.path.exists(f"{work}/onsets.json") else []
 
@@ -256,7 +268,8 @@ def main(song, work):
 
     # ---- 1. whisper readings of every word, weighted by kind and probability:
     # F forced alignment (large), FM forced alignment (medium, lag removed), A / M free
-    # transcriptions (large / medium); a transcription's segment-first word is never used.
+    # transcriptions (large / medium; "s" = a misheard word in the right place); a
+    # transcription segment's first word only counts after a pause.
     C = []
     for k in range(n):
         c = []  # (t, e, weight, kind)
@@ -315,7 +328,7 @@ def main(song, work):
                 T[k], E[k], src[k], trust[k] = t, e, "fixed", 99.0
 
     def clean():
-        # two readings of one line closer than 80 ms: keep the more trusted one
+        # two readings of one line closer than 75 ms: keep the more trusted one
         for k in range(1, n):
             if same_line[k] and T[k] is not None and T[k - 1] is not None and T[k] - T[k - 1] < 0.075:
                 q = k if trust[k] <= trust[k - 1] else k - 1
@@ -598,5 +611,103 @@ def main(song, work):
         print(f"  {li:2d} {lines[li]['sec'][:9]:<9} {T[ks[0]]:7.2f} - {out[ks[-1]]['e']:7.2f}  {tag}")
 
 
+# ------------------------------------------------------------------ prepare (the whisper pass)
+
+
+def lyric_text(song):
+    return "\n".join(l["text"].replace("(", "").replace(")", "") for l in read_lyrics(f"{song}/lyrics.txt"))
+
+
+def superflux(wav, out):
+    """SuperFlux-style onsets (log-mel 100 Hz-4 kHz, frequency max-filter, 10 ms hop)."""
+    import numpy as np
+    import soundfile as sf
+    from scipy.ndimage import maximum_filter1d
+
+    x, sr = sf.read(wav, dtype="float32")
+    if x.ndim > 1:
+        x = x.mean(1)
+    hop, win = int(sr * 0.01), 2048
+    n = (len(x) - win) // hop
+    fr = np.lib.stride_tricks.as_strided(x, shape=(n, win), strides=(x.strides[0] * hop, x.strides[0]))
+    spec = np.abs(np.fft.rfft(fr * np.hanning(win).astype(np.float32), axis=1))
+    freqs = np.fft.rfftfreq(win, 1 / sr)
+    mel = lambda f: 2595 * np.log10(1 + f / 700)  # noqa: E731
+    edges = 700 * (10 ** (np.linspace(mel(100), mel(4000), 62) / 2595) - 1)
+    fb = np.zeros((60, len(freqs)), dtype=np.float32)
+    for i in range(60):
+        lo, c, hi = edges[i], edges[i + 1], edges[i + 2]
+        fb[i] = np.clip(np.minimum((freqs - lo) / (c - lo), (hi - freqs) / (hi - c)), 0, None)
+    m = np.log10(1 + spec @ fb.T)
+    mf = maximum_filter1d(m, 3, axis=1)
+    flux = np.zeros(n)
+    flux[2:] = np.maximum(0, m[2:] - mf[:-2]).sum(1)
+    flux /= np.percentile(flux, 99) + 1e-9
+    rdb = 20 * np.log10(np.sqrt((fr ** 2).mean(1)) + 1e-9)
+    rdb -= np.percentile(rdb, 99.5)
+    on = []
+    for i in range(10, n - 10):
+        if flux[i] < flux[i - 3:i + 4].max():
+            continue
+        if flux[i] >= flux[max(0, i - 10):i + 7].mean() + 0.12 and rdb[min(n - 1, i + 4)] > -30 and (not on or i - on[-1] >= 5):
+            on.append(i)
+    json.dump({"onsets": [round((i * hop + win / 2) / sr, 3) for i in on]}, open(out, "w"))
+
+
+def prepare(song, work, mdir):
+    import subprocess
+
+    import numpy as np
+    import soundfile as sf
+    import torch
+
+    torch.set_num_threads(os.cpu_count() or 4)
+    os.makedirs(work, exist_ok=True)
+    meta = json.load(open(f"{song}/song.json"))
+    if not os.path.exists(f"{work}/vocals16k.wav"):
+        from demucs.apply import apply_model
+        from demucs.hf import load_safetensors_model
+        from huggingface_hub import hf_hub_download
+
+        model = load_safetensors_model(hf_hub_download("adefossez/HTDemucs-ft", "04573f0d.safetensors"))
+        model.eval()
+        sr = model.samplerate
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{song}/{meta.get('audio', 'audio.mp3')}", "-f", "f32le",
+                              "-ac", "2", "-ar", str(sr), "-"], check=True, capture_output=True).stdout
+        wav = torch.from_numpy(np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).T.copy())
+        ref = wav.mean(0)
+        with torch.no_grad():
+            y = apply_model(model, ((wav - ref.mean()) / ref.std())[None], shifts=1, split=True, overlap=0.25)[0]
+        voc = (y[model.sources.index("vocals")] * ref.std() + ref.mean()).numpy().T
+        sf.write(f"{work}/vocals.wav", voc, sr, subtype="FLOAT")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{work}/vocals.wav", "-ac", "1", "-ar", "16000",
+                        f"{work}/vocals16k.wav"], check=True)
+    if not os.path.exists(f"{work}/onsets.json"):
+        superflux(f"{work}/vocals.wav", f"{work}/onsets.json")
+    v16, _ = sf.read(f"{work}/vocals16k.wav", dtype="float32")
+    text = lyric_text(song)
+    for name, tag in (("large-v3", "large"), ("medium.en", "medium")):
+        if not os.path.exists(f"{work}/{tag}.json"):
+            import whisper
+
+            model = whisper.load_model(name, download_root=mdir, device="cpu")
+            res = model.transcribe(v16, language="en", word_timestamps=True, condition_on_previous_text=False, fp16=False)
+            json.dump(res, open(f"{work}/{tag}.json", "w"))
+        out = f"{work}/align.json" if tag == "large" else f"{work}/align_medium.json"
+        if not os.path.exists(out):
+            import stable_whisper
+
+            model = stable_whisper.load_model(name, download_root=mdir, device="cpu")
+            res = model.align(v16, text, language="en", original_split=True, fast_mode=False)
+            json.dump([{"t": round(w.start, 3), "e": round(w.end, 3), "w": w.word, "p": round(float(w.probability or 0), 3)}
+                       for sg in res.segments for w in sg.words], open(out, "w"))
+        print(f"{name}: done", flush=True)
+
+
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    if len(sys.argv) >= 4 and sys.argv[1] == "prepare":
+        prepare(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)
+    elif len(sys.argv) == 4 and sys.argv[1] == "build":
+        build(sys.argv[2], sys.argv[3])
+    else:
+        sys.exit(__doc__)

@@ -18,7 +18,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          cargo build --profile dist
+          cargo build --profile dist --features playtest
           New-Item -ItemType Directory -Force -Path pkg | Out-Null
           Copy-Item target/dist/toki.exe pkg/Toki.exe
       - uses: actions/upload-artifact@v4
@@ -38,7 +38,7 @@ jobs:
         run: cargo test
       - name: Build universal Toki.app + Toki.dmg
         run: |
-          scripts/bundle_macos.sh
+          TOKI_FEATURES=playtest scripts/bundle_macos.sh
           scripts/sign_macos.sh
       - uses: actions/upload-artifact@v4
         with:
