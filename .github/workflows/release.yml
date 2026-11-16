@@ -11,6 +11,9 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # Or by hand: Actions -> release -> Run workflow (releases the Cargo.toml version from the
+  # chosen branch and creates the vX.Y.Z tag itself).
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -37,9 +40,17 @@ jobs:
       - name: Tag must match Cargo.toml
         id: v
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          VER="${TAG#v}"
           CARGO=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            TAG="v$CARGO"
+            if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              echo "::error::$TAG is already released - bump the version in Cargo.toml first."
+              exit 1
+            fi
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          VER="${TAG#v}"
           if [ "$VER" != "$CARGO" ]; then
             echo "::error::Tag $TAG does not match the Cargo.toml version $CARGO - bump Cargo.toml or retag."
             exit 1
@@ -52,9 +63,8 @@ jobs:
       - name: Release notes (tag annotation, else CHANGELOG.md section)
         run: |
           TAG="${{ steps.v.outputs.tag }}"; VER="${{ steps.v.outputs.version }}"
-          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           : > notes.md
-          if [ "$(git cat-file -t "$TAG")" = tag ]; then
+          if git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null && [ "$(git cat-file -t "$TAG")" = tag ]; then
             git tag -l --format='%(contents)' "$TAG" | sed '/-----BEGIN PGP SIGNATURE-----/,$d' > notes.md
           fi
           if [ ! -s notes.md ] && [ -f CHANGELOG.md ]; then
@@ -207,6 +217,7 @@ jobs:
           repository: ${{ steps.s.outputs.repo }}
           token: ${{ vars.RELEASES_REPO != '' && secrets.RELEASES_TOKEN || github.token }}
           tag_name: ${{ needs.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: ${{ steps.s.outputs.name }}
           body_path: dist/notes.md
           prerelease: ${{ steps.s.outputs.prerelease }}
