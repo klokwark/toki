@@ -1177,6 +1177,11 @@ impl Game {
         if let Some(back) = self.return_to.take() {
             return Some(back);
         }
+        // Nothing was judged: the song never really played. No results screen, nothing saved,
+        // nothing uploaded (an empty run would read as 100% / SS with 0 points).
+        if self.judged == 0 {
+            return Some(Box::new(super::select::Select::new(ctx)));
+        }
         let total = self.notes.len() as u32;
         let full_combo = !failed && self.counts[3] == 0 && self.judged >= total && total > 0;
         let grade = self.grade(failed);
@@ -2244,7 +2249,10 @@ impl Scene for Game {
 
         // Clear.
         let all_done = self.first >= self.notes.len();
-        if (all_done && tj > self.end_time - 0.2) || ctx.audio.music_finished() || (self.chart.end.is_some() && tj > self.end_time) {
+        // `music_finished` is about the last track played: before this run started its own
+        // music that is still the previous one (a song that just ended, a menu preview), which
+        // would "clear" an empty run during the lead-in (klokwark/toki#1).
+        if song_over(all_done && tj > self.end_time - 0.2, self.started, ctx.audio.music_finished(), self.chart.end.is_some() && tj > self.end_time) {
             self.phase = Phase::Cleared(0.0);
             if self.tutorial {
                 ctx.audio.stop_music(2.0);
@@ -3443,8 +3451,14 @@ impl Scene for LoadThenPlay {
     }
 }
 
+/// Has the song ended? The music running out only counts once this run started its own music
+/// (before that `music_finished` still describes whatever played last).
+fn song_over(notes_done: bool, started: bool, music_finished: bool, chart_end_passed: bool) -> bool {
+    notes_done || (started && music_finished) || chart_end_passed
+}
+
 /// True the first time only: a run ends once, however many frames still ask.
-fn claim_end(finished: &mut bool) -> bool {
+pub(super) fn claim_end(finished: &mut bool) -> bool {
     !std::mem::replace(finished, true)
 }
 
@@ -3475,6 +3489,17 @@ mod finish_tests {
         // A restart is a fresh Game: its run can end again.
         let mut fresh = false;
         assert!(claim_end(&mut fresh));
+    }
+
+    /// klokwark/toki#1: RETRY right after a clear started a run whose lead-in saw the previous
+    /// song's "music finished" and cleared with nothing judged.
+    #[test]
+    fn the_last_songs_end_doesnt_clear_a_new_run() {
+        use super::song_over;
+        assert!(!song_over(false, false, true, false), "lead-in: the old track ending means nothing");
+        assert!(song_over(false, true, true, false), "this run's music ran out: over");
+        assert!(song_over(true, false, false, false));
+        assert!(song_over(false, false, false, true));
     }
 }
 

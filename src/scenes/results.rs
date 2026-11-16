@@ -43,6 +43,13 @@ pub struct Results {
     sfx_step: u8,
     /// SAVE CARD: the shareable result card (src/share.rs).
     share: crate::share::Share,
+    /// RETRY / NEXT handed over the next scene (this one keeps updating under the transition).
+    left: bool,
+}
+
+/// Only runs where something was judged are saved or sent (an empty run is not a clear).
+pub fn uploadable(counts: &[u32; 4]) -> bool {
+    counts.iter().sum::<u32>() > 0
 }
 
 /// Debug entry for `--shot results`.
@@ -122,12 +129,15 @@ impl Results {
         ctx.preview(&e);
         let (upload, upload_job) = Self::start_upload(ctx, &d, may_upload);
         let share = crate::share::Share::new(ctx);
-        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0, share }
+        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0, share, left: false }
     }
 
     /// AUTO and NO FAIL runs are never uploaded (MIRROR is fine); failed runs are, unranked.
     fn start_upload(ctx: &mut Ctx, d: &ResultData, may_upload: bool) -> (Upload, Option<Job<(Outcome, usize)>>) {
         if !may_upload || d.tutorial || ctx.recording {
+            return (Upload::Skipped(None), None);
+        }
+        if !uploadable(&d.counts) {
             return (Upload::Skipped(None), None);
         }
         if d.mods.auto {
@@ -225,7 +235,10 @@ impl Scene for Results {
             ctx.fx.ring(c, 80.0, 560.0, 0.8, WHITE, 8.0);
             ctx.fx.shake(0.3);
         }
-        if (is_key_pressed(KeyCode::R) || self.retry) && !self.d.tutorial {
+        if self.left {
+            return None;
+        }
+        if (is_key_pressed(KeyCode::R) || self.retry) && !self.d.tutorial && super::game::claim_end(&mut self.left) {
             self.retry = false;
             ctx.stop_preview(0.2);
             // Same as PLAY in song select: the loading loop carries over to the READY card.
@@ -254,6 +267,7 @@ impl Scene for Results {
                 }
                 return None;
             }
+            self.left = true;
             return Some(Box::new(super::select::Select::new(ctx)));
         }
         None
@@ -517,5 +531,25 @@ impl Results {
                 draw::text_t(g, F::UiBold, &m, x, y, 15.0, 0.16, alpha(TEXT_DIM, k), Align::Center);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::uploadable;
+
+    #[test]
+    fn empty_runs_are_never_sent() {
+        assert!(!uploadable(&[0, 0, 0, 0]));
+        assert!(uploadable(&[0, 0, 0, 1]), "all misses is still a real (failed) run");
+        assert!(uploadable(&[261, 31, 21, 7]));
+    }
+
+    /// RETRY held / clicked again while the transition still shows the results: one new Game.
+    #[test]
+    fn retry_builds_one_game() {
+        let mut left = false;
+        let games = (0..30).filter(|_| crate::scenes::game::claim_end(&mut left)).count();
+        assert_eq!(games, 1);
     }
 }
