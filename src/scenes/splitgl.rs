@@ -235,7 +235,7 @@ uniform vec4 light;
 uniform vec4 pc;
 uniform vec4 base;
 uniform vec4 tip;
-uniform vec4 anim;
+uniform vec4 look;
 void main() {
     float k = v_ka.x;
     float a = v_ka.y;
@@ -258,7 +258,7 @@ void main() {
     float al = (0.2 + 0.36 * k) * (0.8 + 0.08 * v_sr.y) * (0.8 + 0.2 * barbs);
     al = clamp(al + spec * 0.35 + edge * 0.16 + rachis * 0.14, 0.0, 1.0);
     al *= 1.0 - smoothstep(0.93, 1.0, k) * 0.5;
-    gl_FragColor = vec4(c * anim.z, al * anim.w);
+    gl_FragColor = vec4(c * look.z, al * look.w);
 }
 "#;
 
@@ -306,6 +306,8 @@ struct WingU {
     pc: Vec4,
     base: Vec4,
     tip: Vec4,
+    /// Fragment stage: brightness (z) and alpha (w). Kept apart from `anim` (vertex stage).
+    look: Vec4,
 }
 
 fn ud(names: &[(&str, UniformType)]) -> UniformBlockLayout {
@@ -490,7 +492,8 @@ fn wing_mesh(feathers: &[FeatherDef]) -> (Vec<f32>, Vec<u16>) {
 }
 
 impl Gpu {
-    pub fn new(feathers: &[FeatherDef]) -> Gpu {
+    /// Err when a shader doesn't build on this GPU (the theme then draws without the 3D world).
+    pub fn new(feathers: &[FeatherDef]) -> Result<Gpu, String> {
         let gl = unsafe { get_internal_gl() };
         let ctx = gl.quad_context;
         let alpha = BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::OneMinusValue(BlendValue::SourceAlpha));
@@ -498,20 +501,20 @@ impl Gpu {
         let f3 = |n: &'static str| VertexAttribute::new(n, VertexFormat::Float3);
         let base_attrs = [f3("in_pos"), f3("in_nrm"), VertexAttribute::new("in_uv", VertexFormat::Float2)];
         let shader = |ctx: &mut dyn RenderingBackend, vs: &str, fs: &str, u: UniformBlockLayout, images: &[&str]| {
-            ctx.new_shader(ShaderSource::Glsl { vertex: vs, fragment: fs }, ShaderMeta { uniforms: u, images: images.iter().map(|s| s.to_string()).collect() }).unwrap_or_else(|e| panic!("splitscreen shader: {e:?}"))
+            ctx.new_shader(ShaderSource::Glsl { vertex: vs, fragment: fs }, ShaderMeta { uniforms: u, images: images.iter().map(|s| s.to_string()).collect() }).map_err(|e| format!("{e:?}"))
         };
         let (m4, v4) = (UniformType::Mat4, UniformType::Float4);
-        let lit_sh = shader(ctx, LIT_VS, LIT_FS, ud(&[("mvp", m4), ("model", m4), ("key", v4), ("rim", v4), ("tint", v4), ("fog", v4), ("eye", v4), ("extra", v4)]), &["tex"]);
+        let lit_sh = shader(ctx, LIT_VS, LIT_FS, ud(&[("mvp", m4), ("model", m4), ("key", v4), ("rim", v4), ("tint", v4), ("fog", v4), ("eye", v4), ("extra", v4)]), &["tex"])?;
         let lit = ctx.new_pipeline(&[BufferLayout::default()], &base_attrs, lit_sh, PipelineParams { depth_test: Comparison::LessOrEqual, depth_write: true, cull_face: CullFace::Nothing, ..Default::default() });
         let lit_add = ctx.new_pipeline(&[BufferLayout::default()], &base_attrs, lit_sh, PipelineParams { depth_test: Comparison::LessOrEqual, depth_write: false, color_blend: Some(alpha), cull_face: CullFace::Nothing, ..Default::default() });
         let head = "#version 100\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n";
         let sky_fs = format!("{head}{EQUIRECT}{SKY_FS_MAIN}");
-        let sky_sh = shader(ctx, SKY_VS, &sky_fs, ud(&[("mvp", m4), ("grade", v4), ("lift", v4), ("params", v4)]), &["sky"]);
+        let sky_sh = shader(ctx, SKY_VS, &sky_fs, ud(&[("mvp", m4), ("grade", v4), ("lift", v4), ("params", v4)]), &["sky"])?;
         let sky_pipe = ctx.new_pipeline(&[BufferLayout::default()], &base_attrs, sky_sh, PipelineParams { depth_test: Comparison::Always, depth_write: false, cull_face: CullFace::Nothing, ..Default::default() });
         let floor_fs = format!("{head}{EQUIRECT}{FLOOR_FS_MAIN}");
-        let floor_sh = shader(ctx, FLOOR_VS, &floor_fs, ud(&[("mvp", m4), ("grade", v4), ("params", v4), ("eye", v4), ("p1", v4), ("p2", v4), ("anim", v4), ("fog", v4)]), &["sky"]);
+        let floor_sh = shader(ctx, FLOOR_VS, &floor_fs, ud(&[("mvp", m4), ("grade", v4), ("params", v4), ("eye", v4), ("p1", v4), ("p2", v4), ("anim", v4), ("fog", v4)]), &["sky"])?;
         let floor_pipe = ctx.new_pipeline(&[BufferLayout::default()], &base_attrs, floor_sh, PipelineParams { depth_test: Comparison::LessOrEqual, depth_write: true, color_blend: Some(alpha), cull_face: CullFace::Nothing, ..Default::default() });
-        let wing_sh = shader(ctx, WING_VS, WING_FS, ud(&[("mvp", m4), ("wing", v4), ("anim", v4), ("eye", v4), ("light", v4), ("pc", v4), ("base", v4), ("tip", v4)]), &[]);
+        let wing_sh = shader(ctx, WING_VS, WING_FS, ud(&[("mvp", m4), ("wing", v4), ("anim", v4), ("eye", v4), ("light", v4), ("pc", v4), ("base", v4), ("tip", v4), ("look", v4)]), &[])?;
         let wing_attrs = [f3("in_pos"), f3("in_nrm"), VertexAttribute::new("in_uv", VertexFormat::Float2), VertexAttribute::new("in_info", VertexFormat::Float4)];
         let wing_pipe = ctx.new_pipeline(&[BufferLayout::default()], &wing_attrs, wing_sh, PipelineParams { depth_test: Comparison::LessOrEqual, depth_write: false, color_blend: Some(alpha), cull_face: CullFace::Nothing, ..Default::default() });
         let _ = add;
@@ -534,7 +537,7 @@ impl Gpu {
         let (wv, wi) = wing_mesh(feathers);
         let wing = upload(ctx, &wv, &wi);
         let white = ctx.new_texture_from_rgba8(1, 1, &[255, 255, 255, 255]);
-        Gpu { lit, lit_add, sky_pipe, floor_pipe, wing_pipe, models, sky_tex, sphere, floor, wing, white }
+        Ok(Gpu { lit, lit_add, sky_pipe, floor_pipe, wing_pipe, models, sky_tex, sphere, floor, wing, white })
     }
 
     fn grade(f: &Frame) -> (Vec4, Vec4) {
@@ -625,12 +628,13 @@ impl Gpu {
             ctx.apply_uniforms(UniformsSource::table(&WingU {
                 mvp: f.view_proj,
                 wing: vec4(*s, rz, fold, if mirror { -1.0 } else { 1.0 }),
-                anim: vec4(f.time, f.kick, 0.78 + 0.22 * f.color_amt, if mirror { 0.2 } else { 1.0 }),
+                anim: vec4(f.time, f.kick, 0.0, 0.0),
                 eye: f.eye.extend(1.0),
                 light: f.light.extend(1.0),
                 pc: vec4(pc.r, pc.g, pc.b, 1.0),
                 base: vec4(b.r, b.g, b.b, 1.0),
                 tip: vec4(f.wing_tip.r, f.wing_tip.g, f.wing_tip.b, 1.0),
+                look: vec4(0.0, 0.0, 0.78 + 0.22 * f.color_amt, if mirror { 0.2 } else { 1.0 }),
             }));
             ctx.draw(0, self.wing.n, 1);
         }

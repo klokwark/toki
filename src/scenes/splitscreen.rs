@@ -691,7 +691,8 @@ pub struct SplitLayer {
     /// Slam word impact (camera punch), 1 on a new chorus word.
     slam: f32,
     last_slam: usize,
-    gpu: super::splitgl::Gpu,
+    /// None when the 3D world couldn't start on this GPU (logged; plain sky instead).
+    gpu: Option<super::splitgl::Gpu>,
     motes: Vec<Mote>,
     rng: Rng,
     mat_add: Material,
@@ -764,7 +765,13 @@ impl SplitLayer {
                     .iter()
                     .map(|f| super::splitgl::FeatherDef { base: f.base, dir: f.dir, len: f.len, width: f.width, row: f.row as f32, seed: f.seed })
                     .collect();
-                super::splitgl::Gpu::new(&fs)
+                match super::splitgl::Gpu::new(&fs) {
+                    Ok(g) => Some(g),
+                    Err(e) => {
+                        elog!("[splitscreen] 3D world off: {e}");
+                        None
+                    }
+                }
             },
             motes: Vec::new(),
             rng: Rng::new(0x5_1717),
@@ -1344,7 +1351,13 @@ impl SplitLayer {
             wing_tip: mix(CYAN, ICE, 0.6),
             light: vec3((self.t as f32 * 0.4).sin() * 6.0, 14.0, 8.0),
         };
-        self.gpu.draw(rt.render_pass.raw_miniquad_id(), &frame, &self.scene_models());
+        if let Some(gpu) = &self.gpu {
+            gpu.draw(rt.render_pass.raw_miniquad_id(), &frame, &self.scene_models());
+        } else {
+            set_camera(&crate::gfx::rt_cam(rt, g.vw, g.vh));
+            clear_background(NAVY);
+            draw::grad_v(Rect::new(0.0, 0.0, g.vw, g.vh), hex(0x050b24), DEEP);
+        }
         // ---- Light on top (macroquad batches, depth-tested against the GPU pass).
         set_camera(&cam);
         let (right, upv) = rig.basis();
