@@ -358,7 +358,12 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             ctx.recording = true;
             // TOKI_REC_PORTRAIT=1: a 9:16 capture (1080x1920) for TikTok / Reels / Shorts
             let portrait = std::env::var("TOKI_REC_PORTRAIT").is_ok();
-            let (cw, ch) = if portrait { (1080, 1920) } else { (1920, 1080) };
+            // TOKI_REC_SIZE=3072x1728: another 16:9 size (key art / banners at full sharpness)
+            let size = std::env::var("TOKI_REC_SIZE").ok().and_then(|v| {
+                let (w, h) = v.split_once('x')?;
+                Some((w.trim().parse::<u32>().ok()?.clamp(320, 7680), h.trim().parse::<u32>().ok()?.clamp(180, 4320)))
+            });
+            let (cw, ch) = if portrait { (1080, 1920) } else { size.unwrap_or((1920, 1080)) };
             let cap = render_target(cw, ch);
             cap.texture.set_filter(FilterMode::Linear);
             ctx.gfx.capture = Some(cap);
@@ -453,7 +458,11 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
         scene.draw_bg(&mut ctx);
         ctx.gfx.end_scene();
         ctx.gfx.begin_ui();
-        scene.draw(&mut ctx);
+        // TOKI_REC_CLEAN=1: recordings without the HUD (score, streak, song card, judgements),
+        // just the stage, for banners and key art.
+        if !(ctx.recording && std::env::var("TOKI_REC_CLEAN").is_ok()) {
+            scene.draw(&mut ctx);
+        }
         ctx.draw_transition();
         dev::DevConsole::draw(&mut ctx);
         let want_cursor = scene.show_cursor();

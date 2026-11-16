@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- YouTube channel banner, 2560x1440. Render: node branding/youtube/render.js
+     stage.png: TOKI_REC_CLEAN=1 TOKI_REC_SIZE=3072x1728 TOKI_REC_START=123.5 toki --record desmeon-hellcat 3 <out>, frame at 3.8 s.
+     Everything that must show on every device sits inside the
+     1546x423 safe area in the middle (x 507..2053, y 508..931). -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Chakra Petch"; font-weight: 700; src: url("../../assets/fonts/ChakraPetch-Bold.ttf"); }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 2560px; height: 1440px; overflow: hidden; background: #07060f; }
+  .stage { position: relative; width: 2560px; height: 1440px; overflow: hidden; }
+  /* real in-game render (Hellcat, expert), 3072x1728, no HUD */
+  .shot { position: absolute; left: -130px; top: -200px; width: 3072px; filter: saturate(1.12) contrast(1.05); }
+  .fade { position: absolute; inset: 0;
+    background:
+      radial-gradient(620px 300px at 905px 715px, rgba(7,6,15,0.88) 0%, rgba(7,6,15,0.7) 55%, rgba(7,6,15,0) 100%),
+      radial-gradient(1500px 900px at 50% 50%, transparent 60%, rgba(4,3,10,0.6) 100%); }
+  .logo { position: absolute; left: 565px; top: 556px; width: 690px; filter: drop-shadow(0 14px 34px rgba(124,77,255,0.6)); }
+  .url {
+    position: absolute; left: 602px; top: 838px;
+    font: 700 34px/1 "Chakra Petch"; letter-spacing: 0.26em; color: #f2f0ff;
+    padding: 12px 22px; border: 2px solid rgba(242,240,255,0.55); border-radius: 9px;
+    background: rgba(18,12,42,0.72);
+  }
+  /* QA only: safe-area outline (set ?guides) */
+  .guide { display: none; position: absolute; border: 3px dashed #0f0; }
+  body.guides .guide { display: block; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <img class="shot" src="stage.png">
+  <div class="fade"></div>
+  <img class="logo" src="../../website/assets/logo.svg">
+  <div class="url">TOKIGAME.COM</div>
+  <div class="guide" style="left:507px;top:508px;width:1546px;height:423px"></div>
+  <div class="guide" style="left:0;top:508px;width:2560px;height:423px;border-color:#ff0"></div>
+</div>
+<script>if (location.search.includes("guides")) document.body.classList.add("guides");</script>
+</body>
+</html>
