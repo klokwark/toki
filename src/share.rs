@@ -813,6 +813,11 @@ impl Share {
         Share { state: State::Idle, job: None, notice: None, clicked: false, open_clicked: false, done_t: 99.0 }
     }
 
+    /// Save a card as if C was pressed (QA).
+    pub fn request(&mut self) {
+        self.clicked = true;
+    }
+
     fn saved_path(&self) -> Option<&Path> {
         self.notice.as_ref().and_then(|n| n.result.as_ref().ok()).map(|p| p.as_path())
     }
