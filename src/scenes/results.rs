@@ -41,6 +41,8 @@ pub struct Results {
     retry: bool,
     /// Which results whooshes have played.
     sfx_step: u8,
+    /// SAVE CARD: the shareable result card (src/share.rs).
+    share: crate::share::Share,
 }
 
 /// Debug entry for `--shot results`.
@@ -94,7 +96,8 @@ impl Results {
         let e = d.entry.clone();
         ctx.preview(&e);
         let (upload, upload_job) = Self::start_upload(ctx, &d, may_upload);
-        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0 }
+        let share = crate::share::Share::new(ctx);
+        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0, share }
     }
 
     /// AUTO and NO FAIL runs are never uploaded (MIRROR is fine); failed runs are, unranked.
@@ -161,6 +164,12 @@ impl Scene for Results {
                 None => {}
             }
         }
+        // C / X: save the result card (waits briefly for the worldwide rank).
+        let online = match &self.upload {
+            Upload::Done(Outcome::Uploaded(r)) => Some(r),
+            _ => None,
+        };
+        self.share.update(ctx, &self.d, matches!(self.upload, Upload::Sending), online);
         let k = ease_out_cubic(clamp01((self.t - 0.45) / 1.5)) as f64;
         self.shown = self.d.score as f64 * k;
         // Recorded whooshes: panels sweeping in, then a heavy one whose peak is the grade stamp.
@@ -420,6 +429,8 @@ impl Scene for Results {
         if ui::next_button(&mut ctx.ui, &ctx.gfx, "NEXT", acc) {
             self.next_clicked = true;
         }
+        let sx = if self.d.tutorial { vw - 530.0 } else { vw - 744.0 };
+        self.share.draw(ctx, Rect::new(sx, vh - 82.0, 250.0, 52.0));
         let g = &ctx.gfx;
         if !self.d.tutorial {
             let rr = Rect::new(vw - 470.0, vh - 82.0, 190.0, 52.0);

@@ -22,6 +22,7 @@ mod menu_loop;
 mod online;
 mod scenes;
 mod settings;
+mod share;
 mod sfx;
 mod show;
 mod song;
