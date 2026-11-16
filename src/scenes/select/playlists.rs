@@ -452,6 +452,12 @@ impl Select {
             let d = draw::fit(g, F::UiSemi, &d, 14.0, 0.02, lw - tools_w - 40.0);
             draw::text_t(g, F::UiSemi, &d, lx + 34.0, y + 26.0, 14.0, 0.02, TEXT_FAINT, Align::Left);
         }
+        // Someone else's playlist: report it.
+        if let Some(pp) = p.as_ref().filter(|p| p.kind == "user" && !p.is_own()) {
+            if !pp.owner.as_ref().is_some_and(|o| crate::scenes::report::is_me(ctx, &o.username)) && ctx.ui.chip(&ctx.gfx, "pl_report", Rect::new(lx + lw - 120.0, y - 18.0, 120.0, 36.0), "REPORT", false, CORAL) {
+                self.acts.push(Act::Report);
+            }
+        }
         // Own playlist tools.
         let Some(p) = p.filter(|p| p.is_own()) else { return };
         let online = Self::online(ctx);

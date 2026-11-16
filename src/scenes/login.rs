@@ -40,6 +40,7 @@ enum Click {
     Forgot,
     Retry,
     Mute,
+    Terms,
 }
 
 pub struct Login {
@@ -223,6 +224,7 @@ impl Scene for Login {
                 self.say(format!("opened {shown} in your browser — come back here to log in"), ctx.stage.accent, Retry::None);
             }
             Some(Click::Forgot) => self.say("password reset is coming soon", ctx.stage.accent, Retry::None),
+            Some(Click::Terms) => online::open_in_browser(api::site_url("/terms")),
             Some(Click::Quit) => ctx.quit = true,
             Some(Click::Retry) => {
                 let retry = self.msg.as_ref().map(|m| m.retry).unwrap_or(Retry::None);
@@ -356,6 +358,28 @@ impl Scene for Login {
             let host = api::host_label();
             draw::text_t(g, F::Ui, &format!("no account? register on {host} — same login works here"), px, 776.0, 16.0, 0.02, TEXT_DIM, Align::Left);
             draw::text_t(g, F::Ui, "Your password is sent only to log in; Toki never stores it.", px, 806.0, 14.0, 0.02, TEXT_FAINT, Align::Left);
+        }
+        // By logging in you agree to the terms (the word opens them in the browser).
+        {
+            let lead = "By logging in you agree to the ";
+            let lw = draw::measure(&ctx.gfx, F::Ui, lead, 14.0, 0.02);
+            let tw = draw::measure(&ctx.gfx, F::UiBold, "terms", 14.0, 0.02);
+            let tr = Rect::new(px + lw - 4.0, 834.0 - 12.0, tw + 8.0, 24.0);
+            let over = tr.contains(ctx.ui.mouse);
+            if over {
+                ctx.ui.hot = crate::ui::id("login_terms");
+                if ctx.ui.pressed && !ctx.ui.consumed {
+                    ctx.ui.consumed = true;
+                    self.click = Some(Click::Terms);
+                }
+            }
+            let g = &ctx.gfx;
+            let acc = ctx.stage.accent;
+            draw::text_t(g, F::Ui, lead, px, 834.0, 14.0, 0.02, TEXT_FAINT, Align::Left);
+            let c = if over { WHITE } else { acc };
+            draw::text_t(g, F::UiBold, "terms", px + lw, 834.0, 14.0, 0.02, c, Align::Left);
+            draw_line(px + lw, 843.0, px + lw + tw, 843.0, 1.0, alpha(c, 0.8));
+            draw::text_t(g, F::Ui, ".", px + lw + tw + 1.0, 834.0, 14.0, 0.02, TEXT_FAINT, Align::Left);
         }
 
         let mute_key = if cfg!(target_os = "macos") { "CMD M" } else { "CTRL M" };

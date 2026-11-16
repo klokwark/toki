@@ -28,6 +28,7 @@ enum Click {
     Remove(String),
     ProfileClose,
     ProfileWeb(String),
+    Report(String),
     EditOpen,
     EditSave,
     EditCancel,
@@ -58,6 +59,8 @@ pub struct Friends {
     msg: Option<(String, Color, f32)>,
     profile: Option<ProfileView>,
     clicks: Vec<Click>,
+    /// Reporting a player (from their profile).
+    report: Option<super::report::ReportDialog>,
     scroll_l: f32,
     scroll_r: f32,
     back: bool,
@@ -88,6 +91,7 @@ impl Friends {
             msg: None,
             profile: None,
             clicks: Vec::new(),
+            report: None,
             scroll_l: 0.0,
             scroll_r: 0.0,
             back: false,
@@ -129,6 +133,24 @@ impl Friends {
         }
     }
 
+    /// Bottom hints: in a profile, REPORT (not your own) and CLOSE; otherwise ADD / refresh / BACK.
+    fn hints(&self, ctx: &Ctx, live: Option<(&'static str, &'static str)>) -> Vec<(&'static str, &'static str)> {
+        if let Some(p) = &self.profile {
+            let mut v = Vec::new();
+            if p.edit.is_none() && !super::report::is_me(ctx, &p.name) {
+                v.push((if crate::prompts::active() { "P" } else { "R" }, "REPORT"));
+            }
+            v.push(("ESC", "CLOSE"));
+            return v;
+        }
+        let mut v = vec![("ENTER", "ADD")];
+        if let Some(l) = live {
+            v.push(l);
+        }
+        v.push(("ESC", "BACK"));
+        v
+    }
+
     fn say(&mut self, m: impl Into<String>, c: Color) {
         self.msg = Some((m.into(), c, 5.0));
     }
@@ -162,6 +184,16 @@ impl Scene for Friends {
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.t += ctx.dt;
         self.esc_eaten = false;
+        // The report dialog has the keyboard; dropped the update after it closes.
+        if self.report.as_ref().is_some_and(|r| r.closed()) {
+            self.report = None;
+            self.esc_eaten = true;
+        }
+        if let Some(r) = &mut self.report {
+            r.update(ctx);
+            self.esc_eaten = true;
+            return None;
+        }
         self.copied = (self.copied - ctx.dt).max(0.0);
         super::title::ensure_menu_music(ctx);
         // Session came online after we opened (or reconnected): load now.
@@ -257,6 +289,13 @@ impl Scene for Friends {
                 }
                 Click::ProfileClose => self.profile = None,
                 Click::ProfileWeb(name) => crate::online::open_in_browser(format!("{}/u/{}", api::base_url(), api::enc(&name))),
+                Click::Report(name) => {
+                    if !super::report::is_me(ctx, &name) {
+                        ctx.ui.focus = 0;
+                        self.report = Some(super::report::ReportDialog::content(super::report::Target::user(&name)));
+                        ctx.play(Sfx::UiSelect);
+                    }
+                }
                 Click::EditOpen => {
                     if let Some(p) = &mut self.profile {
                         let (d, b) = match &p.data {
@@ -306,6 +345,14 @@ impl Scene for Friends {
         if !typing && is_key_pressed(KeyCode::R) && self.profile.is_none() {
             self.reload(ctx);
         }
+        // In a profile: R (controller Y) reports the player.
+        if !typing && (is_key_pressed(KeyCode::R) || is_key_pressed(KeyCode::P)) {
+            if let Some(name) = self.profile.as_ref().filter(|p| p.edit.is_none()).map(|p| p.name.clone()) {
+                if !super::report::is_me(ctx, &name) {
+                    self.clicks.push(Click::Report(name));
+                }
+            }
+        }
         // Wheel scrolling per column.
         if self.profile.is_none() && ctx.ui.wheel != 0.0 {
             if ctx.ui.mouse.x < 780.0 {
@@ -323,6 +370,10 @@ impl Scene for Friends {
     fn draw(&mut self, ctx: &mut Ctx) {
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         let acc = ctx.stage.accent;
+        let real_mouse = ctx.ui.mouse;
+        if self.report.is_some() {
+            ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+        }
         super::screen_title(ctx, 120.0, 150.0, "FRIENDS", "PLAY TOGETHER ON TOKIGAME.COM");
         let blocked = self.profile.is_some();
         if ctx.account.status != Status::Online {
@@ -359,9 +410,13 @@ impl Scene for Friends {
             let g = &ctx.gfx;
             draw::disc(vec2(vw - 470.0, vh - 56.0), 5.0, alpha(MINT, 0.6 + 0.4 * (ctx.time * 3.0).sin().abs()), 14);
             draw::text_t(g, F::UiBold, "LIVE", vw - 458.0, vh - 56.0, 13.0, 0.24, MINT, Align::Left);
-            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("ENTER", "ADD"), ("ESC", "BACK")]);
+            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &self.hints(ctx, None));
         } else {
-            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("ENTER", "ADD"), live, ("ESC", "BACK")]);
+            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &self.hints(ctx, Some(live)));
+        }
+        ctx.ui.mouse = real_mouse;
+        if let Some(r) = &mut self.report {
+            r.draw(ctx);
         }
     }
 }
@@ -753,6 +808,9 @@ impl Friends {
             }
             if ctx.ui.button(&ctx.gfx, "pf_web", Rect::new(bx, by, 300.0, 60.0), "OPEN ON WEBSITE", false) {
                 self.clicks.push(Click::ProfileWeb(pl.username.clone()));
+            }
+            if state != "self" && !super::report::is_me(ctx, &pl.username) && ctx.ui.chip(&ctx.gfx, "pf_report", Rect::new(bx + 320.0, by + 12.0, 120.0, 36.0), "REPORT", false, CORAL) {
+                self.clicks.push(Click::Report(pl.username.clone()));
             }
         }
         if ctx.ui.button(&ctx.gfx, "pf_close2", Rect::new(pr.x + pr.w - 230.0, by, 180.0, 60.0), "CLOSE", false) {

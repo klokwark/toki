@@ -28,6 +28,7 @@ use macroquad::prelude::*;
 use crate::input::{is_key_down, is_key_pressed};
 
 use super::game::{Game, Launch, Mods};
+use super::report::{ReportDialog, Target};
 use view::{Filters, SORTS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +103,8 @@ enum Act {
     MoveSong(usize, i32),
     DialogOk,
     DialogCancel,
+    /// Report the selected player map, or the open playlist if someone else made it.
+    Report,
 }
 
 pub struct Select {
@@ -152,6 +155,8 @@ pub struct Select {
     list_rect: Rect,
     /// An overlay (dialog, popover, drawer, search box) had the keyboard this frame.
     keys_eaten: bool,
+    /// Reporting a player map or a shared playlist.
+    report: Option<ReportDialog>,
 }
 
 /// Catalog entry -> a song entry the list can draw (no files yet).
@@ -317,6 +322,7 @@ impl Select {
             asked_online: ctx.account.status == Status::Online,
             list_rect: Rect::default(),
             keys_eaten: false,
+            report: None,
         };
         // Refresh the catalog, online bests and playlists.
         ctx.online.refresh_catalog(ctx.account.token());
@@ -468,6 +474,47 @@ impl Select {
             genre: e.meta.genre.clone(),
             moods: e.meta.moods.clone(),
             ..Default::default()
+        }
+    }
+
+    /// What R / the drawer's Y would report right now: a shared playlist that's open, else the
+    /// selected player map. Never the player's own.
+    fn report_target(&self, ctx: &Ctx) -> Option<Target> {
+        if self.tab == Tab::Playlists {
+            if let Some(p) = self.open_pl.as_ref().and_then(|id| ctx.online.playlists.find(id)) {
+                if p.kind == "user" && !p.is_own() && !p.owner.as_ref().is_some_and(|o| super::report::is_me(ctx, &o.username)) {
+                    return Some(Target::playlist(&p.id, &p.title));
+                }
+            }
+        }
+        let e = self.current()?;
+        if !e.player {
+            return None;
+        }
+        let r = self.remote_of(ctx, e);
+        if r.charter.as_ref().is_some_and(|c| super::report::is_me(ctx, &c.username)) {
+            return None;
+        }
+        Some(Target::song(&r.id, &e.meta.title))
+    }
+
+    fn report_label(&self, ctx: &Ctx) -> Option<&'static str> {
+        self.report_target(ctx).map(|t| if t.kind == crate::online::reports::TargetType::Playlist { "REPORT PLAYLIST" } else { "REPORT MAP" })
+    }
+
+    fn open_report(&mut self, ctx: &mut Ctx) {
+        match self.report_target(ctx) {
+            Some(t) => {
+                ctx.ui.focus = 0;
+                self.report = Some(ReportDialog::content(t));
+                ctx.play(Sfx::UiSelect);
+            }
+            None => {
+                // Studio songs aren't reported here; your own maps and playlists can't be.
+                if self.current().map(|e| e.player).unwrap_or(false) {
+                    ctx.online.toast("That's your own map", false);
+                }
+            }
         }
     }
 
@@ -699,7 +746,7 @@ impl Select {
         } else if self.tab == Tab::Playlists {
             &[K::W, K::A, K::S, K::D, K::Q, K::E, K::O, K::G, K::M, K::F, K::P, K::R, K::V]
         } else {
-            &[K::W, K::A, K::S, K::D, K::Q, K::E, K::O, K::G, K::M, K::F, K::P]
+            &[K::W, K::A, K::S, K::D, K::Q, K::E, K::O, K::G, K::M, K::F, K::P, K::R]
         }
     }
 
@@ -757,8 +804,13 @@ impl Select {
         if is_key_pressed(KeyCode::P) {
             self.open_picker(ctx);
         }
+        // R: rename an own playlist, otherwise report (someone else's playlist or player map).
+        let own_open = self.tab == Tab::Playlists && self.open_pl.as_ref().and_then(|id| ctx.online.playlists.find(id)).map(|p| p.is_own()).unwrap_or(false);
+        if is_key_pressed(KeyCode::R) && !own_open {
+            self.acts.push(Act::Report);
+        }
         if self.tab == Tab::Playlists {
-            if is_key_pressed(KeyCode::R) {
+            if is_key_pressed(KeyCode::R) && own_open {
                 self.acts.push(Act::Rename);
             }
             if is_key_pressed(KeyCode::V) {
@@ -874,6 +926,7 @@ impl Select {
     fn handle_acts(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         for a in std::mem::take(&mut self.acts) {
             match a {
+                Act::Report => self.open_report(ctx),
                 Act::Tab(t) => self.set_tab(ctx, t),
                 Act::Sort => self.cycle_sort(ctx),
                 Act::Pop(k) => {
@@ -1011,6 +1064,20 @@ impl Scene for Select {
         if let Some(d) = &mut self.dialog {
             d.t += ctx.dt;
         }
+        // A report dialog has the keyboard while it's open; dropped the update after it closes
+        // (so the Esc that closed it doesn't also leave song select).
+        if self.report.as_ref().is_some_and(|r| r.closed()) {
+            self.report = None;
+        }
+        self.drawer.report_label = self.report_label(ctx);
+        if let Some(r) = &mut self.report {
+            self.keys_eaten = true;
+            r.update(ctx);
+            return None;
+        }
+        if std::mem::take(&mut self.drawer.report_req) {
+            self.acts.push(Act::Report);
+        }
         // Keyboard: dialog > popover > drawer > search box > list. Whatever an overlay handled
         // this frame (Enter above all) must not also reach the PLAY button.
         let searching = ctx.ui.focus == ui::id(SEARCH);
@@ -1123,7 +1190,7 @@ impl Scene for Select {
         let over_drawer = self.drawer.open && self.drawer.panel(&ctx.gfx).contains(real);
         let over_handle = self.drawer.handle(&ctx.gfx).contains(real);
         let over_pop = self.pop.as_ref().map(|p| p.rect.contains(real) || p.anchor.contains(real)).unwrap_or(false);
-        let modal = self.dialog.is_some();
+        let modal = self.dialog.is_some() || self.report.is_some();
         // Clicking outside an open popover / the drawer closes it (and does nothing else).
         if ctx.ui.pressed && !modal {
             if self.pop.is_some() && !over_pop && self.pop.as_ref().map(|p| p.t > 0.05).unwrap_or(false) {
@@ -1212,6 +1279,9 @@ impl Scene for Select {
         self.draw_pop(ctx);
         ctx.ui.mouse = real;
         self.draw_dialog(ctx);
+        if let Some(r) = &mut self.report {
+            r.draw(ctx);
+        }
 
         if let Some((h, _, _)) = &self.loading {
             let g = &ctx.gfx;

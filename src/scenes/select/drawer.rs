@@ -65,6 +65,10 @@ pub struct Drawer {
     board_key: Option<BoardKey>,
     board_t: f32,
     profile: Option<String>,
+    /// Set by song select each frame: what Y / R would report here (None = nothing).
+    pub report_label: Option<&'static str>,
+    /// Y / R / the chip asked to report (song select opens the dialog).
+    pub report_req: bool,
 }
 
 impl Drawer {
@@ -86,6 +90,8 @@ impl Drawer {
             board_key: None,
             board_t: 0.0,
             profile: None,
+            report_label: None,
+            report_req: false,
         }
     }
 
@@ -127,7 +133,12 @@ impl Drawer {
         let pad = crate::prompts::active();
         let mut v = vec![("TAB", "CLOSE"), (if pad { "Q E" } else { "← →" }, "SECTION"), ("↑ ↓", "PICK")];
         match self.tab {
-            0 | 1 => v.push((if pad { "F" } else { "SPACE" }, "GLOBAL / FRIENDS")),
+            0 | 1 => {
+                v.push((if pad { "F" } else { "SPACE" }, "GLOBAL / FRIENDS"));
+                if let (0, Some(l)) = (self.tab, self.report_label) {
+                    v.push((if pad { "P" } else { "R" }, l));
+                }
+            }
             _ => {
                 v.push(("ENTER", "OPEN / ACCEPT"));
                 v.push((if pad { "P" } else { "DEL" }, "DECLINE"));
@@ -158,6 +169,11 @@ impl Drawer {
         if right || left {
             self.tab = if right { (self.tab + 1) % 3 } else { (self.tab + 2) % 3 };
             ctx.play(Sfx::UiToggle);
+            return None;
+        }
+        // Y on a controller (arrives as P) or R: report the map / shared playlist.
+        if self.tab == 0 && self.report_label.is_some() && (is_key_pressed(KeyCode::P) || is_key_pressed(KeyCode::R)) {
+            self.report_req = true;
             return None;
         }
         // Space, or X on a controller (it arrives as F).
@@ -517,8 +533,11 @@ impl Drawer {
         };
         {
             let g = &ctx.gfx;
-            let head = draw::fit(g, F::UiBold, &format!("{}  ·  {}", e.meta.title.to_uppercase(), Difficulty::from_index(d).name()), 14.0, 0.2, body.w - 100.0);
+            let head = draw::fit(g, F::UiBold, &format!("{}  ·  {}", e.meta.title.to_uppercase(), Difficulty::from_index(d).name()), 14.0, 0.2, body.w - 120.0);
             draw::text_t(g, F::UiBold, &head, body.x + 2.0, y0, 14.0, 0.2, TEXT_DIM, Align::Left);
+        }
+        if self.report_label.is_some() && ctx.ui.chip(&ctx.gfx, "dr_report", Rect::new(body.x + body.w - 104.0, y0 - 15.0, 104.0, 30.0), "REPORT", false, CORAL) {
+            self.report_req = true;
         }
         let list_y = y0 + 22.0;
         let me_h = 50.0;

@@ -356,15 +356,6 @@ pub fn pad_down(k: KeyCode) -> bool {
     !blocked() && PAD.with(|p| p.borrow().held.contains(&k))
 }
 
-/// Name of the first connected controller ("Xbox Wireless Controller").
-pub fn pad_name() -> Option<String> {
-    PAD.with(|p| {
-        let p = p.borrow();
-        let g = p.gilrs.as_ref()?;
-        g.gamepads().find(|(_, pad)| pad.is_connected()).map(|(_, pad)| pad.name().to_string())
-    })
-}
-
 /// A controller was plugged in (once per plug-in).
 pub fn take_connected() -> bool {
     PAD.with(|p| std::mem::take(&mut p.borrow_mut().just_connected))
