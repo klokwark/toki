@@ -444,8 +444,17 @@ impl Gfx {
             self.vw = VH;
             self.vh = VH * h / w;
         } else {
-            self.vh = VH;
-            self.vw = (VH * w / h).max(VH * 1.25);
+            // At least 1920 x 1080 virtual units: a 16:9 screen gets exactly that, a wider one
+            // more width, a taller one (16:10 laptops) more height, so every layout keeps the
+            // room it was designed with and looks the same on a 13" laptop as on a big monitor.
+            let aspect = (w / h).max(0.5);
+            if aspect >= 16.0 / 9.0 {
+                self.vh = VH;
+                self.vw = VH * aspect;
+            } else {
+                self.vh = (1920.0 / aspect).min(1536.0);
+                self.vw = self.vh * aspect;
+            }
         }
         self.scale = self.targets.h as f32 / self.vh;
     }
