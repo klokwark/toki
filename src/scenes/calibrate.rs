@@ -48,7 +48,7 @@ impl Calibrate {
         ctx.stop_preview(0.2);
         let buf = Arc::new(click_track(ctx.audio.out_rate));
         let len = buf.duration();
-        ctx.audio.play_music(buf, 0.0, MusicOpts { volume: 1.0, fade_in: 0.0, loop_region: Some((0.0, len)), rate: 1.0 });
+        ctx.audio.play_music(buf, 0.0, MusicOpts { volume: 1.0, fade_in: 0.0, loop_region: Some((0.0, len)), rate: 1.0, seamless: true });
         ctx.audio.set_lowpass(22000.0, 0.0);
         ctx.forget_preview();
         Calibrate { taps: Vec::new(), beat_len: 60.0 / BPM, applied: None, back: false, apply: false, flash: 0.0 }

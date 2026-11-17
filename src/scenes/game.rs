@@ -70,6 +70,11 @@ fn proj2d(cx: f32, p: Vec3) -> (Vec2, f32) {
     (vec2(cx + p.x * s, HORIZON_Y.with(|h| h.get()) + (CAM_H + lift - p.y) * s), s)
 }
 
+/// The level-complete screen: the title band's height on screen (share of the height) and how
+/// long it holds before the results (s after the slam).
+const CLEAR_Y: f32 = 0.40;
+const CLEAR_HOLD: f32 = 3.2;
+
 /// The HIDE UI button on the start screen (bottom right).
 fn hide_ui_btn(vw: f32, vh: f32) -> Rect {
     Rect::new(vw - 230.0, vh - 84.0, 190.0, 44.0)
@@ -424,6 +429,9 @@ pub struct Game {
     show_t: f64,
     /// Hue offset driven by the song's sections (smoothed).
     hue_shift: f32,
+    /// The song's prepared loop took over the music at the CLEAR slam (it carries on into
+    /// the results screen).
+    loop_started: bool,
     /// Seconds into the clear phase when the CLEAR band starts (synced to the whoosh).
     clear_at: f32,
     eclipses: Vec<EclipseRt>,
@@ -582,7 +590,15 @@ impl Game {
         let instant = l.return_to.is_some();
         let s0 = Spring::new(0.0);
         let show = Show::load_or_auto(&l.entry.dir, &l.song.analysis, l.entry.meta.bpm, l.entry.meta.offset);
-        let viz = super::visualizer::Viz::for_song(&l.entry, &ctx.gfx);
+        // A song with a prepared loop: decode it now, it plays from the CLEAR screen on.
+        if l.entry.loop_path().is_some() {
+            ctx.prefetch(&l.entry);
+        }
+        let mut viz = super::visualizer::Viz::for_song(&l.entry, &ctx.gfx);
+        if let Some(v) = &mut viz {
+            // Themes time camera tricks around the balls the player has to catch.
+            v.set_note_times(notes.iter().filter(|n| n.n.kind != NoteKind::Eclipse).map(|n| n.n.t).collect());
+        }
         let lyrics = if viz.is_some() { Vec::new() } else { crate::song::load_lyrics(&l.entry.dir) };
         // Eclipses ("black holes"): the darkness is ended by the next comet's impact; without
         // one, by the next build/drop (if close) or after two bars.
@@ -639,6 +655,7 @@ impl Game {
             errors: VecDeque::new(),
             smash_errs: Vec::new(),
             finished: false,
+            loop_started: false,
             calm: ctx.settings.reduce_flashing,
             seek_hold: 0.0,
             paddle_style: {
@@ -1239,6 +1256,149 @@ impl Game {
         }
     }
 
+    /// The level-complete screen (before the results), `ct` seconds after the slam: the world
+    /// dims around a seam of light that tears open into a glass band; the title slams in letter
+    /// by letter with a shockwave, a sheen runs across it; the song line and three stat tiles
+    /// rise in; everything lifts away into the results.
+    fn draw_clear(&self, ctx: &Ctx, ct: f32) {
+        let g = &ctx.gfx;
+        let (vw, vh) = (g.vw, g.vh);
+        let acc = self.accent(self.t);
+        let acc2 = self.accent2();
+        let sk = self.skin;
+        let total = self.notes.len() as u32;
+        let fc = !self.tutorial && self.counts[3] == 0 && self.judged >= total;
+        let ap = fc && self.counts[1] == 0 && self.counts[2] == 0;
+        let title = if self.tutorial {
+            "TUTORIAL CLEAR"
+        } else if ap {
+            "ALL PERFECT"
+        } else if fc {
+            "FULL COMBO"
+        } else {
+            "TRACK CLEAR"
+        };
+        let cx = vw / 2.0;
+        let cy = vh * CLEAR_Y;
+        // Leaving: everything lifts and fades in the last half second.
+        let out = clamp01((ct - (CLEAR_HOLD - 0.45)) / 0.45);
+        let out_e = ease_in_cubic(out);
+        let fade = 1.0 - out_e;
+        let lift = -60.0 * out_e;
+        // ---- the world dims (from the whoosh on)
+        let dim = clamp01((ct + 0.7) / 0.7) * 0.58 * (1.0 - 0.4 * out_e);
+        draw_rectangle(-60.0, -60.0, vw + 120.0, vh + 120.0, alpha(BG0, dim));
+        // ---- before the slam: a seam of light grows across the middle
+        g.additive(true);
+        if ct < 0.25 {
+            let k = ease_out_cubic(clamp01((ct + 0.7) / 0.7));
+            let w = vw * 0.5 * k;
+            let a = if ct < 0.0 { 1.0 } else { 1.0 - ct / 0.25 };
+            draw::glow_ellipse_raw(g, vec2(cx, cy), w * 1.1, 26.0 + 30.0 * k, alpha(acc, 0.45 * a));
+            draw_rectangle(cx - w, cy - 1.5 - 2.0 * k, w * 2.0, 3.0 + 4.0 * k, alpha(WHITE, 0.9 * a));
+        }
+        g.additive(false);
+        if ct < 0.0 {
+            return;
+        }
+        // ---- the band tears open from the seam
+        let open = ease_out_expo(clamp01(ct / 0.32));
+        let bh = 250.0 * open;
+        let skew = 34.0;
+        let top = cy - bh * 0.5 + lift;
+        let bot = cy + bh * 0.5 + lift;
+        let band = [vec2(-40.0, top + skew), vec2(vw + 40.0, top - skew), vec2(vw + 40.0, bot - skew), vec2(-40.0, bot + skew)];
+        draw::quad(band, [alpha(mix(BG0, acc, 0.22), 0.9 * fade), alpha(mix(BG0, acc2, 0.22), 0.9 * fade), alpha(mix(BG0, acc2, 0.12), 0.92 * fade), alpha(mix(BG0, acc, 0.12), 0.92 * fade)]);
+        g.additive(true);
+        // Rays turning slowly behind the title.
+        let rays = 16;
+        for i in 0..rays {
+            let a0 = i as f32 / rays as f32 * std::f32::consts::TAU + ctx.time * 0.12;
+            let a1 = a0 + 0.07;
+            let r = vw * 0.75;
+            let c = alpha(if i % 2 == 0 { acc } else { acc2 }, 0.06 * open * fade);
+            draw::quad([vec2(cx, cy + lift), vec2(cx, cy + lift), vec2(cx + a1.cos() * r, cy + lift + a1.sin() * r), vec2(cx + a0.cos() * r, cy + lift + a0.sin() * r)], [c, c, alpha(c, 0.0), alpha(c, 0.0)]);
+        }
+        // Bright edges along the band.
+        for (y0, y1, col) in [(top + skew, top - skew, acc), (bot + skew, bot - skew, acc2)] {
+            draw::quad([vec2(-40.0, y0 - 2.0), vec2(vw + 40.0, y1 - 2.0), vec2(vw + 40.0, y1 + 2.0), vec2(-40.0, y0 + 2.0)], [alpha(brighten(col, 0.5), 0.9 * fade); 4]);
+            draw::quad([vec2(-40.0, y0 - 14.0), vec2(vw + 40.0, y1 - 14.0), vec2(vw + 40.0, y1 + 14.0), vec2(-40.0, y0 + 14.0)], [alpha(col, 0.0), alpha(col, 0.0), alpha(col, 0.0), alpha(col, 0.0)]);
+            draw::glow_ellipse_raw(g, vec2(cx, (y0 + y1) * 0.5), vw * 0.6, 18.0, alpha(col, 0.35 * fade));
+        }
+        g.additive(false);
+        // ---- the title, letter by letter
+        let size = if title.len() > 12 { 112.0 } else { 128.0 };
+        let chars: Vec<String> = title.chars().map(|c| c.to_string()).collect();
+        let widths: Vec<f32> = chars.iter().map(|c| draw::measure(g, F::Hero, c, size, 0.0) + size * 0.02).collect();
+        let tw: f32 = widths.iter().sum();
+        let mut x = cx - tw / 2.0;
+        let ty = cy - 18.0 + lift;
+        for (i, ch) in chars.iter().enumerate() {
+            let lt = ct - 0.035 * i as f32;
+            let k = ease_out_back(clamp01(lt / 0.3));
+            let a = clamp01(lt / 0.1) * fade;
+            let sc = lerp(2.3, 1.0, k);
+            let cxl = x + widths[i] / 2.0;
+            let dy = (1.0 - k) * -40.0;
+            let rainbow = if ap { (ctx.time * 0.35 + i as f32 * 0.06) % 1.0 } else { 0.0 };
+            draw::text_fancy(g, F::Hero, ch, cxl, ty + dy, size * sc, 0.0, alpha(WHITE, a), alpha(brighten(acc, 0.45), a), alpha(scale_rgb(acc, 0.25), a), rainbow, Align::Center);
+            x += widths[i];
+        }
+        // A sheen runs across the title.
+        let sh = (ct - 0.55) / 0.7;
+        if (0.0..1.0).contains(&sh) {
+            g.additive(true);
+            let sx = cx - tw * 0.6 + tw * 1.2 * ease_in_out_cubic(sh);
+            // A soft slanted streak: bright in the middle, nothing at its edges.
+            let (y0, y1) = (ty - size * 0.5, ty + size * 0.42);
+            let lean = (y1 - y0) * 0.35;
+            let w = 34.0;
+            let peak = alpha(WHITE, 0.22 * fade * (1.0 - (2.0 * sh - 1.0).abs()));
+            let z = alpha(WHITE, 0.0);
+            draw::quad([vec2(sx - w, y0), vec2(sx, y0), vec2(sx - lean, y1), vec2(sx - lean - w, y1)], [z, peak, peak, z]);
+            draw::quad([vec2(sx, y0), vec2(sx + w, y0), vec2(sx + w - lean, y1), vec2(sx - lean, y1)], [peak, z, z, peak]);
+            g.additive(false);
+        }
+        // ---- the song line
+        let sl = ease_out_cubic(clamp01((ct - 0.32) / 0.35));
+        let line = format!("{}  ·  {}  ·  {}", self.entry.meta.title.to_uppercase(), self.entry.meta.artist.to_uppercase(), if self.tutorial { "TUTORIAL" } else { self.diff.name() });
+        draw::text_t(g, F::UiBold, &line, cx, ty + size * 0.62 + (1.0 - sl) * 16.0, 18.0, 0.28, alpha(TEXT, sl * fade), Align::Center);
+        if fc && !ap {
+            let tag_a = ease_out_back(clamp01((ct - 0.45) / 0.3)) * fade;
+            draw::text_t(g, F::HeroB, "NO BALL MISSED", cx, top + skew - 8.0, 16.0 * tag_a.max(0.01), 0.3, alpha(AMBER, tag_a), Align::Center);
+        } else if ap {
+            let tag_a = ease_out_back(clamp01((ct - 0.45) / 0.3)) * fade;
+            draw::text_t(g, F::HeroB, "EVERY BALL PERFECT", cx, top + skew - 8.0, 16.0 * tag_a.max(0.01), 0.3, alpha(AMBER, tag_a), Align::Center);
+        }
+        // ---- three stat tiles rise in under the band
+        if self.tutorial {
+            return;
+        }
+        let stats = [
+            ("SCORE", format!("{}", (self.score as f32 * ease_out_cubic(clamp01((ct - 0.6) / 0.8))) as u64)),
+            ("ACCURACY", format!("{:.2}%", self.accuracy() * 100.0)),
+            ("MAX COMBO", format!("{}", self.max_combo)),
+        ];
+        let tile_w = 250.0;
+        let gap = 22.0;
+        let x0 = cx - (tile_w * 3.0 + gap * 2.0) / 2.0;
+        let y0 = bot + skew + 34.0;
+        for (i, (label, value)) in stats.iter().enumerate() {
+            let k = ease_out_back(clamp01((ct - 0.6 - i as f32 * 0.1) / 0.4));
+            let a = clamp01((ct - 0.6 - i as f32 * 0.1) / 0.2) * fade;
+            let r = Rect::new(x0 + i as f32 * (tile_w + gap), y0 + (1.0 - k) * 40.0, tile_w, 92.0);
+            draw::skew(r, 12.0, alpha(mix(BG0, if i == 1 { acc2 } else { acc }, 0.18), 0.85 * a));
+            draw_rectangle(r.x + 12.0, r.y, r.w - 24.0, 3.0, alpha(if i == 1 { acc2 } else { acc }, a));
+            draw::text_t(g, sk.label, label, r.x + r.w / 2.0, r.y + 24.0, 14.0, 0.28, alpha(TEXT_DIM, a), Align::Center);
+            draw::text_t(g, sk.digits, value, r.x + r.w / 2.0, r.y + 60.0, 34.0 * sk.digit_scale.max(0.8), 0.02, alpha(WHITE, a), Align::Center);
+        }
+        // ---- skip hint
+        if ct > 0.9 {
+            let a = clamp01((ct - 0.9) / 0.3) * fade * 0.7;
+            draw::text_t(g, F::UiBold, if crate::prompts::active() { "A  CONTINUE" } else { "SPACE  CONTINUE" }, vw - 40.0, vh - 40.0, 14.0, 0.22, alpha(TEXT_DIM, a), Align::Right);
+        }
+    }
+
     fn grade(&self, failed: bool) -> String {
         if failed {
             return "F".into();
@@ -1274,7 +1434,9 @@ impl Game {
             return None;
         }
         crate::input::force_pad_prompts(false);
-        ctx.audio.stop_music(0.8);
+        if !self.loop_started {
+            ctx.audio.stop_music(0.8);
+        }
         ctx.audio.set_lowpass(22000.0, 0.5);
         ctx.audio.set_music_rate(1.0, 0.0);
         if let Some(back) = self.return_to.take() {
@@ -2225,11 +2387,27 @@ impl Scene for Game {
                     self.cam_kick.kick(vec2(0.0, 300.0));
                     ctx.fx.shake(0.25);
                     self.flash = 0.5;
-                    self.flash_color = brighten(self.accent(self.t), 0.5);
+                    let acc = self.accent(self.t);
+                    self.flash_color = brighten(acc, 0.5);
+                    let c = vec2(ctx.gfx.vw / 2.0, ctx.gfx.vh * CLEAR_Y);
+                    ctx.fx.burst(c, 80, brighten(acc, 0.45), 1700.0, 0.9, 5.0);
+                    ctx.fx.ring(c, 40.0, 1100.0, 0.75, brighten(acc, 0.55), 9.0);
+                    let total = self.notes.len() as u32;
+                    if !self.tutorial && self.counts[3] == 0 && self.judged >= total {
+                        ctx.fx.confetti(0.0, ctx.gfx.vw, -30.0, 140, &[acc, self.accent2(), WHITE, AMBER]);
+                    }
+                    // The song's prepared loop takes the music from here into the results.
+                    if !self.tutorial && self.entry.loop_path().is_some() {
+                        ctx.music.song_id = None;
+                        ctx.preview(&self.entry);
+                        self.loop_started = true;
+                    }
                 }
                 let ct = ct2 - self.clear_at;
                 self.hud_in = (1.0 - (ct - 1.4) / 0.6).clamp(0.0, 1.0);
-                if ct > 2.4 {
+                let skip = ct > 0.9
+                    && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) || is_mouse_button_pressed(MouseButton::Left) || crate::keybinds::pressed(&ctx.settings, Action::Smash));
+                if ct > CLEAR_HOLD || skip {
                     return self.finish(ctx, false);
                 }
                 return None;
@@ -3551,22 +3729,7 @@ impl Scene for Game {
                 draw::text_fancy(g, F::Hero, "FAILED", vw / 2.0 + shake, vh / 2.0 - 40.0, 170.0 * (0.85 + 0.15 * ease_out_back(a)), 0.0, alpha(WHITE, a), alpha(CORAL, a), alpha(hex(0x3a0010), a), 0.0, Align::Center);
             }
             Phase::Cleared(ct) => {
-                let a = ease_out_expo(clamp01((ct - self.clear_at) / 0.3));
-                let total = self.notes.len() as u32;
-                let fc = self.counts[3] == 0 && self.judged >= total;
-                let ap = fc && self.counts[1] == 0 && self.counts[2] == 0;
-                let text = if self.tutorial {
-                    "TUTORIAL CLEAR"
-                } else if ap {
-                    "ALL PERFECT!"
-                } else if fc {
-                    "FULL COMBO!"
-                } else {
-                    "TRACK CLEAR"
-                };
-                let x = lerp(-vw, 0.0, a);
-                draw::poly(&[vec2(x, vh / 2.0 - 120.0), vec2(x + vw, vh / 2.0 - 170.0), vec2(x + vw, vh / 2.0 + 40.0), vec2(x, vh / 2.0 + 90.0)], alpha(scale_rgb(acc, 0.7), 0.88));
-                draw::text_fancy(g, F::Hero, text, vw / 2.0, vh / 2.0 - 40.0, 124.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), if ap { (ctx.time * 0.3) % 1.0 } else { 0.0 }, Align::Center);
+                self.draw_clear(ctx, ct - self.clear_at);
             }
             Phase::Playing => {}
         }

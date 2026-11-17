@@ -54,6 +54,9 @@ pub struct Show {
     pub kicks: Vec<(f64, f32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub snares: Vec<(f64, f32)>,
+    /// Quick lane flips a theme may play (song time), kept clear of balls by the chart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flips: Vec<f64>,
 }
 
 impl Show {
@@ -222,5 +225,5 @@ pub fn auto(a: &Analysis, bpm: f64, offset: f64) -> Show {
         }
     }
     cues.sort_by(|x, y| x.t.partial_cmp(&y.t).unwrap());
-    Show { parts, cues, kicks: Vec::new(), snares: Vec::new() }
+    Show { parts, cues, kicks: Vec::new(), snares: Vec::new(), flips: Vec::new() }
 }

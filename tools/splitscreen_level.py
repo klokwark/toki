@@ -18,6 +18,7 @@ is designed rather than thinned by a heuristic. Writes easy/normal/hard/expert.j
 show.json, and checks every chart (reach at paddle speed, gaps, spikes off the path).
 """
 import json
+import os
 import math
 import sys
 
@@ -336,7 +337,8 @@ for b0, (xa, xb) in zip((69, 71, 73), ((-0.6, 0.6), (0.6, -0.6), (-0.5, 0.5))):
     add(T(b0, 0), xa, "slide", 0, end=(T(b0 + 1, 8), xb))
 add(T(74, 12), 0.0, "tap", 0)
 
-# ---- RISE (74.9-83): temperature drops, "turn it up", unstable curves, stuck in between.
+# ---- RISE (74.9-84): temperature drops, "turn it up", unstable curves, stuck in between.
+# Bar 83 is the pre-drop bar (the bass swells in, the drums drop out); the drop hits on 84.
 vocal_line(46, "wave", 0.5, -0.5)
 vocal_line(47, "zig", -0.45, 0.45)
 v48 = vocal_line(48, "sweep", -0.1, 0.1)   # "stuck in between": pinned to the middle
@@ -351,15 +353,17 @@ add(wt(v49[3]), -0.5, "prism", 1, tag="prism")
 add(wt(v49[4]), 0.5, "prism", 1, tag="prism")
 add(wt(v49[5]), 0.0, "slide", 0, end=(T(83, 0) - S16 * 2, 0.0))
 kick_fill(75, 82, lvl_beat=(0, 2, 1, 2), thresh=1.2)
+# The swell bar: one tap on its downbeat, then nothing but the comet coming in.
+add(T(83, 0), 0.0, "tap", 1, tag="kick")
 
-# ---- THIRD DROP (83-91.5): everything at once. Comet, prism splits on every
+# ---- THIRD DROP (84-91.5): everything at once. Comet, prism splits on every
 # "playing split screen tonight", snare smashes, hat chains.
-add(T(83, 0), 0.0, "comet", 0)
+add(T(84, 0), 0.0, "comet", 0)
 for li in (50, 51):
     ws = LINES[li]
     for i, w in enumerate(ws[:3]):
         add(wt(w), (-0.55, 0.0, 0.55)[i], "prism", 1, tag="prism")
-for b in range(83, 91):
+for b in range(84, 91):
     for beat in range(4):
         t = T(b, beat * 4)
         if any(abs(n["t"] - t) < S16 * 1.6 for n in NOTES):
@@ -392,7 +396,7 @@ flow()
 
 # ---- Expert: 16th chain streams on the hats in the loud parts, threading between notes.
 NOTES.sort(key=lambda n: n["t"])
-for b0, b1 in ((28, 35.7), (35.7, 43.6), (52, 59.7), (83, 91)):
+for b0, b1 in ((28, 35.7), (35.7, 43.6), (52, 59.7), (84, 91)):
     for b in range(int(b0), int(math.ceil(b1))):
         for s16 in range(1, 16, 2):
             t = T(b, s16)
@@ -413,8 +417,8 @@ for b0, b1 in ((28, 35.7), (35.7, 43.6), (52, 59.7), (83, 91)):
 
 # ---- ULTRA: hat streams through the whole song, snares smashed, spikes off the path.
 NOTES.sort(key=lambda n: n["t"])
-LOUD = ((28, 35.7), (35.7, 43.6), (52, 59.7), (59.7, 67), (83, 91.5))
-for b0, b1 in ((4, 11.7), (11.7, 19.9), (60, 67), (75, 83), (91.5, 98.5)):
+LOUD = ((28, 35.7), (35.7, 43.6), (52, 59.7), (59.7, 67), (84, 91.5))
+for b0, b1 in ((4, 11.7), (11.7, 19.9), (60, 67), (75, 84), (91.5, 98.5)):
     for b in range(int(b0), int(math.ceil(b1))):
         for s16 in range(1, 16, 2):
             t = T(b, s16)
@@ -472,6 +476,38 @@ def assign_levels():
 
 
 assign_levels()
+
+
+# ---- Quick flips: the lane turns over once (QUICK s) on every difficulty. Below ULTRA no
+# ball may land meanwhile, so notes in a flip's window become ULTRA-only; a flip over a
+# comet or an eclipse is dropped instead. The kept times go to show.json ("flips").
+QUICK = 0.55
+
+
+def quick_flip_times():
+    out = [T(27.5), T(51.5), T(83.4)]
+    for i, w in enumerate(WORDS):
+        if clean(w["w"]) == "up" and i > 0 and clean(WORDS[i - 1]["w"]) == "it":
+            out.append(w["t"] - 0.1)
+    by_line = {}
+    for w in WORDS:
+        by_line.setdefault(w["l"], []).append(w)
+    for ws in by_line.values():
+        if ws[0].get("b") and "split screen" in " ".join(clean(x["w"]) for x in ws):
+            out.append(ws[0]["t"])
+    return sorted(out)
+
+
+FLIPS = []
+for q in quick_flip_times():
+    a, b = q - 0.12, q + QUICK + 0.12
+    busy = [n for n in NOTES if n["lvl"] < 4 and n["t"] <= b and n.get("end_t", n["t"]) >= a]
+    if any(n["kind"] in ("comet", "eclipse") for n in busy):
+        continue
+    for n in busy:
+        n["lvl"] = 4
+    FLIPS.append(round(q, 4))
+print(f"quick flips: {len(FLIPS)} kept, notes made ULTRA-only: {sum(1 for q in FLIPS for n in NOTES if n['lvl'] == 4 and q - 0.12 <= n['t'] <= q + QUICK + 0.12)}")
 
 
 # =================================================================== per difficulty
@@ -609,12 +645,15 @@ for d in DIFFS:
 parts = [
     ("intro", 0, 3.3), ("calm", 3.3, 11.7), ("build", 11.7, 19.9), ("break", 19.9, 27), ("build", 27, 28),
     ("drop", 28, 35.7), ("groove", 35.7, 43.6), ("break", 43.6, 51), ("build", 51, 52), ("drop", 52, 59.7),
-    ("groove", 59.7, 67), ("break", 67, 74.9), ("build", 74.9, 83), ("drop", 83, 91.5), ("outro", 91.5, NBARS + 1),
+    ("groove", 59.7, 67), ("break", 67, 74.9), ("build", 74.9, 84), ("drop", 84, 91.5), ("outro", 91.5, NBARS + 1),
 ]
 show = {"parts": [{"t": round(0.0 if a == 0 else T(a), 4), "end": round(T(b), 4), "section": sct} for sct, a, b in parts], "cues": []}
-# Drum hits for the theme's pulses, on the 16th grid: kicks are local peaks of the low band,
-# snares strong all-band onsets with little low end.
+# Drum hits for the theme's pulses. Best: tools/data/splitscreen_hits.json, picked from the
+# Demucs drum stem (kick = low-band onsets, snare = mid-band onsets without a kick). Without it:
+# the 16th grid of the full mix (kicks are local peaks of the low band, snares strong all-band
+# onsets with little low end).
 kicks, snares = [], []
+HITS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "splitscreen_hits.json")
 for i, r in enumerate(GRID):
     v = r[1]
     if v >= 0.8 and (i == 0 or GRID[i - 1][1] <= v) and (i + 1 >= len(GRID) or GRID[i + 1][1] <= v):
@@ -622,6 +661,11 @@ for i, r in enumerate(GRID):
             kicks.append([round(r[0], 4), round(min(1.0, v / 2.0), 3)])
     if r[2] >= 1.2 and v < 0.6 and i % 2 == 0:
         snares.append([round(r[0], 4), round(min(1.0, r[2] / 2.0), 3)])
+if os.path.exists(HITS):
+    stem = json.load(open(HITS))
+    kicks, snares = stem["kicks"], stem["snares"]
+    print(f"hits from the drum stem: {len(kicks)} kicks, {len(snares)} snares")
+show["flips"] = FLIPS
 show["kicks"] = kicks
 show["snares"] = snares
 # Parts and cues readable, the hit lists one row per bar-ish line.
@@ -631,6 +675,7 @@ with open(f"{OUT}/show.json", "w") as f:
     f.write("{\n")
     f.write('  "parts": ' + json.dumps(show["parts"], indent=2).replace("\n", "\n  ") + ",\n")
     f.write('  "cues": ' + json.dumps(show["cues"]) + ",\n")
+    f.write('  "flips": ' + json.dumps(show["flips"]) + ",\n")
     f.write('  "kicks": [\n    ' + _rows(show["kicks"]) + "\n  ],\n")
     f.write('  "snares": [\n    ' + _rows(show["snares"]) + "\n  ]\n")
     f.write("}\n")

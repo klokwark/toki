@@ -17,6 +17,7 @@ const SONGS: &[(&str, &[(&str, &[u8])])] = &[(
         ("lyrics.words.json", include_bytes!("../songs/south-arcade-splitscreen/lyrics.words.json")),
         ("audio.mp3", include_bytes!("../playtest/south-arcade-splitscreen/audio.mp3")),
         ("cover.png", include_bytes!("../playtest/south-arcade-splitscreen/cover.png")),
+        ("loop.ogg", include_bytes!("../playtest/south-arcade-splitscreen/loop.ogg")),
     ],
 )];
 

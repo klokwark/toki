@@ -82,7 +82,7 @@ impl Boot {
         std::thread::spawn(move || {
             let r = crate::audio::decode_segment(&path, 0.0, 50.0).map(|(buf, start)| {
                 let a = crate::analysis::analyze(&buf, &|_| {});
-                Preview { id, buffer: Arc::new(buf), analysis: Arc::new(a), start }
+                Preview { id, buffer: Arc::new(buf), analysis: Arc::new(a), start, seamless: false }
             });
             let _ = tx.send(r);
         });

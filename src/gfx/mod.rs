@@ -547,10 +547,13 @@ impl Gfx {
         set_camera(&c);
     }
 
-    /// Scene camera with no zoom, shake or roll: for in-world screens that must stay in frame
-    /// (a theme's fake game UI).
-    pub fn flat_scene(&self) {
-        set_camera(&rt_cam(&self.targets.scene, self.vw, self.vh));
+    /// Scene camera for a theme's fake game UI: the full shake and the zoom punches, but not
+    /// the base zoom or the roll, so it moves with the music and still stays in frame.
+    pub fn punch_scene(&self) {
+        let mut c = rt_cam(&self.targets.scene, self.vw, self.vh);
+        c.target -= self.shake;
+        c.zoom *= 1.0 + ((self.cam_zoom - 1.03) * 0.6).clamp(-0.02, 0.05);
+        set_camera(&c);
     }
 
     /// A lane point (drawn with the turning camera) in upright-camera coordinates.

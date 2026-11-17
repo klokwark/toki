@@ -1455,7 +1455,7 @@ impl Editor {
     }
 
     fn play(&mut self, ctx: &mut Ctx) {
-        ctx.audio.play_music(self.song.buffer.clone(), self.cursor.max(0.0), MusicOpts { volume: 1.0, fade_in: 0.02, loop_region: None, rate: self.speed() });
+        ctx.audio.play_music(self.song.buffer.clone(), self.cursor.max(0.0), MusicOpts { volume: 1.0, fade_in: 0.02, loop_region: None, rate: self.speed(), seamless: false });
         ctx.audio.set_lowpass(22000.0, 0.0);
         self.playing = true;
         self.last_sched = self.cursor;

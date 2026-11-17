@@ -232,7 +232,7 @@ impl Ctx {
             return;
         };
         let dur = b.duration();
-        self.audio.play_music(b, 0.0, MusicOpts { volume: 1.0, fade_in: 0.4, loop_region: Some((0.0, dur)), rate: 1.0 });
+        self.audio.play_music(b, 0.0, MusicOpts { volume: 1.0, fade_in: 0.4, loop_region: Some((0.0, dur)), rate: 1.0, seamless: true });
         self.audio.set_lowpass(22000.0, 0.2);
         self.audio.set_music_gain(1.0, 0.2);
         self.music.song_id = Some(LOADING_MUSIC.to_string());
@@ -350,7 +350,8 @@ impl Ctx {
         if self.music.pending.as_deref() == Some(&entry.id) {
             return;
         }
-        if let Some(s) = self.cached(&entry.id) {
+        // A song with a prepared loop always plays that (never a faded slice of the song).
+        if let Some(s) = self.cached(&entry.id).filter(|_| entry.loop_path().is_none()) {
             self.start_full_preview(entry, s);
         } else if let Some(p) = self.music.previews.iter().find(|p| p.id == entry.id).cloned() {
             self.start_clip_preview(entry, p);
@@ -376,15 +377,16 @@ impl Ctx {
         let dur = s.buffer.duration();
         let start = m.preview_start.clamp(0.0, (dur - 4.0).max(0.0));
         let end = (start + m.preview_length.max(6.0)).min(dur);
-        self.audio.play_music(s.buffer.clone(), start, MusicOpts { volume: 1.0, fade_in: 0.5, loop_region: Some((start, end)), rate: 1.0 });
+        self.audio.play_music(s.buffer.clone(), start, MusicOpts { volume: 1.0, fade_in: 0.5, loop_region: Some((start, end)), rate: 1.0, seamless: false });
         self.music.time_base = 0.0;
         self.music.analysis = Some(s.analysis.clone());
         self.after_start(entry);
     }
 
     fn start_clip_preview(&mut self, entry: &SongEntry, p: Arc<Preview>) {
-        let len = p.buffer.duration().min(entry.meta.preview_length.max(6.0));
-        self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.4, loop_region: Some((0.0, len)), rate: 1.0 });
+        // A prepared loop plays whole and wraps seamlessly; a clip loops its preview with fades.
+        let len = if p.seamless { p.buffer.duration() } else { p.buffer.duration().min(entry.meta.preview_length.max(6.0)) };
+        self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.4, loop_region: Some((0.0, len)), rate: 1.0, seamless: p.seamless });
         self.music.time_base = p.start;
         // Analysis of the clip is in clip time: shift via time_base when sampling.
         self.music.analysis = Some(p.analysis.clone());
@@ -393,7 +395,7 @@ impl Ctx {
 
     /// Boot music: play a clip from the song's very start, no loop.
     pub fn start_intro_music(&mut self, entry: &SongEntry, p: Arc<Preview>) {
-        self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.05, loop_region: None, rate: 1.0 });
+        self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.05, loop_region: None, rate: 1.0, seamless: false });
         self.music.time_base = p.start;
         self.music.analysis = Some(p.analysis.clone());
         self.after_start(entry);

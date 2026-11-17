@@ -56,6 +56,10 @@ pub struct SongMeta {
     /// uploaded song.json; tokigame.com won't take a map without it.
     #[serde(default, rename = "rightsConfirmed", skip_serializing_if = "std::ops::Not::not")]
     pub rights_confirmed: bool,
+    /// Song time where `loop.ogg` (a prepared, seamless instrumental loop in the song folder)
+    /// starts; with it, menus and the end screens loop that instead of a faded preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_start: Option<f64>,
     /// Only listed on a dev machine (dev mode on, see dev.rs): a level that is not cleared for
     /// release yet.
     #[serde(default, rename = "devOnly", skip_serializing_if = "std::ops::Not::not")]
@@ -97,6 +101,12 @@ pub struct SongEntry {
 impl SongEntry {
     pub fn audio_path(&self) -> PathBuf {
         self.dir.join(&self.meta.audio)
+    }
+    /// The prepared seamless loop (`loop.ogg`), when the song has one.
+    pub fn loop_path(&self) -> Option<PathBuf> {
+        self.meta.loop_start?;
+        let p = self.dir.join("loop.ogg");
+        p.exists().then_some(p)
     }
     pub fn chart_path(&self, d: Difficulty) -> PathBuf {
         self.dir.join(d.file())
@@ -571,6 +581,7 @@ fn import_audio(src: &Path, dest_root: &Path, in_place: bool, prog: &dyn Fn(f32,
         genre: String::new(),
         moods: Vec::new(),
         rights_confirmed: false,
+        loop_start: None,
         dev_only: false,
     };
     let mut meta = meta;
@@ -701,6 +712,8 @@ pub struct Preview {
     pub analysis: Arc<Analysis>,
     /// Song time at which `buffer` starts.
     pub start: f64,
+    /// `buffer` is the song's prepared loop: it wraps seamlessly as a whole.
+    pub seamless: bool,
 }
 
 pub fn load_preview_async(entry: &SongEntry) -> Receiver<Result<Preview, String>> {
@@ -709,11 +722,18 @@ pub fn load_preview_async(entry: &SongEntry) -> Receiver<Result<Preview, String>
     let id = entry.id.clone();
     let start = entry.meta.preview_start.max(0.0);
     let len = entry.meta.preview_length.clamp(6.0, 24.0) + 1.5;
+    let looped = entry.loop_path().zip(entry.meta.loop_start);
     std::thread::spawn(move || {
-        let r = crate::audio::decode_segment(&path, start, len).map(|(buf, actual)| {
-            let a = analyze(&buf, &|_| {});
-            Preview { id, buffer: Arc::new(buf), analysis: Arc::new(a), start: actual }
-        });
+        let r = match looped {
+            Some((lp, ls)) => crate::audio::decode_file(&lp).map(|(buf, _)| {
+                let a = analyze(&buf, &|_| {});
+                Preview { id, buffer: Arc::new(buf), analysis: Arc::new(a), start: ls, seamless: true }
+            }),
+            None => crate::audio::decode_segment(&path, start, len).map(|(buf, actual)| {
+                let a = analyze(&buf, &|_| {});
+                Preview { id, buffer: Arc::new(buf), analysis: Arc::new(a), start: actual, seamless: false }
+            }),
+        };
         let _ = tx.send(r);
     });
     rx

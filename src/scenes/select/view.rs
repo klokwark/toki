@@ -169,6 +169,7 @@ mod tests {
                 genre: genre.into(),
                 moods: moods.iter().map(|m| m.to_string()).collect(),
                 rights_confirmed: false,
+                loop_start: None,
                 dev_only: false,
             },
             charts: [Some(ChartInfo { level, notes: 1, fingerprint: 0 }), None, None, None, None],

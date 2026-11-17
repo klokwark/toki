@@ -191,6 +191,7 @@ fn stand_in(r: &RemoteSong) -> SongEntry {
             genre: r.genre.clone(),
             moods: r.moods.clone(),
             rights_confirmed: false,
+            loop_start: None,
             dev_only: false,
         },
         charts,

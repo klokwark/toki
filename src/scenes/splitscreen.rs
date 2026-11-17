@@ -80,10 +80,13 @@ const PARTS: [(f32, f32, Part); 15] = [
     (52.0, 59.7, Part::Chorus),
     (59.7, 67.0, Part::Post),
     (67.0, 74.9, Part::Bridge),
-    (74.9, 83.0, Part::Rise),
-    (83.0, 91.5, Part::Outro),
+    (74.9, 84.0, Part::Rise),
+    (84.0, 91.5, Part::Outro),
     (91.5, 200.0, Part::Tail),
 ];
+
+/// How long a quick flip takes (s).
+const QUICK_FLIP: f32 = 0.55;
 
 /// Signs that turn the seams / the 3D cameras clockwise on screen for a positive tilt.
 const TILT_SEAM: f32 = -1.0;
@@ -558,6 +561,9 @@ struct CamCues {
     rolls: Vec<(f64, f32, f32)>,
     /// (turn upside down, turn back)
     flips: Vec<(f64, f64)>,
+    /// Quick flips (a full vertical turn in QUICK_FLIP s) on every difficulty, where no ball
+    /// has to be caught meanwhile.
+    quick: Vec<f64>,
     falls: Vec<f64>,
     whips: Vec<(f64, f32)>,
     side: Vec<f64>,
@@ -575,9 +581,10 @@ fn cam_cues(lines: &[Line], off: f64, beat: f64) -> CamCues {
         let prev = if i > 0 { words[i - 1].1.as_str() } else { "" };
         match w.as_str() {
             "up" if prev == "it" => {
-                // Upside down until "stop it".
+                // Upside down until "stop it" (ULTRA); a quick flip on the other levels.
                 let back = words[i..].iter().find(|x| x.1 == "stop").map(|x| x.0 + 0.45).unwrap_or(t + 1.6);
                 c.flips.push((t - 0.12, back));
+                c.quick.push(t - 0.1);
             }
             "fell" => c.falls.push(*t),
             "quick" | "hit" => c.whips.push((*t, if w == "hit" { -1.0 } else { 1.0 })),
@@ -593,19 +600,23 @@ fn cam_cues(lines: &[Line], off: f64, beat: f64) -> CamCues {
     // Barrel rolls: the bar before the first two drops, every "(playing split screen tonight)".
     c.rolls.push((bar(27.0), (beat * 4.0) as f32, 1.0));
     c.rolls.push((bar(51.0), (beat * 4.0) as f32, 1.0));
+    // Quick flips: the end of those build bars, the swell before the third drop.
+    c.quick.extend([bar(27.5), bar(51.5), bar(83.4)]);
     for l in lines {
         let j: String = l.words.iter().map(|w| clean(&w.text)).collect::<Vec<_>>().join(" ");
         if l.mode == Mode::Echo && j.contains("split screen") {
             c.rolls.push((l.t, 1.1, 1.0));
+            c.quick.push(l.t);
         }
     }
+    c.quick.sort_by(|a, b| a.partial_cmp(b).unwrap());
     // The last "split screen tonight": one slow turn to the end.
     if let Some(l) = lines.iter().rev().find(|l| l.words.iter().any(|w| clean(&w.text) == "split")) {
         c.rolls.push((l.t, 2.6, -1.0));
     }
-    // The third drop lands upside down for two bars.
-    c.flips.push((bar(83.0) - 0.15, bar(85.0)));
-    c.punches.extend([bar(28.0), bar(52.0), bar(83.0)]);
+    // The third drop (bar 84; bar 83 is the swell into it) lands upside down for two bars.
+    c.flips.push((bar(84.0) - 0.15, bar(86.0)));
+    c.punches.extend([bar(28.0), bar(52.0), bar(84.0)]);
     c
 }
 
@@ -653,7 +664,7 @@ fn lyr_layout(g: &Gfx) -> (f32, f32, f32, f32, f32) {
         // 9:16: the sky is tall — everything moves down into it.
         (440.0, 345.0, 560.0, 250.0, 820.0)
     } else {
-        (196.0, 112.0, 205.0, 70.0, 336.0)
+        (196.0, 112.0, 205.0, 70.0, 270.0)
     }
 }
 
@@ -735,6 +746,8 @@ pub struct SplitLayer {
     frost_lines: Vec<(Vec2, Vec2, f32)>,
     /// Song time of the first recorded frame (the edit's hook runs on video time).
     edit_t0: std::cell::Cell<Option<f64>>,
+    /// Times the player has to catch a ball (sorted; set by the game at the start).
+    note_ts: Vec<f64>,
     /// The court's far edge in upright screen space this frame (gap effects stop there).
     far_edge: std::cell::Cell<(Vec2, Vec2)>,
 
@@ -829,6 +842,7 @@ impl SplitLayer {
             frost_lines: build_frost(),
             edit_t0: std::cell::Cell::new(None),
             far_edge: std::cell::Cell::new((Vec2::ZERO, Vec2::X)),
+            note_ts: Vec::new(),
 
         }
     }
@@ -911,6 +925,15 @@ impl SplitLayer {
                 flip = (PI * a).cos();
             }
         }
+        // Quick flips (below ULTRA): one full turn over, only when no ball lands meanwhile.
+        if turns < 2 {
+            for q in &c.quick {
+                let d = since(*q);
+                if (0.0..QUICK_FLIP).contains(&d) && self.ball_free(*q - 0.12, *q + QUICK_FLIP as f64 + 0.12) {
+                    flip = (2.0 * PI * ease_in_out_cubic(d / QUICK_FLIP)).cos();
+                }
+            }
+        }
         // "fell": the camera drops and tips.
         for (i, f) in c.falls.iter().enumerate() {
             let d = since(*f);
@@ -975,6 +998,10 @@ impl SplitLayer {
         self.t = t;
         self.beat = beat_len;
         self.off = offset;
+        // The chart's quick-flip times win over the theme's own guesses (they're kept clear).
+        if !show.flips.is_empty() && self.cam.quick != show.flips {
+            self.cam.quick = show.flips.clone();
+        }
         let a = &song.analysis;
         let mut sp = [0.0f32; BANDS];
         a.spectrum_at(t, &mut sp);
@@ -1572,7 +1599,7 @@ impl SplitLayer {
             }
         }
         // Drops: a shockwave rolls out across the floor from under the wings, a ring leaves the halo.
-        for b in [28.0f32, 52.0, 83.0] {
+        for b in [28.0f32, 52.0, 84.0] {
             let d = (self.t - self.time_of_bar(b)) as f32;
             if !(0.0..1.8).contains(&d) {
                 continue;
@@ -1992,6 +2019,17 @@ impl SplitLayer {
         g.additive(false);
     }
 
+    pub fn set_note_times(&mut self, mut times: Vec<f64>) {
+        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        self.note_ts = times;
+    }
+
+    /// No ball has to be caught in [a, b].
+    fn ball_free(&self, a: f64, b: f64) -> bool {
+        let i = self.note_ts.partition_point(|t| *t < a);
+        self.note_ts.get(i).map(|t| *t > b).unwrap_or(true)
+    }
+
     /// A catch: the wings flare and shed a burst of feather light toward the camera from the
     /// side the ball was on.
     pub fn on_hit(&mut self, x: f32, strength: f32) {
@@ -2200,7 +2238,7 @@ impl SplitLayer {
     fn draw_chat(&self, g: &Gfx, t: f64) {
         // Chat log: the refrain lines that started, newest at the bottom.
         let vw = g.vw;
-        let shown: Vec<&Line> = self.lines.iter().filter(|l| l.mode == Mode::Chat && l.t <= t + 0.05 && t < l.end + 3.0).collect();
+        let shown: Vec<&Line> = self.lines.iter().filter(|l| l.mode == Mode::Chat && l.t <= t + 0.05 && t < l.end + 4.0).collect();
         if shown.is_empty() {
             return;
         }
@@ -2209,11 +2247,8 @@ impl SplitLayer {
         let row_h = 44.0;
         let n = shown.len().min(5);
         let last = shown[shown.len() - 1];
-        // Closes when the refrain is over: a little after its last line, or when the next
-        // sung line starts, whichever comes first.
-        let next = self.lines.iter().find(|l| l.t > last.t && l.mode != Mode::Chat).map(|l| l.t).unwrap_or(f64::MAX);
-        let close = (last.end + 2.5).min(next - 0.4);
-        let fade_out = 1.0 - clamp01(((t - close) as f32) / 0.4);
+        // Stays up a while after its last line, then fades.
+        let fade_out = 1.0 - clamp01(((t - last.end) as f32 - 2.5) / 1.0);
         let fade_in = clamp01(((t - shown[0].t) as f32 + 0.3) / 0.3);
         let a = fade_in * fade_out;
         let h = 56.0 + n as f32 * row_h;
@@ -2446,6 +2481,8 @@ impl SplitLayer {
             let (_, py, _, _, _) = lyr_layout(g);
             self.draw_type_line(g, e, t, py, 40.0, fade);
         }
+        // The party chat lives in the split layer: torn by the seam like the lyrics.
+        self.draw_chat(g, t);
         self.draw_slam(g, t);
         g.upright_scene();
         // Split the text layer with the seam: each half nudged apart and tinted.
@@ -2483,10 +2520,9 @@ impl SplitLayer {
             };
             Self::composite(&p.poly, screen, &trt.texture, tint, shift);
         }
-        // The fake game UI (party chat, invites, ONLINE, high scores, NO SIGNAL) is a screen:
-        // drawn whole, upright, unzoomed, in frame, across the seam.
-        g.flat_scene();
-        self.draw_chat(g, t);
+        // Invites and game moments sit on top, unsplit, upright; they shake and punch with the
+        // camera but never zoom out of frame.
+        g.punch_scene();
         self.draw_cards(g, t);
         self.draw_moments(g, t);
         // Back to the lane's (turning) camera for the rest of the court.
@@ -2698,9 +2734,8 @@ impl SplitLayer {
                 self.draw_gap_static(g, *a, *b, lay.gap, dark);
             }
         }
-        // NO SIGNAL bouncing around the sky like an old screensaver (a screen element: flat,
-        // always in frame).
-        g.flat_scene();
+        // NO SIGNAL bouncing around the sky like an old screensaver (with the camera's punch).
+        g.punch_scene();
         let txt = "NO SIGNAL";
         let size = 30.0;
         let bw = draw::measure(g, F::Disp(PRESS), txt, size, 0.1) + 44.0;
@@ -2841,7 +2876,7 @@ impl SplitLayer {
             }
         }
         // ---- Countdowns into the three drops.
-        for b in [28.0f32, 52.0, 83.0] {
+        for b in [28.0f32, 52.0, 84.0] {
             let dt = ((self.time_of_bar(b) - t) / self.beat) as f32; // beats until the drop
             if (-0.6..3.05).contains(&dt) {
                 let n = dt.ceil() as i32;

@@ -928,6 +928,13 @@ impl Viz {
     }
 
     /// Extra court decoration over the floor. `pf(u, d)`: court point (across, depth 0..1).
+    /// The chart's ball times (sorted), once at the start of a song.
+    pub fn set_note_times(&mut self, times: Vec<f64>) {
+        if let Viz::Split(v) = self {
+            v.set_note_times(times);
+        }
+    }
+
     /// A catch (strength 0..1, court x): the world reacts.
     pub fn on_hit(&mut self, x: f32, strength: f32) {
         if let Viz::Split(v) = self {

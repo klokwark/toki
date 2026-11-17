@@ -42,11 +42,13 @@ pub struct MusicOpts {
     /// Loop between (start, end) seconds with soft fades at the seams (song previews).
     pub loop_region: Option<(f64, f64)>,
     pub rate: f64,
+    /// The loop region wraps seamlessly as it is (a prepared loop): no fades at the seams.
+    pub seamless: bool,
 }
 
 impl Default for MusicOpts {
     fn default() -> Self {
-        MusicOpts { volume: 1.0, fade_in: 0.0, loop_region: None, rate: 1.0 }
+        MusicOpts { volume: 1.0, fade_in: 0.0, loop_region: None, rate: 1.0, seamless: false }
     }
 }
 
@@ -419,6 +421,7 @@ struct MusicVoice {
     gain_step: f32,
     stop_when_silent: bool,
     loop_region: Option<(f64, f64)>,
+    seamless: bool,
     id: u64,
     finished: bool,
 }
@@ -528,7 +531,8 @@ impl MusicVoice {
         let n = self.buf.frames() as f64;
         if let Some((ls, le)) = self.loop_region {
             if self.pos >= le {
-                self.pos = ls;
+                // Keep the fractional position: a prepared loop wraps sample-exactly.
+                self.pos = if self.seamless && le > ls { ls + (self.pos - le) % (le - ls) } else { ls };
             }
         }
         if self.pos >= n {
@@ -537,15 +541,25 @@ impl MusicVoice {
         }
         let i = self.pos.floor() as isize;
         let t = (self.pos - i as f64) as f32;
-        let (lm, rm) = self.buf.frame(i - 1);
-        let (l0, r0) = self.buf.frame(i);
-        let (l1, r1) = self.buf.frame(i + 1);
-        let (l2, r2) = self.buf.frame(i + 2);
+        // Seamless loops interpolate across the wrap (the frames after the end are its start).
+        let wrap = match (self.loop_region, self.seamless) {
+            (Some((ls, le)), true) if le > ls => Some((ls as isize, le as isize)),
+            _ => None,
+        };
+        let at = |k: isize| match wrap {
+            Some((ls, le)) if k >= le => k - (le - ls),
+            Some((ls, le)) if k < ls => k + (le - ls),
+            _ => k,
+        };
+        let (lm, rm) = self.buf.frame(at(i - 1));
+        let (l0, r0) = self.buf.frame(at(i));
+        let (l1, r1) = self.buf.frame(at(i + 1));
+        let (l2, r2) = self.buf.frame(at(i + 2));
         let mut l = hermite(lm, l0, l1, l2, t);
         let mut r = hermite(rm, r0, r1, r2, t);
 
-        // Loop seam fades.
-        if let Some((ls, le)) = self.loop_region {
+        // Loop seam fades (not for prepared seamless loops).
+        if let (Some((ls, le)), false) = (self.loop_region, self.seamless) {
             let sr = self.buf.rate as f64;
             let to_end = ((le - self.pos) / sr) as f32;
             let since = ((self.pos - ls) / sr) as f32;
@@ -610,6 +624,7 @@ impl Mixer {
                     gain_step: step,
                     stop_when_silent: false,
                     loop_region: opts.loop_region.map(|(a, b)| (a * src, b * src)),
+                    seamless: opts.seamless,
                     id,
                     finished: false,
                     buf,
