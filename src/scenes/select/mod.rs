@@ -4,6 +4,7 @@
 //! panel shows the selected song; the right-edge drawer holds the song board, rankings and
 //! friends. Keyboard and mouse drive everything.
 
+mod backdrop;
 mod drawer;
 mod playlists;
 pub mod view;
@@ -111,6 +112,8 @@ enum Act {
 }
 
 pub struct Select {
+    /// Behind the menu: the stage, or the selected song's own level world.
+    backdrop: backdrop::Backdrop,
     tab: Tab,
     /// PLAYLISTS: the playlist shown in the song list (None = the grid).
     open_pl: Option<String>,
@@ -296,6 +299,7 @@ fn tag(g: &crate::gfx::Gfx, x: f32, y: f32, text: &str, size: f32, fill: Color, 
 impl Select {
     pub fn new(ctx: &mut Ctx) -> Select {
         let mut s = Select {
+            backdrop: backdrop::Backdrop::new(),
             tab: Tab::Songs,
             open_pl: None,
             grid_sel: 0,
@@ -1052,6 +1056,11 @@ impl Select {
 impl Scene for Select {
     fn name(&self) -> &'static str {
         "select"
+    }
+
+    fn draw_bg(&mut self, ctx: &mut Ctx) {
+        let cur = self.current().filter(|e| !is_stand_in(e)).cloned();
+        self.backdrop.draw(ctx, cur.as_ref());
     }
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {

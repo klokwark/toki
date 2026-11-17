@@ -580,15 +580,22 @@ impl Ctx {
         (1.0 - ((t - 0.34).abs() / 0.2)).clamp(0.0, 1.0) * 0.8
     }
 
+    /// Toki's pointer, drawn over everything instead of the system cursor. It keeps the
+    /// system cursor's size on screen (whatever the window size or display scale) and dips a
+    /// little while the button is held.
     pub fn draw_cursor(&self) {
         let g = &self.gfx;
+        let t = &g.tex_cursor;
         let m = self.ui.mouse;
-        let c = self.stage.accent;
-        let s = 13.0;
-        draw::poly(&[m, m + vec2(s * 1.1, s * 0.45), m + vec2(s * 0.5, s * 0.5), m + vec2(s * 0.45, s * 1.1)], WHITE);
-        draw::outline(&[m, m + vec2(s * 1.1, s * 0.45), m + vec2(s * 0.5, s * 0.5), m + vec2(s * 0.45, s * 1.1)], 1.5, c, true);
+        let held = is_mouse_button_down(MouseButton::Left) || is_mouse_button_down(MouseButton::Right);
+        // 64 px art shown about 34 logical pixels tall (the arrow itself ~25).
+        let px = 34.0 * screen_dpi_scale() * if held { 0.88 } else { 1.0 };
+        let k = px * g.vw / screen_width().max(1.0) / t.height();
+        let size = vec2(t.width(), t.height()) * k;
+        let pos = m - crate::gfx::CURSOR_TIP * k;
         g.additive(true);
-        draw::glow_raw(g, m + vec2(4.0, 4.0), 18.0, alpha(c, 0.35));
+        draw::glow_raw(g, m + size * 0.3, size.y * 0.7, alpha(self.stage.accent, 0.22));
         g.additive(false);
+        draw_texture_ex(t, pos.x, pos.y, WHITE, DrawTextureParams { dest_size: Some(size), ..Default::default() });
     }
 }

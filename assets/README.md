@@ -10,6 +10,8 @@ so `Toki.exe` and `Toki.app` need no files next to them and the bundle scripts c
 | `sfx/*.mp3` | recorded sound effects | freesound.org, CC0 (`sfx/CREDITS.txt`) |
 | `sfx/packs/*/*.ogg` | hit-sound packs (excerpts of recordings) | OpenGameArt.org, CC0 (`sfx/CREDITS.txt`) |
 | `sfx/synth/*.wav` | Toki's synthesized sound effects | `toki --export-assets` from `src/synth.rs` |
+| `cursor/pointer.png` | the mouse pointer (`pointer_scifi_b`, 64 px) | Kenney's Cursor Pack, CC0 |
+| `grades/*.png` | grade letters SS to F | `tools/grade_sprites.py` |
 | `textures/*.png` | glow sprite, lit sphere and its highlight | `toki --export-assets` from `src/gfx/mod.rs` |
 | `logo/*.png` | logo art | `toki --export-assets` from `src/logo.rs` |
 

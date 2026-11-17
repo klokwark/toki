@@ -284,6 +284,22 @@ impl GothLayer {
         // The nave glides past: one bay every two beats, a little faster on the choruses.
         let speed = BAY / (2.0 * beat_len as f32) * (1.0 + 0.35 * self.color_amt) * (1.0 - 0.5 * self.dark);
         self.travel += speed * dt;
+        self.step_petals(dt, speed, t);
+    }
+
+    /// Song select: the nave without the song. It glides slowly, the window glows with the
+    /// preview's energy (crimson when it is loud) and breathes on its beat.
+    pub fn menu_idle(&mut self, dt: f32, pulse: f32, energy: f32) {
+        let hit = pulse * (0.35 + 0.65 * energy);
+        self.bass = if hit > self.bass { hit } else { damp(self.bass, 0.0, 5.0, dt) };
+        self.color_amt = damp(self.color_amt, smoothstep(0.35, 0.7, energy), 1.5, dt);
+        self.swell = damp(self.swell, 0.4, 1.0, dt);
+        let speed = BAY / 1.6 * (1.0 + 0.35 * self.color_amt);
+        self.travel += speed * dt;
+        self.step_petals(dt, speed, self.travel as f64);
+    }
+
+    fn step_petals(&mut self, dt: f32, speed: f32, t: f64) {
         let fall = 0.3 + 0.35 * self.color_amt;
         for (i, p) in self.petals.iter_mut().enumerate() {
             p.pos.z -= speed * dt;

@@ -194,6 +194,8 @@ pub struct Gfx {
     pub tex_glow: Texture2D,
     /// Grade letters (SS S A B C D F), pre-rendered sprites (tools/grade_sprites.py), mipmapped.
     pub tex_grades: Vec<(&'static str, Texture2D)>,
+    /// The mouse pointer (Kenney's Cursor Pack, CC0), 64 px; tip at [`CURSOR_TIP`].
+    pub tex_cursor: Texture2D,
     pub tex_white: Texture2D,
     pub fonts: Fonts,
     pub post: PostFx,
@@ -324,7 +326,11 @@ pub const GRADE_FILES: [(&str, &[u8]); 7] = [
 ];
 
 /// A PNG as a texture with mipmaps: stays smooth drawn far smaller than it was made.
-fn mipmapped_png(bytes: &[u8]) -> Texture2D {
+/// Where the pointer's tip is in `assets/cursor/pointer.png` (pixels).
+pub const CURSOR_TIP: Vec2 = vec2(7.0, 7.0);
+
+/// An image (PNG or JPEG bytes) as a texture with mipmaps: stays crisp drawn far smaller.
+pub fn mipmapped_png(bytes: &[u8]) -> Texture2D {
     use macroquad::miniquad::{FilterMode as MqFilter, MipmapFilterMode, TextureFormat, TextureKind, TextureParams, TextureWrap};
     let img = image::load_from_memory(bytes).map(|i| i.to_rgba8()).unwrap_or_else(|_| image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 0])));
     let (w, h) = img.dimensions();
@@ -445,6 +451,7 @@ impl Gfx {
             mat_video,
             tex_glow: png_texture(TEXTURE_FILES[0].1),
             tex_grades: GRADE_FILES.iter().map(|(g, b)| (*g, mipmapped_png(b))).collect(),
+            tex_cursor: mipmapped_png(include_bytes!("../../assets/cursor/pointer.png")),
             tex_white,
             fonts: Fonts::load(),
             post: PostFx::default(),

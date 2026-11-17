@@ -75,6 +75,7 @@ impl Credits {
             Line::Gap(110.0),
             Line::Head("ICONS".into()),
             Line::Text("Game Icons — Kenney (kenney.nl)".into()),
+            Line::Text("Cursor Pack — Kenney (kenney.nl)".into()),
             Line::Small("CC0".into()),
             Line::Gap(110.0),
             Line::Head("BUILT WITH".into()),

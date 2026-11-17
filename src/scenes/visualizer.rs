@@ -403,6 +403,21 @@ impl VizLayer {
                 }
             }
         }
+        self.step_floaters(dt, speed);
+    }
+
+    /// Song select: the tunnel without the song. It drifts toward the camera, the dots ripple
+    /// on the preview's beat and the flag colours come in when the preview is loud.
+    pub fn menu_idle(&mut self, dt: f32, pulse: f32, energy: f32) {
+        let hit = pulse * (0.3 + 0.7 * energy);
+        self.bass = if hit > self.bass { hit } else { damp(self.bass, 0.0, 6.0, dt) };
+        self.color_amt = damp(self.color_amt, smoothstep(0.35, 0.7, energy), 1.5, dt);
+        let speed = RING_GAP * 0.9 * (1.0 + 0.6 * self.color_amt);
+        self.travel += speed * dt;
+        self.step_floaters(dt, speed);
+    }
+
+    fn step_floaters(&mut self, dt: f32, speed: f32) {
         for f in self.floaters.iter_mut() {
             f.pos.z -= speed * dt;
             f.rot += f.spin * dt;
@@ -851,6 +866,15 @@ impl Viz {
             Viz::Slab(v) => v.update(dt, t, song, show, beat_len, offset),
             Viz::Goth(v) => v.update(dt, t, song, show, beat_len, offset),
             Viz::Split(v) => v.update(dt, t, song, show, beat_len, offset),
+        }
+    }
+
+    /// Song select backdrop: advance the world without the song (see the layers' menu_idle).
+    pub fn menu_idle(&mut self, dt: f32, pulse: f32, energy: f32) {
+        match self {
+            Viz::Slab(v) => v.menu_idle(dt, pulse, energy),
+            Viz::Goth(v) => v.menu_idle(dt, pulse, energy),
+            Viz::Split(_) => {}
         }
     }
 

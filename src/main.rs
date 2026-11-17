@@ -371,7 +371,10 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
 }
 
 async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
-    let mut cursor_shown = true;
+    // The system cursor stays hidden over the window: Toki draws its own (Ctx::draw_cursor),
+    // once the mouse has moved and while the scene wants one (not over a controller).
+    show_mouse(false);
+    let mut mouse_seen = false;
     icon::set_dock_icon();
     update::cleanup_old();
     playtest::install();
@@ -566,10 +569,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
         }
         ctx.draw_transition();
         dev::DevConsole::draw(&mut ctx);
-        let want_cursor = scene.show_cursor();
-        if want_cursor != cursor_shown {
-            show_mouse(want_cursor);
-            cursor_shown = want_cursor;
+        mouse_seen |= ctx.ui.mouse_moved;
+        if mouse_seen && scene.show_cursor() && !ctx.recording && !prompts::active() {
+            ctx.draw_cursor();
         }
 
         if let Some(cap) = &ctx.gfx.capture {

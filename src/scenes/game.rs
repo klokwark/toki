@@ -72,6 +72,13 @@ fn proj2d(cx: f32, p: Vec3) -> (Vec2, f32) {
     (vec2(cx + p.x * s, HORIZON_Y.with(|h| h.get()) + (CAM_H + lift - p.y) * s), s)
 }
 
+/// [`proj2d`] with the court camera at rest (song select draws the level worlds with it).
+pub fn rest_proj(cx: f32, vh: f32, p: Vec3) -> (Vec2, f32) {
+    let z = (p.z + CAM_BACK).max(0.35);
+    let s = FOCAL / z;
+    (vec2(cx + p.x * s, HORIZON + (vh - 1080.0).max(0.0) * 0.6 + (CAM_H - p.y) * s), s)
+}
+
 /// The level-complete screen: the title band's height on screen (share of the height) and how
 /// long it holds before the results (s after the slam).
 const CLEAR_Y: f32 = 0.40;
