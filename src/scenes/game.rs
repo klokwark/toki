@@ -27,7 +27,7 @@ use crate::input::is_key_pressed;
 
 /// Court depth: balls spawn at z = LEN and land on the paddle line at z = 0.
 const LEN: f32 = 3.3;
-/// RESUME, RESTART, QUIT, REPORT A BUG; the volume sliders follow them in the pause menu.
+/// RESUME, RESTART, SETTINGS, QUIT.
 const PAUSE_ITEMS: usize = 4;
 const RAIL: f32 = 1.08;
 /// The giant LED stage screen behind the court (same framing as the 2D original).
@@ -397,10 +397,8 @@ pub struct Game {
 
     phase: Phase,
     pause_sel: usize,
-    /// A volume slider in the pause menu moved since the settings were last saved.
-    vol_dirty: bool,
-    /// REPORT A BUG from the pause menu.
-    report: Option<super::report::ReportDialog>,
+    /// SETTINGS from the pause menu.
+    settings: Option<Box<super::settings::SettingsScene>>,
     popups: Vec<Popup>,
     wall_hits: Vec<(f32, f32)>,
     rail_pulses: Vec<f32>,
@@ -510,6 +508,9 @@ pub fn debug_game(ctx: &mut Ctx, at: f64) -> Box<dyn Scene> {
     if let Some(sel) = std::env::var("TOKI_SHOT_PAUSED").ok().and_then(|v| v.parse().ok()) {
         g.phase = Phase::Paused;
         g.pause_sel = sel;
+        if std::env::var("TOKI_SHOT_SETTINGS").is_ok() {
+            g.settings = Some(Box::new(super::settings::SettingsScene::overlay(ctx)));
+        }
     }
     g.cam_intro = 10.0;
     g.hud_in = 1.0;
@@ -691,8 +692,7 @@ impl Game {
             timeline: Vec::new(),
             phase: if instant { Phase::Playing } else { Phase::Ready(0.0) },
             pause_sel: 0,
-            vol_dirty: false,
-            report: None,
+            settings: None,
             popups: Vec::new(),
             wall_hits: Vec::new(),
             rail_pulses: Vec::new(),
@@ -2301,34 +2301,17 @@ impl Scene for Game {
                 return None;
             }
             Phase::Paused => {
-                // REPORT A BUG has the keys while it's open (dropped the frame after it closes).
-                if self.report.as_ref().is_some_and(|r| r.closed()) {
-                    self.report = None;
-                }
-                if let Some(r) = &mut self.report {
-                    r.update(ctx);
+                // SETTINGS has the keys while it's open (dropped the frame after it closes).
+                if let Some(st) = &mut self.settings {
+                    if st.closed {
+                        self.settings = None;
+                        ctx.apply_settings();
+                    } else if let Some(next) = st.update(ctx) {
+                        return Some(next);
+                    }
                     return None;
                 }
-                let n = PAUSE_ITEMS + 3;
-                if self.pause_sel >= PAUSE_ITEMS {
-                    let left = is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A);
-                    let right = is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D);
-                    if left || right {
-                        let s = &mut ctx.settings;
-                        let v = match self.pause_sel - PAUSE_ITEMS {
-                            0 => &mut s.master_volume,
-                            1 => &mut s.music_volume,
-                            _ => &mut s.sfx_volume,
-                        };
-                        let nv = (((*v + if right { 0.05 } else { -0.05 }) / 0.05).round() * 0.05).clamp(0.0, 1.0);
-                        if (nv - *v).abs() > 1e-6 {
-                            *v = nv;
-                            ctx.apply_settings();
-                            ctx.settings.save();
-                            ctx.play(Sfx::UiScroll);
-                        }
-                    }
-                }
+                let n = PAUSE_ITEMS;
                 if is_key_pressed(KeyCode::Down) || is_key_pressed(KeyCode::S) {
                     self.pause_sel = (self.pause_sel + 1) % n;
                     ctx.play(Sfx::UiScroll);
@@ -2338,10 +2321,6 @@ impl Scene for Game {
                     ctx.play(Sfx::UiScroll);
                 }
                 let confirm = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space);
-                if self.vol_dirty && !ctx.ui.down {
-                    ctx.settings.save();
-                    self.vol_dirty = false;
-                }
                 if is_key_pressed(KeyCode::Escape) || (confirm && self.pause_sel == 0) {
                     self.phase = Phase::Countdown(1.2);
                     ctx.play(Sfx::UiSelect);
@@ -2349,11 +2328,11 @@ impl Scene for Game {
                     ctx.play(Sfx::UiSelect);
                     return Some(self.restart(ctx));
                 } else if confirm && self.pause_sel == 2 {
+                    ctx.play(Sfx::UiSelect);
+                    self.settings = Some(Box::new(super::settings::SettingsScene::overlay(ctx)));
+                } else if confirm && self.pause_sel == 3 {
                     ctx.play(Sfx::UiBack);
                     self.want_exit = Some(Exit::Quit);
-                } else if confirm && self.pause_sel == 3 {
-                    ctx.play(Sfx::UiSelect);
-                    self.report = Some(super::report::ReportDialog::bug(ctx));
                 }
                 return None;
             }
@@ -3688,15 +3667,20 @@ impl Scene for Game {
                 draw::keycap(g, br.x + br.w - 40.0, br.y + br.h / 2.0, "H", 13.0, alpha(WHITE, 0.8 * pk));
             }
             Phase::Paused => {
+                if let Some(st) = &mut self.settings {
+                    draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.93));
+                    st.draw(ctx);
+                    return;
+                }
                 draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.72));
-                let top = vh / 2.0 - 330.0;
+                let top = vh / 2.0 - 260.0;
                 draw::text_fancy(g, F::Hero, "PAUSED", vw / 2.0, top, 110.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
-                let items: [&str; PAUSE_ITEMS] = ["RESUME", "RESTART", if self.return_to.is_some() { "BACK TO BUILDER" } else { "QUIT" }, "REPORT A BUG"];
-                let mut open_report = false;
+                let items: [&str; PAUSE_ITEMS] = ["RESUME", "RESTART", "SETTINGS", if self.return_to.is_some() { "BACK TO BUILDER" } else { "QUIT" }];
+                let mut open_settings = false;
                 for (i, it) in items.iter().enumerate() {
-                    let y = top + 150.0 + i as f32 * 82.0;
-                    let r = Rect::new(vw / 2.0 - 260.0, y - 32.0, 520.0, 64.0);
-                    let over = r.contains(ctx.ui.mouse) && self.report.is_none();
+                    let y = top + 190.0 + i as f32 * 90.0;
+                    let r = Rect::new(vw / 2.0 - 260.0, y - 34.0, 520.0, 68.0);
+                    let over = r.contains(ctx.ui.mouse);
                     if over && ctx.ui.mouse_moved {
                         self.pause_sel = i;
                     }
@@ -3704,8 +3688,8 @@ impl Scene for Game {
                         match i {
                             0 => self.phase = Phase::Countdown(1.2),
                             1 => self.want_exit = Some(Exit::Restart),
-                            2 => self.want_exit = Some(Exit::Quit),
-                            _ => open_report = true,
+                            2 => open_settings = true,
+                            _ => self.want_exit = Some(Exit::Quit),
                         }
                         ctx.ui.sounds.push(Sfx::UiSelect);
                     }
@@ -3715,42 +3699,10 @@ impl Scene for Game {
                     } else {
                         draw::skew_line(r, 18.0, 1.5, alpha(WHITE, 0.25));
                     }
-                    draw::text_t(g, F::Hero, it, vw / 2.0 + 8.0, y, 36.0, 0.02, if sel { WHITE } else { TEXT_DIM }, Align::Center);
+                    draw::text_t(g, F::Hero, it, vw / 2.0 + 8.0, y, 38.0, 0.02, if sel { WHITE } else { TEXT_DIM }, Align::Center);
                 }
-                // Volume, the same sliders as in Settings, applied live.
-                let pct = |v: f32| format!("{:.0}%", v * 100.0);
-                let free = self.report.is_none();
-                for (i, (key, label)) in [("p_master", "MASTER VOLUME"), ("p_music", "MUSIC"), ("p_sfx", "EFFECTS")].into_iter().enumerate() {
-                    let r = Rect::new(vw / 2.0 - 260.0, top + 150.0 + PAUSE_ITEMS as f32 * 82.0 + 8.0 + i as f32 * 62.0, 520.0, 52.0);
-                    let s = &ctx.settings;
-                    let mut v = [s.master_volume, s.music_volume, s.sfx_volume][i];
-                    if free && r.contains(ctx.ui.mouse) && ctx.ui.mouse_moved {
-                        self.pause_sel = PAUSE_ITEMS + i;
-                    }
-                    let changed = ctx.ui.slider(g, key, r, label, &mut v, 0.0, 1.0, 0.05, &pct);
-                    if changed && free {
-                        let s = &mut ctx.settings;
-                        match i {
-                            0 => s.master_volume = v,
-                            1 => s.music_volume = v,
-                            _ => s.sfx_volume = v,
-                        }
-                        self.vol_dirty = true;
-                    }
-                    if self.pause_sel == PAUSE_ITEMS + i && !r.contains(ctx.ui.mouse) {
-                        draw::chamfer_line(Rect::new(r.x - 5.0, r.y - 5.0, r.w + 10.0, r.h + 10.0), 10.0, 2.0, alpha(WHITE, 0.8));
-                    }
-                }
-                if self.vol_dirty {
-                    let s = &ctx.settings;
-                    ctx.audio.set_volumes(s.master_volume, s.music_volume, s.sfx_volume);
-                }
-                if open_report {
-                    self.pause_sel = 3;
-                    self.report = Some(super::report::ReportDialog::bug(ctx));
-                }
-                if let Some(r) = &mut self.report {
-                    r.draw(ctx);
+                if open_settings {
+                    self.settings = Some(Box::new(super::settings::SettingsScene::overlay(ctx)));
                 }
             }
             Phase::Countdown(l) => {

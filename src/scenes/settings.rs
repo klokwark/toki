@@ -43,6 +43,11 @@ pub struct SettingsScene {
     /// REPORT A BUG (ACCOUNT tab).
     report: Option<super::report::ReportDialog>,
     open_report: bool,
+    /// Opened from the pause menu over a song: Esc closes it again instead of going to the
+    /// title, and nothing here leaves the song (no menu music, no calibration, no restart).
+    overlay: bool,
+    /// The overlay was closed (ESC / BACK).
+    pub closed: bool,
 }
 
 impl SettingsScene {
@@ -71,7 +76,29 @@ impl SettingsScene {
             capture_ended: false,
             report: None,
             open_report: false,
+            overlay: false,
+            closed: false,
         }
+    }
+
+    /// Settings over a paused song (see `overlay`).
+    pub fn overlay(ctx: &mut Ctx) -> SettingsScene {
+        let mut s = SettingsScene::new(ctx);
+        s.tab = 0;
+        s.tab_anim = [0.0; 8];
+        s.tab_anim[0] = 1.0;
+        s.overlay = true;
+        ctx.ui.knav_focus = None;
+        s
+    }
+
+    /// The overlay can't leave the song for another screen: say where to find it instead.
+    fn not_here(&mut self, flag: bool) -> bool {
+        if flag && self.overlay {
+            self.say("AVAILABLE FROM SETTINGS IN THE MAIN MENU", AMBER);
+            return false;
+        }
+        flag
     }
 
     fn say(&mut self, m: impl Into<String>, c: Color) {
@@ -169,7 +196,9 @@ impl Scene for SettingsScene {
                 self.msg = None;
             }
         }
-        super::title::ensure_menu_music(ctx);
+        if !self.overlay {
+            super::title::ensure_menu_music(ctx);
+        }
         // The bug report dialog has the keyboard while it's open.
         if self.report.as_ref().is_some_and(|r| r.closed()) {
             self.report = None;
@@ -216,7 +245,8 @@ impl Scene for SettingsScene {
                 self.say(format!("AUDIO OFFSET MOVED BY {m:+.0} MS · NOW {:+.0} MS", ctx.settings.audio_offset_ms), MINT);
             }
         }
-        if std::mem::take(&mut self.pad_tutorial) {
+        let pad_tutorial = std::mem::take(&mut self.pad_tutorial);
+        if self.not_here(pad_tutorial) {
             ctx.settings.save();
             if let Some(s) = super::title::start_pad_tutorial(ctx) {
                 return Some(s);
@@ -239,7 +269,8 @@ impl Scene for SettingsScene {
         for i in 0..TABS.len() {
             self.tab_anim[i] = damp(self.tab_anim[i], if i == self.tab { 1.0 } else { 0.0 }, 14.0, ctx.dt);
         }
-        if std::mem::take(&mut self.calibrate) {
+        let calibrate = std::mem::take(&mut self.calibrate);
+        if self.not_here(calibrate) {
             ctx.settings.save();
             return Some(Box::new(super::calibrate::Calibrate::new(ctx)));
         }
@@ -250,19 +281,29 @@ impl Scene for SettingsScene {
         if std::mem::take(&mut self.install_update) {
             ctx.updater.start_download();
         }
-        super::finish_update(ctx);
-        if std::mem::take(&mut self.logout) {
+        // Installing restarts Toki: not in the middle of a song.
+        if !self.overlay {
+            super::finish_update(ctx);
+        }
+        let logout = std::mem::take(&mut self.logout);
+        if self.not_here(logout) {
             // POST /api/game/logout (errors ignored) + forget the saved token, then log in again.
             ctx.account.logout();
             ctx.settings.save();
             return Some(Box::new(super::login::Login::new(ctx)));
         }
-        if std::mem::take(&mut self.login) {
+        let login = std::mem::take(&mut self.login);
+        if self.not_here(login) {
             ctx.settings.save();
             return Some(Box::new(super::login::Login::new(ctx)));
         }
         if std::mem::take(&mut self.back) {
             ctx.settings.save();
+            if self.overlay {
+                self.closed = true;
+                ctx.ui.knav_focus = None;
+                return None;
+            }
             return Some(Box::new(super::title::Title::with_selection(ctx, 4)));
         }
         None
