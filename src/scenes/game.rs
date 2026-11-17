@@ -2438,6 +2438,9 @@ impl Scene for Game {
             self.t += dt as f64 * rate;
             if self.t >= self.start_at {
                 ctx.audio.play_music(self.song.buffer.clone(), self.t.max(0.0), MusicOpts::default());
+                if let Some(off) = &ctx.audio.offline {
+                    println!("[rec] song starts at {:.4} s (song position {:.4})", off.now, self.t.max(0.0));
+                }
                 ctx.audio.set_lowpass(22000.0, 0.0);
                 ctx.audio.set_music_gain(1.0, 0.0);
                 ctx.audio.set_music_rate(rate, 0.0);

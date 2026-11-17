@@ -607,6 +607,9 @@ impl Select {
 
     fn launch(&mut self, ctx: &mut Ctx, e: &SongEntry, d: Difficulty, s: Arc<LoadedSong>) -> Option<Box<dyn Scene>> {
         let chart = e.load_chart(d)?;
+        if let Some(off) = &ctx.audio.offline {
+            println!("[rec] launch at {:.4} s", off.now);
+        }
         ctx.play(Sfx::Start);
         Some(Box::new(Game::new(
             ctx,
@@ -1087,6 +1090,17 @@ impl Scene for Select {
         // Loading a song to play.
         if let Some((h, e, diff)) = &mut self.loading {
             let (e, diff) = (e.clone(), *diff);
+            // Recording a second pass (TOKI_REC_LAUNCH_AT=video seconds): start the song at
+            // exactly that moment, waiting for the load if it isn't done, so this pass lines up
+            // frame for frame with an earlier one.
+            if let (Some(at), Some(now)) = (std::env::var("TOKI_REC_LAUNCH_AT").ok().and_then(|v| v.parse::<f64>().ok()), ctx.audio.offline.as_ref().map(|o| o.now)) {
+                if now + 1e-6 < at {
+                    return None;
+                }
+                while h.poll().is_none() {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
             if let Some(res) = h.poll().cloned() {
                 self.loading = None;
                 match res {

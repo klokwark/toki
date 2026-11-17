@@ -125,7 +125,10 @@ impl Recorder {
         let _ = self.ff.wait();
         let secs = self.frames as f64 / self.fps;
         if let Some(off) = &ctx.audio.offline {
+            // The quick timeline mix (kept to line passes up) and the game's exact audio.
             let pcm = audio::render_offline(off, secs, 48000, 1.0, 0.7);
+            write_wav(&format!("{out}.simple.wav"), &pcm, 48000);
+            let pcm = audio::render_mixer(off, secs, 48000, 1.0, 0.7);
             write_wav(&format!("{out}.wav"), &pcm, 48000);
         }
         println!("[rec] done: {} frames ({secs:.1}s) in {:.0}s -> {out}.video.mp4 + {out}.wav", self.frames, self.started.elapsed().as_secs_f64());

@@ -90,6 +90,10 @@ pub struct Offline {
     pub now: f64,
     pub segments: Vec<Segment>,
     pub sfx: std::cell::RefCell<Vec<(f64, Arc<SoundBuffer>, f32, f32, f32)>>,
+    /// Every command the live mixer would have got, at its video time: replayed through the
+    /// real mixer after recording (`render_mixer`), so the video has the game's exact audio
+    /// (filters, fades, crossfades, scheduled sounds, the limiter).
+    cmds: std::cell::RefCell<Vec<(f64, Cmd)>>,
 }
 
 pub struct Segment {
@@ -120,6 +124,30 @@ impl Offline {
             _ => p,
         }
     }
+}
+
+/// The recording's audio exactly as the game plays it: the logged commands replayed through
+/// the real mixer at their video times (64-frame steps, 1.3 ms at 48 kHz). `music` and `sfx`
+/// set the bus volumes (master 1).
+pub fn render_mixer(off: &Offline, end: f64, rate: u32, music: f32, sfx: f32) -> Vec<f32> {
+    let (_tx, rx) = channel();
+    let mut m = Mixer::new(rx, Arc::new(Mutex::new(Status::default())), Instant::now(), rate);
+    m.handle(Cmd::Volumes { master: 1.0, music, sfx });
+    let cmds = std::mem::take(&mut *off.cmds.borrow_mut());
+    let n = (end * rate as f64) as usize;
+    let mut out = vec![0.0f32; n * 2];
+    let mut cmds = cmds.into_iter().peekable();
+    let mut f = 0;
+    while f < n {
+        let t = f as f64 / rate as f64;
+        while cmds.peek().is_some_and(|(at, _)| *at <= t) {
+            m.handle(cmds.next().unwrap().1);
+        }
+        let len = 64.min(n - f);
+        m.render(&mut out[f * 2..(f + len) * 2], 0.0);
+        f += len;
+    }
+    out
 }
 
 /// Mix an offline timeline to interleaved stereo at `rate` (soft-limited).
@@ -244,6 +272,10 @@ impl Audio {
     }
 
     fn send(&self, c: Cmd) {
+        if let Some(off) = &self.offline {
+            off.cmds.borrow_mut().push((off.now, c));
+            return;
+        }
         if let Some(tx) = &self.tx {
             let _ = tx.send(c);
         }
@@ -255,7 +287,8 @@ impl Audio {
         self.pending_id = id;
         if let Some(off) = &mut self.offline {
             off.close();
-            off.segments.push(Segment { t0: off.now, t1: None, buf, pos: start, volume: opts.volume, loop_region: opts.loop_region });
+            off.segments.push(Segment { t0: off.now, t1: None, buf: buf.clone(), pos: start, volume: opts.volume, loop_region: opts.loop_region });
+            off.cmds.borrow_mut().push((off.now, Cmd::PlayMusic { buf, start, opts, id }));
             return id;
         }
         self.fake = FakeClock {
@@ -273,6 +306,7 @@ impl Audio {
     pub fn stop_music(&mut self, fade: f32) {
         if let Some(off) = &mut self.offline {
             off.close();
+            off.cmds.borrow_mut().push((off.now, Cmd::StopMusic { fade }));
             return;
         }
         self.pending_id = 0;
@@ -327,6 +361,7 @@ impl Audio {
     pub fn play_sfx(&self, buf: &Arc<SoundBuffer>, vol: f32, pan: f32, rate: f32) {
         if let Some(off) = &self.offline {
             off.sfx.borrow_mut().push((off.now, buf.clone(), vol, pan, rate));
+            off.cmds.borrow_mut().push((off.now, Cmd::Sfx { buf: buf.clone(), vol, pan, rate }));
             return;
         }
         self.send(Cmd::Sfx { buf: buf.clone(), vol, pan, rate });
@@ -336,7 +371,11 @@ impl Audio {
     pub fn play_sfx_at(&mut self, buf: &Arc<SoundBuffer>, vol: f32, pan: f32, at: f64) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        if !self.available || self.offline.is_some() {
+        if let Some(off) = &self.offline {
+            off.cmds.borrow_mut().push((off.now, Cmd::SfxAt { buf: buf.clone(), vol, pan, at, id }));
+            return id;
+        }
+        if !self.available {
             return id;
         }
         self.send(Cmd::SfxAt { buf: buf.clone(), vol, pan, at, id });
