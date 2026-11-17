@@ -73,7 +73,7 @@ fn proj2d(cx: f32, p: Vec3) -> (Vec2, f32) {
 /// The level-complete screen: the title band's height on screen (share of the height) and how
 /// long it holds before the results (s after the slam).
 const CLEAR_Y: f32 = 0.40;
-const CLEAR_HOLD: f32 = 3.2;
+const CLEAR_HOLD: f32 = 2.7;
 
 /// The HIDE UI button on the start screen (bottom right).
 fn hide_ui_btn(vw: f32, vh: f32) -> Rect {
@@ -1258,14 +1258,13 @@ impl Game {
 
     /// The level-complete screen (before the results), `ct` seconds after the slam: the world
     /// dims around a seam of light that tears open into a glass band; the title slams in letter
-    /// by letter with a shockwave, a sheen runs across it; the song line and three stat tiles
-    /// rise in; everything lifts away into the results.
+    /// by letter with a shockwave, a sheen runs across it, the song line rises in; everything
+    /// lifts away into the results (which show the numbers).
     fn draw_clear(&self, ctx: &Ctx, ct: f32) {
         let g = &ctx.gfx;
         let (vw, vh) = (g.vw, g.vh);
         let acc = self.accent(self.t);
         let acc2 = self.accent2();
-        let sk = self.skin;
         let total = self.notes.len() as u32;
         let fc = !self.tutorial && self.counts[3] == 0 && self.judged >= total;
         let ap = fc && self.counts[1] == 0 && self.counts[2] == 0;
@@ -1319,11 +1318,9 @@ impl Game {
             let c = alpha(if i % 2 == 0 { acc } else { acc2 }, 0.06 * open * fade);
             draw::quad([vec2(cx, cy + lift), vec2(cx, cy + lift), vec2(cx + a1.cos() * r, cy + lift + a1.sin() * r), vec2(cx + a0.cos() * r, cy + lift + a0.sin() * r)], [c, c, alpha(c, 0.0), alpha(c, 0.0)]);
         }
-        // Bright edges along the band.
+        // Light spills along the band's edges (soft, no hard lines).
         for (y0, y1, col) in [(top + skew, top - skew, acc), (bot + skew, bot - skew, acc2)] {
-            draw::quad([vec2(-40.0, y0 - 2.0), vec2(vw + 40.0, y1 - 2.0), vec2(vw + 40.0, y1 + 2.0), vec2(-40.0, y0 + 2.0)], [alpha(brighten(col, 0.5), 0.9 * fade); 4]);
-            draw::quad([vec2(-40.0, y0 - 14.0), vec2(vw + 40.0, y1 - 14.0), vec2(vw + 40.0, y1 + 14.0), vec2(-40.0, y0 + 14.0)], [alpha(col, 0.0), alpha(col, 0.0), alpha(col, 0.0), alpha(col, 0.0)]);
-            draw::glow_ellipse_raw(g, vec2(cx, (y0 + y1) * 0.5), vw * 0.6, 18.0, alpha(col, 0.35 * fade));
+            draw::glow_ellipse_raw(g, vec2(cx, (y0 + y1) * 0.5), vw * 0.55, 16.0, alpha(col, 0.3 * fade));
         }
         g.additive(false);
         // ---- the title, letter by letter
@@ -1369,28 +1366,6 @@ impl Game {
         } else if ap {
             let tag_a = ease_out_back(clamp01((ct - 0.45) / 0.3)) * fade;
             draw::text_t(g, F::HeroB, "EVERY BALL PERFECT", cx, top + skew - 8.0, 16.0 * tag_a.max(0.01), 0.3, alpha(AMBER, tag_a), Align::Center);
-        }
-        // ---- three stat tiles rise in under the band
-        if self.tutorial {
-            return;
-        }
-        let stats = [
-            ("SCORE", format!("{}", (self.score as f32 * ease_out_cubic(clamp01((ct - 0.6) / 0.8))) as u64)),
-            ("ACCURACY", format!("{:.2}%", self.accuracy() * 100.0)),
-            ("MAX COMBO", format!("{}", self.max_combo)),
-        ];
-        let tile_w = 250.0;
-        let gap = 22.0;
-        let x0 = cx - (tile_w * 3.0 + gap * 2.0) / 2.0;
-        let y0 = bot + skew + 34.0;
-        for (i, (label, value)) in stats.iter().enumerate() {
-            let k = ease_out_back(clamp01((ct - 0.6 - i as f32 * 0.1) / 0.4));
-            let a = clamp01((ct - 0.6 - i as f32 * 0.1) / 0.2) * fade;
-            let r = Rect::new(x0 + i as f32 * (tile_w + gap), y0 + (1.0 - k) * 40.0, tile_w, 92.0);
-            draw::skew(r, 12.0, alpha(mix(BG0, if i == 1 { acc2 } else { acc }, 0.18), 0.85 * a));
-            draw_rectangle(r.x + 12.0, r.y, r.w - 24.0, 3.0, alpha(if i == 1 { acc2 } else { acc }, a));
-            draw::text_t(g, sk.label, label, r.x + r.w / 2.0, r.y + 24.0, 14.0, 0.28, alpha(TEXT_DIM, a), Align::Center);
-            draw::text_t(g, sk.digits, value, r.x + r.w / 2.0, r.y + 60.0, 34.0 * sk.digit_scale.max(0.8), 0.02, alpha(WHITE, a), Align::Center);
         }
         // ---- skip hint
         if ct > 0.9 {
