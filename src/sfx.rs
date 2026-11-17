@@ -56,14 +56,15 @@ pub struct SfxBank {
     pub muted: bool,
     /// Output rate the recorded clips are prepared at.
     rate: f32,
-    /// Toki's own hit sounds (`HIT_SOUNDS` order), put back when a pack leaves a slot out.
-    toki_hits: [Option<Arc<SoundBuffer>>; 4],
+    /// The built-in (synthesized) hit sounds (`HIT_SOUNDS` order), kept in the slots a pack
+    /// leaves out (SMASH-ZAP).
+    base_hits: [Option<Arc<SoundBuffer>>; 4],
     /// Id of the hit pack in use (`HIT_PACKS`).
     hit_pack: &'static str,
     /// `preview_pack`'s phrase, rendered whenever the pack changes.
     preview: Option<Arc<SoundBuffer>>,
-    /// Toki's catch sound is several takes of a real impact, played in turn so a run of
-    /// catches never sounds like one sample on repeat.
+    /// The pack's catch takes (several hits of the same instrument), played in turn so a run
+    /// of catches never sounds like one sample on repeat.
     hit_takes: Vec<Arc<SoundBuffer>>,
     next_take: AtomicUsize,
 }
@@ -94,13 +95,14 @@ fn clip(bytes: &'static [u8], sr: f32, max_secs: f32, peak: f32) -> Option<Sound
 // ====================================================================== hit-sound packs
 
 /// Selectable hit-sound packs: (id stored in `settings.hit_pack`, display name). The first is
-/// the default, Toki's own recorded hits (takes of a real impact); the others swap in CC0 recordings
-/// (assets/sfx/packs/<id>/*.ogg, sources in assets/sfx/CREDITS.txt).
+/// the default. All but the drum kit are studio recordings of real instruments and objects
+/// (University of Iowa Musical Instrument Samples, free to use; assets/sfx/studio/, cut by
+/// tools/sfx_studio.py, sources in assets/sfx/CREDITS.txt).
 ///
 /// A settings picker calls `ctx.sfx.set_hit_pack(id)` (instant, no restart), saves the id in
 /// `settings.hit_pack`, and can let the player hear it with `ctx.sfx.preview_pack(&ctx.audio, 1.0)`
 /// (or just `ctx.play(Sfx::Hit)`).
-pub const HIT_PACKS: &[(&str, &str)] = &[("toki", "TOKI"), ("drums", "DRUM KIT"), ("wood", "WOODBLOCK"), ("chime", "CHIME")];
+pub const HIT_PACKS: &[(&str, &str)] = &[("toki", "TOKI"), ("claves", "CLAVES"), ("wood", "WOODBLOCK"), ("chime", "CHIME"), ("ball", "BALL"), ("drums", "DRUM KIT")];
 
 /// The sounds a hit pack can replace. A pack that leaves one out keeps Toki's own.
 pub const HIT_SOUNDS: [Sfx; 4] = [Sfx::Hit, Sfx::HitSoft, Sfx::Smash, Sfx::SmashZap];
@@ -118,17 +120,62 @@ pub fn hit_pack_index(id: &str) -> usize {
     HIT_PACKS.iter().position(|(i, _)| *i == id).unwrap_or(0)
 }
 
-/// One sound of a pack: CC0 excerpts layered (each trimmed to its onset and normalised to 1,
-/// then scaled by its gain), peak-limited by `limit` dB and normalised to `peak`. Recordings
-/// have much spikier peaks than Toki's saturated synth hits; `limit` + `peak` bring each one to
-/// about the loudness of Toki's sound in that slot (`pack_levels_match_toki` test).
+/// One sound of a pack: recordings layered (each trimmed to its onset and normalised to 1,
+/// then scaled by its gain), peak-limited by `limit` dB, then levelled to its slot's loudness
+/// (`slot_loudness`): every pack, and every take, plays equally loud.
 struct PackSound {
     sfx: Sfx,
     layers: &'static [(&'static [u8], f32)],
     /// Longest it may ring (s); the last 18 % fades out.
     secs: f32,
     limit: f32,
-    peak: f32,
+}
+
+/// Short-term loudness a hit sound is levelled to (dB, `loudness`): what Toki's hit sounds
+/// were tuned to in play.
+fn slot_loudness(s: Sfx) -> f32 {
+    match s {
+        Sfx::Hit => -13.5,
+        Sfx::HitSoft => -19.3,
+        _ => -7.4,
+    }
+}
+
+/// Short-term loudness (dB) of interleaved stereo: ITU-R BS.1770 K-weighting (its 48 kHz
+/// coefficients; at 44.1 kHz it reads within a fraction of a dB), then the loudest 100 ms
+/// mean square, both channels summed.
+fn loudness(samples: &[f32], sr: f32) -> f32 {
+    let biquad = |x: &[f32], bc: [f64; 3], ac: [f64; 2]| -> Vec<f32> {
+        let (mut x1, mut x2, mut y1, mut y2) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        x.iter()
+            .map(|&v| {
+                let v = v as f64;
+                let y = bc[0] * v + bc[1] * x1 + bc[2] * x2 - ac[0] * y1 - ac[1] * y2;
+                (x2, x1, y2, y1) = (x1, v, y1, y);
+                y as f32
+            })
+            .collect()
+    };
+    let frames = samples.len() / 2;
+    let mut energy = vec![0.0f32; frames];
+    for c in 0..2 {
+        let ch: Vec<f32> = samples.iter().skip(c).step_by(2).copied().collect();
+        let shelf = biquad(&ch, [1.53512485958697, -2.69169618940638, 1.19839281085285], [-1.69065929318241, 0.73248077421585]);
+        let hp = biquad(&shelf, [1.0, -2.0, 1.0], [-1.99004745483398, 0.99007225036621]);
+        for (e, v) in energy.iter_mut().zip(hp) {
+            *e += v * v;
+        }
+    }
+    let win = ((sr / 10.0) as usize).max(1);
+    let (mut sum, mut best) = (0.0f64, 0.0f64);
+    for i in 0..energy.len() {
+        sum += energy[i] as f64;
+        if i >= win {
+            sum -= energy[i - win] as f64;
+        }
+        best = best.max(sum);
+    }
+    (10.0 * (best / win as f64 + 1e-12).log10()) as f32 - 0.691
 }
 
 /// An excerpt in assets/sfx/packs/ (cut, mono, Ogg Vorbis; see assets/sfx/CREDITS.txt).
@@ -138,64 +185,118 @@ macro_rules! pack_file {
     };
 }
 
+/// A studio cut in assets/sfx/studio/ (tools/sfx_studio.py).
+macro_rules! studio {
+    ($p:literal) => {
+        include_bytes!(concat!("../assets/sfx/studio/", $p, ".ogg"))
+    };
+}
+
 const KICK: &[u8] = pack_file!("drums/kick");
 const HAT: &[u8] = pack_file!("drums/hat");
 const SNARE: &[u8] = pack_file!("drums/snare");
-const BLOCK_LOW: &[u8] = pack_file!("wood/block-low");
-const BLOCK_HIGH: &[u8] = pack_file!("wood/block-high");
-const KNOCK: &[u8] = pack_file!("wood/knock");
-const HAMMER: &[u8] = pack_file!("wood/hammer");
-const PING: &[u8] = pack_file!("chime/ping");
-const PLUCK: &[u8] = pack_file!("chime/pluck");
-const GLASS: &[u8] = pack_file!("chime/glass");
-const BELL: &[u8] = pack_file!("chime/bell");
 
-/// Toki's own catch sound: five takes of a light impact (Kenney "Impact Sounds", CC0,
-/// assets/sfx/CREDITS.txt), unchanged files, each a single-layer pack sound.
-macro_rules! take {
-    ($n:literal) => {
-        &[(include_bytes!(concat!("../assets/sfx/hits/impact-light-", $n, ".ogg")), 1.0)]
-    };
+const BALL: [&[u8]; 4] = [studio!("ball-1"), studio!("ball-2"), studio!("ball-3"), studio!("ball-4")];
+const BALL_LOW: &[u8] = studio!("ball-low");
+const GRANITE: [&[u8]; 3] = [studio!("granite-1"), studio!("granite-2"), studio!("granite-3")];
+const GRANITE_LOW: &[u8] = studio!("granite-low");
+const GRANITE_SOFT: &[u8] = studio!("granite-soft");
+const CLAVE: [&[u8]; 4] = [studio!("clave-1"), studio!("clave-2"), studio!("clave-3"), studio!("clave-4")];
+const CASTANET: &[u8] = studio!("castanet");
+const WOOD: [&[u8]; 3] = [studio!("wood-1"), studio!("wood-2"), studio!("wood-3")];
+const WOOD_LOW: &[u8] = studio!("wood-low");
+const WOOD_HIGH: &[u8] = studio!("wood-high");
+const CROTALE_E6: &[u8] = studio!("crotale-e6");
+const CROTALE_B6: &[u8] = studio!("crotale-b6");
+const CROTALE_E7: &[u8] = studio!("crotale-e7");
+const CROTALE_B7: &[u8] = studio!("crotale-b7");
+const CROTALE_C8: &[u8] = studio!("crotale-c8");
+const BALLOON: &[u8] = studio!("balloon");
+const SPLASH: &[u8] = studio!("splash");
+const CRASH: &[u8] = studio!("crash");
+const TAMBOURINE: [&[u8]; 2] = [studio!("tambourine-1"), studio!("tambourine-2")];
+
+const fn catch(layers: &'static [(&'static [u8], f32)], secs: f32, limit: f32) -> PackSound {
+    PackSound { sfx: Sfx::Hit, layers, secs, limit }
 }
-const TAKES: [&[(&[u8], f32)]; 5] = [take!("0"), take!("1"), take!("2"), take!("3"), take!("4")];
 
-/// A catch: one take (tight, ~0.14 s).
-fn toki_hit(take: &'static [(&'static [u8], f32)]) -> PackSound {
-    PackSound { sfx: Sfx::Hit, layers: take, secs: 0.14, limit: 4.0, peak: 0.9 }
-}
-
-/// What every pack but "toki" plays. None replaces SMASH-ZAP, so it stays Toki's.
+/// Every pack: its catch takes (each `Sfx::Hit` entry is one, played in turn), the chain-ball
+/// tick and the SMASH. None replaces SMASH-ZAP, so it stays the built-in one.
 const PACKS: &[(&str, &[PackSound])] = &[
+    // TOKI: granite blocks with the snap of a real ball bouncing on top; a lighter granite tick
+    // for chain balls; a SMASH is a balloon burst over a low granite block, a splash cymbal and
+    // a tambourine.
+    (
+        "toki",
+        &[
+            catch(&[(GRANITE[0], 1.0), (BALL[0], 0.35)], 0.2, 3.0),
+            catch(&[(GRANITE[1], 1.0), (BALL[1], 0.35)], 0.2, 3.0),
+            catch(&[(GRANITE[2], 1.0), (BALL[2], 0.35)], 0.2, 3.0),
+            PackSound { sfx: Sfx::HitSoft, layers: &[(GRANITE_SOFT, 1.0)], secs: 0.12, limit: 2.0 },
+            PackSound { sfx: Sfx::Smash, layers: &[(BALLOON, 1.0), (GRANITE_LOW, 0.8), (SPLASH, 0.45), (TAMBOURINE[1], 0.5)], secs: 0.9, limit: 6.0 },
+        ],
+    ),
+    // CLAVES: four claves in turn, a castanet click for chain balls, a clave with a tambourine,
+    // a splash cymbal and a balloon burst on a SMASH.
+    (
+        "claves",
+        &[
+            catch(&[(CLAVE[0], 1.0)], 0.16, 4.0),
+            catch(&[(CLAVE[1], 1.0)], 0.16, 4.0),
+            catch(&[(CLAVE[2], 1.0)], 0.16, 4.0),
+            catch(&[(CLAVE[3], 1.0)], 0.16, 4.0),
+            PackSound { sfx: Sfx::HitSoft, layers: &[(CASTANET, 1.0)], secs: 0.07, limit: 4.0 },
+            PackSound { sfx: Sfx::Smash, layers: &[(CLAVE[1], 1.0), (TAMBOURINE[0], 0.7), (SPLASH, 0.45), (BALLOON, 0.5)], secs: 0.9, limit: 6.0 },
+        ],
+    ),
+    // WOODBLOCK: three temple-style wood blocks in turn, the smallest block for chain balls,
+    // the two biggest with a tambourine and a balloon burst on a SMASH.
+    (
+        "wood",
+        &[
+            catch(&[(WOOD[0], 1.0)], 0.16, 4.0),
+            catch(&[(WOOD[1], 1.0)], 0.16, 4.0),
+            catch(&[(WOOD[2], 1.0)], 0.16, 4.0),
+            PackSound { sfx: Sfx::HitSoft, layers: &[(WOOD_HIGH, 1.0)], secs: 0.12, limit: 2.0 },
+            PackSound { sfx: Sfx::Smash, layers: &[(WOOD_LOW, 1.0), (WOOD[2], 0.7), (TAMBOURINE[0], 0.6), (BALLOON, 0.45)], secs: 0.7, limit: 6.0 },
+        ],
+    ),
+    // CHIME: crotales (antique cymbals, tuned bronze discs): E7 rings on a catch, a short C8
+    // for chain balls, an E-B-E chord with a splash cymbal on a SMASH.
+    (
+        "chime",
+        &[
+            catch(&[(CROTALE_E7, 1.0)], 0.3, 3.0),
+            PackSound { sfx: Sfx::HitSoft, layers: &[(CROTALE_C8, 1.0)], secs: 0.16, limit: 3.0 },
+            PackSound { sfx: Sfx::Smash, layers: &[(CROTALE_E6, 1.0), (CROTALE_B6, 0.8), (CROTALE_E7, 0.7), (SPLASH, 0.5)], secs: 1.0, limit: 5.0 },
+        ],
+    ),
+    // BALL: a real ball bouncing, over the thump of a big one; a castanet for chain balls; a
+    // balloon burst into a crash cymbal on a SMASH.
+    (
+        "ball",
+        &[
+            catch(&[(BALL[0], 1.0), (BALL_LOW, 0.6)], 0.1, 6.0),
+            catch(&[(BALL[1], 1.0), (BALL_LOW, 0.6)], 0.1, 6.0),
+            catch(&[(BALL[2], 1.0), (BALL_LOW, 0.6)], 0.1, 6.0),
+            catch(&[(BALL[3], 1.0), (BALL_LOW, 0.6)], 0.1, 6.0),
+            PackSound { sfx: Sfx::HitSoft, layers: &[(CASTANET, 1.0)], secs: 0.07, limit: 4.0 },
+            PackSound { sfx: Sfx::Smash, layers: &[(BALLOON, 1.0), (CRASH, 0.5), (BALL_LOW, 0.8)], secs: 0.9, limit: 6.0 },
+        ],
+    ),
     // DRUM KIT: a kick on every catch, a closed hi-hat on chain balls, snare + kick on a SMASH.
     (
         "drums",
         &[
-            PackSound { sfx: Sfx::Hit, layers: &[(KICK, 1.0)], secs: 0.24, limit: 3.0, peak: 0.46 },
-            PackSound { sfx: Sfx::HitSoft, layers: &[(HAT, 1.0)], secs: 0.07, limit: 0.0, peak: 0.31 },
-            PackSound { sfx: Sfx::Smash, layers: &[(SNARE, 1.0), (KICK, 0.8)], secs: 0.48, limit: 6.0, peak: 1.0 },
-        ],
-    ),
-    // WOODBLOCK: a wood block over a wooden knock, a higher block alone for chain balls, and a
-    // wooden hammer blow with both on a SMASH.
-    (
-        "wood",
-        &[
-            PackSound { sfx: Sfx::Hit, layers: &[(BLOCK_LOW, 1.0), (KNOCK, 0.6)], secs: 0.22, limit: 8.0, peak: 0.54 },
-            PackSound { sfx: Sfx::HitSoft, layers: &[(BLOCK_HIGH, 1.0)], secs: 0.14, limit: 0.0, peak: 0.32 },
-            PackSound { sfx: Sfx::Smash, layers: &[(HAMMER, 1.0), (KNOCK, 0.6), (BLOCK_LOW, 0.7)], secs: 0.4, limit: 7.0, peak: 1.0 },
-        ],
-    ),
-    // CHIME: a glass ping with a synth pluck on its attack, a short glass tink for chain balls,
-    // a struck bell over the ping on a SMASH.
-    (
-        "chime",
-        &[
-            PackSound { sfx: Sfx::Hit, layers: &[(PING, 1.0), (PLUCK, 0.4)], secs: 0.2, limit: 3.5, peak: 0.38 },
-            PackSound { sfx: Sfx::HitSoft, layers: &[(GLASS, 1.0)], secs: 0.12, limit: 7.0, peak: 0.37 },
-            PackSound { sfx: Sfx::Smash, layers: &[(BELL, 1.0), (PING, 0.5)], secs: 0.9, limit: 6.0, peak: 0.95 },
+            catch(&[(KICK, 1.0)], 0.24, 3.0),
+            PackSound { sfx: Sfx::HitSoft, layers: &[(HAT, 1.0)], secs: 0.07, limit: 0.0 },
+            PackSound { sfx: Sfx::Smash, layers: &[(SNARE, 1.0), (KICK, 0.8)], secs: 0.48, limit: 6.0 },
         ],
     ),
 ];
+
+/// The countdown before a song: a clave, like a drummer's count-in.
+const COUNT_IN: &[u8] = studio!("clave-2");
 
 /// Decode, trim, mix and level one pack sound at the output rate `sr`.
 fn render_pack_sound(p: &PackSound, sr: f32) -> Result<SoundBuffer, String> {
@@ -211,12 +312,24 @@ fn render_pack_sound(p: &PackSound, sr: f32) -> Result<SoundBuffer, String> {
         }
     }
     synth::limit(&mut mix, sr, p.limit, 0.02);
-    let pk = mix.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-    if pk.is_nan() || pk <= 1e-4 {
+    let peak = |m: &[f32]| m.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+    if !(peak(&mix) > 1e-4) {
         return Err("no audio".into());
     }
+    // Level to the slot; a sound too spiky to get there under full scale is limited harder.
+    let target = slot_loudness(p.sfx);
+    let mut gain = 1.0;
+    for _ in 0..12 {
+        gain = 10f32.powf((target - loudness(&mix, sr)) / 20.0);
+        let over = peak(&mix) * gain / 0.97;
+        if over <= 1.0 {
+            break;
+        }
+        synth::limit(&mut mix, sr, 20.0 * over.log10() + 1.0, 0.02);
+    }
+    gain = gain.min(0.97 / peak(&mix));
     for v in &mut mix {
-        *v *= p.peak / pk;
+        *v = (*v * gain).clamp(-0.99, 0.99);
     }
     Ok(SoundBuffer { samples: mix, rate: sr as u32 })
 }
@@ -261,7 +374,7 @@ impl SfxBank {
             }
         }
         // Recorded clips (CC0, see assets/sfx/CREDITS.txt): UI, transitions, results.
-        let clips: [(Sfx, &'static [u8], f32); 19] = [
+        let clips: [(Sfx, &'static [u8], f32); 18] = [
             (Sfx::UiHover, include_bytes!("../assets/sfx/ui-hover.mp3"), 0.3),
             (Sfx::UiScroll, include_bytes!("../assets/sfx/ui-scroll.mp3"), 0.3),
             (Sfx::UiSelect, include_bytes!("../assets/sfx/ui-confirm.mp3"), 0.9),
@@ -270,8 +383,6 @@ impl SfxBank {
             (Sfx::UiError, include_bytes!("../assets/sfx/ui-error.mp3"), 0.9),
             (Sfx::Miss, include_bytes!("../assets/sfx/miss-whiff.mp3"), 0.4),
             (Sfx::Dodge, include_bytes!("../assets/sfx/dodge-swish.mp3"), 0.4),
-            // Overdrive: a soft real whoosh (the old 8-bit power-up was too much).
-            (Sfx::Charge, include_bytes!("../assets/sfx/whoosh-light.mp3"), 1.2),
             (Sfx::Combo, include_bytes!("../assets/sfx/streak-ring.mp3"), 0.7),
             (Sfx::Place, include_bytes!("../assets/sfx/editor-click.mp3"), 0.25),
             (Sfx::Start, include_bytes!("../assets/sfx/whoosh-trailer.mp3"), 1.4),
@@ -288,34 +399,32 @@ impl SfxBank {
                 set(s, b);
             }
         }
-        // The countdown: a real wood block, like a drummer's count-in.
-        if let Ok((b, _)) = crate::audio::decode_bytes(BLOCK_HIGH.to_vec(), Some("ogg")) {
+        // OVERDRIVE: the soft whoosh with crotales rising over it (B6, E7, B7).
+        if let Some(whoosh) = clip(include_bytes!("../assets/sfx/whoosh-light.mp3"), sr, 1.2, 0.95) {
+            let mut out = whoosh.samples.clone();
+            let mut tail = 0usize;
+            for (at, bytes, gain) in [(0.0f32, CROTALE_B6, 0.5f32), (0.07, CROTALE_E7, 0.45), (0.14, CROTALE_B7, 0.4)] {
+                if let Ok((b, _)) = crate::audio::decode_bytes(bytes.to_vec(), Some("ogg")) {
+                    let c = synth::clip_from_sample(&b, sr, 1.0, 1.0);
+                    tail = tail.max(((at * sr) as usize + c.frames()) * 2);
+                    mix_into(&mut out, &c, sr, at, gain);
+                }
+            }
+            out.resize(out.len().max(tail), 0.0);
+            let pk = out.iter().fold(0.0f32, |m, v| m.max(v.abs())).max(1e-6);
+            for v in &mut out {
+                *v *= 0.95 / pk;
+            }
+            set(Sfx::Charge, SoundBuffer { samples: out, rate: sr as u32 });
+        }
+        // The countdown: a clave, like a drummer's count-in.
+        if let Ok((b, _)) = crate::audio::decode_bytes(COUNT_IN.to_vec(), Some("ogg")) {
             set(Sfx::Count, synth::clip_from_sample(&b, sr, 0.14, 0.9));
         }
-        // Toki's hits are recordings now: takes of a real impact for a catch, the same impact
-        // lighter and shorter for chain balls, the recorded racket strike alone for a SMASH.
-        let mut hit_takes = Vec::new();
-        for take in TAKES {
-            match render_pack_sound(&toki_hit(take), sr) {
-                Ok(b) => hit_takes.push(Arc::new(b)),
-                Err(e) => elog!("[sfx] hit take: {e}"),
-            }
-        }
-        if let Some(first) = hit_takes.first() {
-            bufs[Sfx::Hit as usize] = Some(first.clone());
-        }
-        let soft = PackSound { sfx: Sfx::HitSoft, layers: TAKES[3], secs: 0.07, limit: 4.0, peak: 0.6 };
-        match render_pack_sound(&soft, sr) {
-            Ok(b) => bufs[Sfx::HitSoft as usize] = Some(Arc::new(b)),
-            Err(e) => elog!("[sfx] chain tick: {e}"),
-        }
-        if let Some(b) = clip(include_bytes!("../assets/sfx/tennis-smash.mp3"), sr, 0.45, 0.95) {
-            bufs[Sfx::Smash as usize] = Some(Arc::new(b));
-        }
         let peaks = bufs.iter().map(|b| b.as_ref().map(|b| synth::peak_time(b)).unwrap_or(0.0)).collect();
-        let toki_hits = HIT_SOUNDS.map(|s| bufs[s as usize].clone());
-        let mut bank = SfxBank { bufs, peaks, volume_scale: 1.0, muted: false, rate: sr, toki_hits, hit_pack: HIT_PACKS[0].0, preview: None, hit_takes, next_take: AtomicUsize::new(0) };
-        bank.preview = Some(Arc::new(bank.render_preview()));
+        let base_hits = HIT_SOUNDS.map(|s| bufs[s as usize].clone());
+        let mut bank = SfxBank { bufs, peaks, volume_scale: 1.0, muted: false, rate: sr, base_hits, hit_pack: HIT_PACKS[0].0, preview: None, hit_takes: Vec::new(), next_take: AtomicUsize::new(0) };
+        bank.set_hit_pack(HIT_PACKS[0].0);
         bank
     }
 
@@ -329,15 +438,27 @@ impl SfxBank {
     /// Unknown ids select "toki". Sounds already scheduled keep playing the old pack.
     pub fn set_hit_pack(&mut self, id: &str) {
         let id = hit_pack_id(id);
-        for (s, b) in HIT_SOUNDS.iter().zip(&self.toki_hits) {
+        for (s, b) in HIT_SOUNDS.iter().zip(&self.base_hits) {
             self.bufs[*s as usize] = b.clone();
         }
+        let mut takes = Vec::new();
         for p in PACKS.iter().filter(|(pid, _)| *pid == id).flat_map(|(_, sounds)| sounds.iter()) {
             match render_pack_sound(p, self.rate) {
-                Ok(b) => self.bufs[p.sfx as usize] = Some(Arc::new(b)),
+                Ok(b) => {
+                    let b = Arc::new(b);
+                    // Catches: the first take sits in the slot, all of them rotate (buf_for).
+                    if p.sfx == Sfx::Hit {
+                        takes.push(b.clone());
+                        if takes.len() > 1 {
+                            continue;
+                        }
+                    }
+                    self.bufs[p.sfx as usize] = Some(b);
+                }
                 Err(e) => elog!("[sfx] hit pack {id} {:?}: {e}", p.sfx),
             }
         }
+        self.hit_takes = takes;
         for s in HIT_SOUNDS {
             self.peaks[s as usize] = self.bufs[s as usize].as_ref().map(|b| synth::peak_time(b)).unwrap_or(0.0);
         }
@@ -396,9 +517,9 @@ impl SfxBank {
         self.buf_for(s).map(|b| audio.play_sfx_at(&b, vol * base_gain(s) * self.volume_scale, 0.0, at))
     }
 
-    /// The buffer to play for `s`: Toki's catch rotates through its takes.
+    /// The buffer to play for `s`: a catch rotates through the pack's takes.
     fn buf_for(&self, s: Sfx) -> Option<Arc<SoundBuffer>> {
-        if s == Sfx::Hit && self.hit_pack == HIT_PACKS[0].0 && !self.hit_takes.is_empty() {
+        if s == Sfx::Hit && self.hit_takes.len() > 1 {
             let i = self.next_take.fetch_add(1, Ordering::Relaxed) % self.hit_takes.len();
             return Some(self.hit_takes[i].clone());
         }
@@ -474,40 +595,9 @@ mod tests {
 
     const SR: u32 = 48_000;
 
-    /// Short-term loudness (dB): ITU-R BS.1770 K-weighting (its 48 kHz coefficients), then the
-    /// loudest 100 ms mean square, both channels summed.
     fn loudness(b: &SoundBuffer) -> f32 {
         assert_eq!(b.rate, SR);
-        let biquad = |x: &[f32], bc: [f64; 3], ac: [f64; 2]| -> Vec<f32> {
-            let (mut x1, mut x2, mut y1, mut y2) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
-            x.iter()
-                .map(|&v| {
-                    let v = v as f64;
-                    let y = bc[0] * v + bc[1] * x1 + bc[2] * x2 - ac[0] * y1 - ac[1] * y2;
-                    (x2, x1, y2, y1) = (x1, v, y1, y);
-                    y as f32
-                })
-                .collect()
-        };
-        let mut energy = vec![0.0f32; b.frames()];
-        for c in 0..2 {
-            let ch: Vec<f32> = b.samples.iter().skip(c).step_by(2).copied().collect();
-            let shelf = biquad(&ch, [1.53512485958697, -2.69169618940638, 1.19839281085285], [-1.69065929318241, 0.73248077421585]);
-            let hp = biquad(&shelf, [1.0, -2.0, 1.0], [-1.99004745483398, 0.99007225036621]);
-            for (e, v) in energy.iter_mut().zip(hp) {
-                *e += v * v;
-            }
-        }
-        let win = (SR / 10) as usize;
-        let (mut sum, mut best) = (0.0f64, 0.0f64);
-        for i in 0..energy.len() {
-            sum += energy[i] as f64;
-            if i >= win {
-                sum -= energy[i - win] as f64;
-            }
-            best = best.max(sum);
-        }
-        (10.0 * (best / win as f64 + 1e-12).log10()) as f32 - 0.691
+        super::loudness(&b.samples, SR as f32)
     }
 
     fn write_wav(path: &str, b: &SoundBuffer) {
@@ -534,7 +624,7 @@ mod tests {
             assert!(!name.is_empty() && *id == id.to_ascii_lowercase(), "{id}");
             assert_eq!(HIT_PACKS.iter().filter(|(j, _)| j == id).count(), 1, "duplicate id {id}");
             assert_eq!(hit_pack_index(id), i);
-            assert_eq!(PACKS.iter().any(|(p, _)| p == id), i > 0, "{id}: PACKS entry");
+            assert!(PACKS.iter().any(|(p, _)| p == id), "{id}: PACKS entry");
         }
         for (id, _) in PACKS {
             assert!(HIT_PACKS.iter().any(|(i, _)| i == id), "{id} missing from HIT_PACKS");
@@ -567,7 +657,7 @@ mod tests {
                 assert!(secs >= 0.04 && secs <= max && secs <= p.secs + 0.01, "{id} {:?}: {secs} s", p.sfx);
                 assert!(b.samples.iter().all(|v| v.is_finite()), "{id} {:?}: NaN", p.sfx);
                 let peak = b.samples.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-                assert!((peak - p.peak).abs() < 1e-3 && peak <= 1.0, "{id} {:?}: peak {peak}", p.sfx);
+                assert!(peak <= 0.99, "{id} {:?}: peak {peak}", p.sfx);
                 // On the beat: loud within 15 ms, loudest within 60 ms, quiet at the very end.
                 let first = b.samples[..(SR as usize * 15 / 1000) * 2].iter().fold(0.0f32, |m, v| m.max(v.abs()));
                 assert!(first > peak * 0.3, "{id} {:?}: slow attack ({first})", p.sfx);
@@ -582,40 +672,49 @@ mod tests {
         }
     }
 
-    /// Each pack sound plays about as loud as Toki's own sound in that slot.
+    /// Every pack sound (every take) plays at its slot's loudness, so switching packs never
+    /// makes the game louder or quieter.
     #[test]
-    fn pack_levels_match_toki() {
-        let bank = SfxBank::new(SR);
+    fn pack_levels_match() {
         let mut off = Vec::new();
         for (id, sounds) in PACKS {
             for p in sounds.iter() {
                 let b = render_pack_sound(p, SR as f32).unwrap();
-                let i = HIT_SOUNDS.iter().position(|s| *s == p.sfx).unwrap();
-                let (l, t) = (loudness(&b), loudness(bank.toki_hits[i].as_ref().unwrap()));
-                println!("{id:<6} {:<8} {l:6.1} dB, toki {t:6.1} dB: {:+.1}", format!("{:?}", p.sfx), l - t);
-                if (l - t).abs() > 1.5 {
+                let (l, t) = (loudness(&b), slot_loudness(p.sfx));
+                println!("{id:<7} {:<8} {l:6.1} dB (target {t:6.1})", format!("{:?}", p.sfx));
+                if (l - t).abs() > 0.5 {
                     off.push(format!("{id} {:?} {:+.1} dB", p.sfx, l - t));
                 }
             }
         }
-        assert!(off.is_empty(), "off Toki's level: {off:?}");
+        assert!(off.is_empty(), "off level: {off:?}");
     }
 
     #[test]
     fn switching_packs_swaps_hit_sounds() {
         let mut bank = SfxBank::new(SR);
         assert_eq!(bank.hit_pack(), "toki");
+        let same = |a: &Arc<SoundBuffer>, b: &Arc<SoundBuffer>| a.samples == b.samples;
         let toki: Vec<_> = HIT_SOUNDS.iter().map(|s| bank.buffer(*s).expect("toki sound")).collect();
         let others: Vec<_> = [Sfx::Miss, Sfx::UiSelect, Sfx::Overdrive].iter().map(|s| bank.buffer(*s).unwrap()).collect();
         let dir = std::env::var("TOKI_SFX_OUT").ok();
         for (id, _) in HIT_PACKS.iter().rev() {
             bank.set_hit_pack(id);
             assert_eq!(bank.hit_pack(), *id);
-            for (s, t) in HIT_SOUNDS.iter().zip(&toki) {
+            let sounds = PACKS.iter().find(|(p, _)| p == id).map(|(_, s)| *s).unwrap();
+            for (s, base) in HIT_SOUNDS.iter().zip(&bank.base_hits) {
                 let b = bank.buffer(*s).unwrap();
-                let replaced = PACKS.iter().any(|(p, ss)| p == id && ss.iter().any(|x| x.sfx == *s));
-                assert_eq!(!Arc::ptr_eq(&b, t), replaced, "{id} {s:?}");
+                let replaced = sounds.iter().any(|x| x.sfx == *s);
+                assert_eq!(!Arc::ptr_eq(&b, base.as_ref().unwrap()), replaced, "{id} {s:?}");
                 assert_eq!(bank.peak(*s), synth::peak_time(&b), "{id} {s:?} peak");
+            }
+            // Catches rotate through the pack's takes.
+            let n = sounds.iter().filter(|x| x.sfx == Sfx::Hit).count();
+            assert_eq!(bank.hit_takes.len(), n, "{id} takes");
+            if n > 1 {
+                let a = bank.buf_for(Sfx::Hit).unwrap();
+                let b = bank.buf_for(Sfx::Hit).unwrap();
+                assert!(!Arc::ptr_eq(&a, &b), "{id}: the same take twice in a row");
             }
             // Nothing else changes.
             for (s, o) in [Sfx::Miss, Sfx::UiSelect, Sfx::Overdrive].iter().zip(&others) {
@@ -632,7 +731,7 @@ mod tests {
         bank.set_hit_pack("no-such-pack");
         assert_eq!(bank.hit_pack(), "toki");
         for (s, t) in HIT_SOUNDS.iter().zip(&toki) {
-            assert!(Arc::ptr_eq(&bank.buffer(*s).unwrap(), t), "{s:?} not back to toki");
+            assert!(same(&bank.buffer(*s).unwrap(), t), "{s:?} not back to toki");
         }
         assert_eq!(SfxBank::new(SR).with_hit_pack("Wood").hit_pack(), "wood");
         assert_eq!(SfxBank::new(SR).with_hit_pack("").hit_pack(), "toki");

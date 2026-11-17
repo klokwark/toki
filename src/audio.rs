@@ -496,6 +496,72 @@ struct Mixer {
     /// Cutoff the biquad is set to right now (min of the two filters).
     lp_eff: f32,
     level: f32,
+    limiter: BusLimiter,
+}
+
+/// Master bus limiter: music + effects never clip or crunch. A hit on top of a loud song used
+/// to go through a per-sample saturator, which distorted every attack; now the whole mix dips
+/// smoothly for a moment instead. It looks `delay` frames ahead (the output is that much later,
+/// 1.5 ms), so the gain is already down when a peak arrives, then recovers over ~120 ms.
+struct BusLimiter {
+    delay: usize,
+    /// Delayed output frames (ring of `delay`).
+    frames: Vec<(f32, f32)>,
+    /// Gain each input frame needs (ring of `delay` + 1: the look-ahead window).
+    need: Vec<f32>,
+    /// Released gain over the last `delay` frames (boxcar ring) and their sum.
+    gains: Vec<f32>,
+    sum: f32,
+    n: usize,
+    g: f32,
+    release: f32,
+    thr: f32,
+}
+
+impl BusLimiter {
+    fn new(sr: f64) -> BusLimiter {
+        let delay = ((sr * 0.0015) as usize).max(8);
+        BusLimiter {
+            delay,
+            frames: vec![(0.0, 0.0); delay],
+            need: vec![1.0; delay + 1],
+            gains: vec![1.0; delay],
+            sum: delay as f32,
+            n: 0,
+            g: 1.0,
+            release: 1.0 - (-1.0 / (0.12 * sr as f32)).exp(),
+            thr: 0.93,
+        }
+    }
+
+    /// Seconds the output runs behind the input.
+    fn latency(&self, sr: f64) -> f64 {
+        self.delay as f64 / sr
+    }
+
+    fn process(&mut self, l: f32, r: f32) -> (f32, f32) {
+        let p = l.abs().max(r.abs());
+        let w = self.need.len();
+        self.need[self.n % w] = if p > self.thr { self.thr / p } else { 1.0 };
+        // Every frame still in the delay line (and this one) must get through under the
+        // threshold: the lowest gain any of them needs, released slowly once they've passed.
+        let wmin = self.need.iter().fold(1.0f32, |m, v| m.min(*v));
+        self.g = if wmin < self.g { wmin } else { self.g + (wmin - self.g) * self.release };
+        // Averaging the last `delay` gains turns the step into a ramp that still reaches the
+        // needed gain by the time the peak comes out.
+        let k = self.n % self.delay;
+        self.sum += self.g - self.gains[k];
+        self.gains[k] = self.g;
+        let gain = (self.sum / self.delay as f32).min(1.0);
+        let (dl, dr) = self.frames[k];
+        self.frames[k] = (l, r);
+        self.n = self.n.wrapping_add(1);
+        if self.n % (1 << 20) == 0 {
+            // Re-sum now and then: the running sum must not drift.
+            self.sum = self.gains.iter().sum();
+        }
+        (soft_clip(dl * gain), soft_clip(dr * gain))
+    }
 }
 
 /// Background: music muffled to this cutoff and ducked to this gain, over these times.
@@ -724,7 +790,7 @@ impl Mixer {
 
         // Record the clock *before* rendering: first sample of this block is heard at now+latency.
         let block_pos = self.music.as_ref().map(|m| m.pos / m.buf.rate as f64);
-        let stamp = self.epoch.elapsed().as_secs_f64() + latency;
+        let stamp = self.epoch.elapsed().as_secs_f64() + latency + self.limiter.latency(sr);
 
         let mut sum_sq = 0.0f32;
         for f in 0..frames {
@@ -820,8 +886,7 @@ impl Mixer {
             sl *= self.sfx_vol;
             sr_ *= self.sfx_vol;
 
-            let l = soft_clip((ml + sl) * self.master);
-            let r = soft_clip((mr + sr_) * self.master);
+            let (l, r) = self.limiter.process((ml + sl) * self.master, (mr + sr_) * self.master);
             out[f * 2] = l;
             out[f * 2 + 1] = r;
             sum_sq += l * l + r * r;
@@ -914,6 +979,7 @@ impl Mixer {
         bg_gain_step: 0.0,
         lp_eff: 22000.0,
         level: 0.0,
+        limiter: BusLimiter::new(rate as f64),
         }
     }
 }
@@ -1198,4 +1264,31 @@ pub fn synth_click(freq: f32, len: f32, rate: u32) -> SoundBuffer {
         samples.push(v);
     }
     SoundBuffer { samples, rate }
+}
+
+#[cfg(test)]
+mod limiter_tests {
+    use super::BusLimiter;
+
+    #[test]
+    fn limiter_holds_peaks_and_leaves_quiet_audio_alone() {
+        let sr = 48000.0;
+        let mut lim = BusLimiter::new(sr);
+        let d = lim.delay;
+        // Quiet audio comes out unchanged, `delay` frames later.
+        let quiet: Vec<f32> = (0..2000).map(|i| 0.5 * (i as f32 * 0.05).sin()).collect();
+        let out: Vec<f32> = quiet.iter().map(|&x| lim.process(x, x).0).collect();
+        for i in d..quiet.len() {
+            assert!((out[i] - quiet[i - d]).abs() < 1e-5, "frame {i}");
+        }
+        // A loud song plus a hit: never above the threshold, and no hard step.
+        let mut peak = 0.0f32;
+        for i in 0..48000 {
+            let music = 0.75 * (i as f32 * 0.031).sin();
+            let hit = if (24000..24400).contains(&i) { 0.6 * (i as f32 * 0.9).sin() } else { 0.0 };
+            let (l, _) = lim.process(music + hit, music + hit);
+            peak = peak.max(l.abs());
+        }
+        assert!(peak <= 0.931, "peak {peak}");
+    }
 }

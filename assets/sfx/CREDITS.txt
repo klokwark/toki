@@ -20,20 +20,40 @@ dodge-swish.mp3    "Swing Woosh" by Jofae                     https://freesound.
 streak-ring.mp3    "ShiningRinging" by NoisyRedFox            https://freesound.org/people/NoisyRedFox/sounds/759840/
 editor-click.mp3   "SFX UI Button Click" by suntemple         https://freesound.org/people/suntemple/sounds/253168/
 
-TOKI'S HIT SOUNDS (hits/*.ogg)
+STUDIO SOUNDS (studio/*.ogg): every hit-sound pack but the drum kit, the countdown and the
+OVERDRIVE shimmer
 
-hits/impact-light-0..4.ogg  impactGeneric_light_000..004.ogg from "Impact Sounds" (1.0) by Kenney
-                   https://kenney.nl/assets/impact-sounds  (Creative Commons Zero, CC0; files unchanged)
-                   A catch plays the five takes in turn; chain balls play take 3, shorter and quieter.
-SMASH plays tennis-smash.mp3 alone; the countdown plays packs/wood/block-high.ogg; OVERDRIVE
-plays whoosh-light.mp3.
+From the University of Iowa Electronic Music Studios "Musical Instrument Samples"
+(https://theremin.music.uiowa.edu/MIS.html), which "may be downloaded and used for any projects,
+without restrictions". Studio recordings (44.1 kHz AIFF), downloaded 2026-11-17. Cut by
+tools/sfx_studio.py: resampled to 48 kHz (soxr), mono, a gentle low cut, from 3 ms before the
+hit with a 1 ms fade-in, a cosine fade-out over the last 35 %, peak-normalised to -1 dBFS, Ogg
+Vorbis quality 8. Sources that clip in the original were left out. The game layers them and
+levels every pack sound to the same loudness (PACKS in src/sfx.rs).
+
+ball-1..4.ogg      Soundmined "Balls3" (one ball bouncing), hits at 10.672, 1.968, 5.980, 11.099 s
+ball-low.ogg       Soundmined "Balls1" (a big ball), hit at 8.116 s
+granite-1..3.ogg   granite blocks 2, 3, 4, ff        granite-low.ogg  granite block 1, ff
+granite-soft.ogg   granite block 5, mf
+clave-1..4.ogg     claves 3, 4, 5, 6, ff             castanet.ogg     castanets 1, ff
+wood-1..3.ogg      woodblocks 7", 6.5", 8.5", ff     wood-low.ogg     woodblock 10", ff
+wood-high.ogg      woodblock 5.5", mf
+crotale-e6, -b6, -e7, -b7, -c8.ogg   crotales E6, B6, E7, B7, C8, ff
+balloon.ogg        "Balloon pop"
+splash.ogg         splash cymbal, stick, ff          crash.ogg        13" crash cymbal, stick, ff
+tambourine-1, -2.ogg   tambourines 1 and 2, sforzando
+
+TOKI (the default) catches on the granite blocks with a ball's snap on top (three takes in
+turn), ticks the soft granite block on chain balls, and SMASHes with the balloon pop, the low
+granite block, the splash cymbal and a tambourine. The countdown plays clave-2; OVERDRIVE plays
+whoosh-light.mp3 with crotales B6, E7, B7 rising over it.
 
 Toki's synthesized sounds (editor metronome and ticks; the old synthesized hits are kept only
 as recipes) are in synth/*.wav, rendered from src/synth.rs by `toki --export-assets`
 (see assets/README.md).
 
 
-HIT-SOUND PACKS (packs/<pack>/*.ogg, Settings > hit sounds)
+DRUM KIT PACK (packs/drums/*.ogg, Settings > hit sounds)
 
 All Creative Commons 0 (public domain), from OpenGameArt.org; the licence was checked on each
 page (and in the download where it has a licence file), downloaded 2026-11-16 without an account.
@@ -51,24 +71,3 @@ hat.ogg        "Hi-hat__010.wav" (Hi-hat/Wav/), 60 ms (whole file)
 snare.ogg      "best_snare.wav", 480 ms
                "An Interesting Snare Drum Sound" by Spring Spring, CC0
                https://opengameart.org/content/an-interesting-snare-drum-sound
-
-WOODBLOCK (packs/wood)
-block-low.ogg  "ui_wav/click_1.wav", left channel, 220 ms
-block-high.ogg "ui_wav/click_2.wav", left channel, 140 ms
-               both from "UI Sound Effects (Button Clicks, User Feedback, Notifications)" by Robin Lamb, CC0
-               (made from the public-domain VCSL and VSCO 2 CE sample libraries by Versilian Studios)
-               https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications
-knock.ogg      "wood_hit_05.ogg", 220 ms
-hammer.ogg     "wood_hammer_01.ogg", 306 ms (to the end of the file)
-               both from "100 CC0 metal and wood SFX" by rubberduck, CC0
-               https://opengameart.org/content/100-cc0-metal-and-wood-sfx
-
-CHIME (packs/chime)
-ping.ogg       "Audio/glass_001.ogg", 276 ms (whole file)
-pluck.ogg      "Audio/pluck_001.ogg", 100 ms (whole file)
-glass.ogg      "Audio/glass_005.ogg", 120 ms
-               all from "Interface Sounds" by Kenney (kenney.nl), CC0 (License.txt in the zip)
-               https://opengameart.org/content/interface-sounds
-bell.ogg       "bell_ding2.wav", 900 ms
-               "Bell dings/chimes" by PWL, CC0 ("Releasing as public domain.")
-               https://opengameart.org/content/bell-dingschimes
