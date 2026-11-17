@@ -312,25 +312,70 @@ fn render_pack_sound(p: &PackSound, sr: f32) -> Result<SoundBuffer, String> {
         }
     }
     synth::limit(&mut mix, sr, p.limit, 0.02);
+    level_to(&mut mix, sr, slot_loudness(p.sfx), f32::INFINITY)?;
+    Ok(SoundBuffer { samples: mix, rate: sr as u32 })
+}
+
+/// Bring a finished sound to `target` dB loudness under full scale. A sound too spiky to get
+/// there is limited harder, by at most `max_limit` dB in all (it stays quieter after that).
+fn level_to(mix: &mut [f32], sr: f32, target: f32, max_limit: f32) -> Result<(), String> {
     let peak = |m: &[f32]| m.iter().fold(0.0f32, |a, v| a.max(v.abs()));
-    if !(peak(&mix) > 1e-4) {
+    if !(peak(mix) > 1e-4) {
         return Err("no audio".into());
     }
-    // Level to the slot; a sound too spiky to get there under full scale is limited harder.
-    let target = slot_loudness(p.sfx);
     let mut gain = 1.0;
+    let mut limited = 0.0;
     for _ in 0..12 {
-        gain = 10f32.powf((target - loudness(&mix, sr)) / 20.0);
-        let over = peak(&mix) * gain / 0.97;
-        if over <= 1.0 {
+        gain = 10f32.powf((target - loudness(mix, sr)) / 20.0);
+        let over = peak(mix) * gain / 0.97;
+        if over <= 1.0 || limited >= max_limit {
             break;
         }
-        synth::limit(&mut mix, sr, 20.0 * over.log10() + 1.0, 0.02);
+        let db = (20.0 * over.log10() + 1.0).min(max_limit - limited);
+        synth::limit(mix, sr, db, 0.02);
+        limited += db;
     }
-    gain = gain.min(0.97 / peak(&mix));
-    for v in &mut mix {
+    gain = gain.min(0.97 / peak(mix));
+    for v in mix.iter_mut() {
         *v = (*v * gain).clamp(-0.99, 0.99);
     }
+    Ok(())
+}
+
+/// One layer of a menu sound: studio sample, start (s), gain, pitch (1 = as recorded).
+type UiLayer = (&'static [u8], f32, f32, f32);
+
+/// The menu sounds, built from the same studio recordings as the hit packs (woodblocks, claves,
+/// crotales, granite), so moving through menus and catching balls sound like one set of
+/// instruments: (sound, layers, length s, loudness dB). Levelled like the recorded clips they
+/// replaced, so volumes and the mix stay where they were.
+const UI_SOUNDS: &[(Sfx, &[UiLayer], f32, f32)] = &[
+    // Hover: the smallest woodblock, tuned up, just a tick.
+    (Sfx::UiHover, &[(WOOD_HIGH, 0.0, 1.0, 1.3)], 0.05, -12.1),
+    // Scroll: a slightly lower woodblock tick.
+    (Sfx::UiScroll, &[(WOOD[2], 0.0, 1.0, 1.15)], 0.07, -9.5),
+    // Toggle: one clave click.
+    (Sfx::UiToggle, &[(CLAVE[2], 0.0, 1.0, 1.0)], 0.08, -24.9),
+    // Select: a woodblock knock with two crotales ringing up a fourth (E7, then B7).
+    (Sfx::UiSelect, &[(WOOD[0], 0.0, 0.8, 1.0), (CROTALE_E7, 0.0, 0.45, 1.0), (CROTALE_B7, 0.07, 0.4, 1.0)], 0.55, -3.0),
+    // Back: two woodblocks stepping down.
+    (Sfx::UiBack, &[(WOOD[1], 0.0, 0.9, 1.0), (WOOD_LOW, 0.075, 0.9, 1.0)], 0.3, -11.0),
+    // Error: a dull double knock on the low granite block, the second a little flatter.
+    (Sfx::UiError, &[(GRANITE_LOW, 0.0, 1.0, 1.0), (GRANITE_LOW, 0.12, 0.85, 0.94)], 0.35, -7.0),
+];
+
+fn render_ui_sound(layers: &[UiLayer], secs: f32, target: f32, sr: f32) -> Result<SoundBuffer, String> {
+    let mut mix: Vec<f32> = Vec::new();
+    for &(bytes, at, gain, pitch) in layers {
+        let (mut b, _) = crate::audio::decode_bytes(bytes.to_vec(), Some("ogg"))?;
+        // Read faster than recorded = higher.
+        b.rate = (b.rate as f32 * pitch).round() as u32;
+        let c = synth::clip_from_sample(&b, sr, (secs - at).max(0.02), 1.0);
+        mix_into(&mut mix, &c, sr, at, gain);
+    }
+    // Up to 6 dB of limiting: enough to stand next to the old clips, not enough to squash a
+    // woodblock's attack.
+    level_to(&mut mix, sr, target, 6.0)?;
     Ok(SoundBuffer { samples: mix, rate: sr as u32 })
 }
 
@@ -373,14 +418,15 @@ impl SfxBank {
                 Err(e) => elog!("[sfx] {name}.wav: {e}"),
             }
         }
-        // Recorded clips (CC0, see assets/sfx/CREDITS.txt): UI, transitions, results.
-        let clips: [(Sfx, &'static [u8], f32); 18] = [
-            (Sfx::UiHover, include_bytes!("../assets/sfx/ui-hover.mp3"), 0.3),
-            (Sfx::UiScroll, include_bytes!("../assets/sfx/ui-scroll.mp3"), 0.3),
-            (Sfx::UiSelect, include_bytes!("../assets/sfx/ui-confirm.mp3"), 0.9),
-            (Sfx::UiBack, include_bytes!("../assets/sfx/ui-back.mp3"), 0.7),
-            (Sfx::UiToggle, include_bytes!("../assets/sfx/ui-toggle.mp3"), 0.25),
-            (Sfx::UiError, include_bytes!("../assets/sfx/ui-error.mp3"), 0.9),
+        // Menu sounds: the studio recordings the hit packs use (see UI_SOUNDS).
+        for (s, layers, secs, target) in UI_SOUNDS {
+            match render_ui_sound(layers, *secs, *target, sr) {
+                Ok(b) => set(*s, b),
+                Err(e) => elog!("[sfx] {s:?}: {e}"),
+            }
+        }
+        // Recorded clips (CC0, see assets/sfx/CREDITS.txt): transitions, results.
+        let clips: [(Sfx, &'static [u8], f32); 12] = [
             (Sfx::Miss, include_bytes!("../assets/sfx/miss-whiff.mp3"), 0.4),
             (Sfx::Dodge, include_bytes!("../assets/sfx/dodge-swish.mp3"), 0.4),
             (Sfx::Combo, include_bytes!("../assets/sfx/streak-ring.mp3"), 0.7),
@@ -616,6 +662,55 @@ mod tests {
             out.extend_from_slice(&((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
         }
         std::fs::write(path, out).unwrap();
+    }
+
+    /// Loudness of the recorded menu clips (to level the studio-built ones the same).
+    #[test]
+    #[ignore]
+    fn print_ui_clip_loudness() {
+        for (name, bytes, len) in [
+            ("hover", &include_bytes!("../assets/sfx/ui-hover.mp3")[..], 0.3),
+            ("scroll", &include_bytes!("../assets/sfx/ui-scroll.mp3")[..], 0.3),
+            ("select", &include_bytes!("../assets/sfx/ui-confirm.mp3")[..], 0.9),
+            ("back", &include_bytes!("../assets/sfx/ui-back.mp3")[..], 0.7),
+            ("toggle", &include_bytes!("../assets/sfx/ui-toggle.mp3")[..], 0.25),
+            ("error", &include_bytes!("../assets/sfx/ui-error.mp3")[..], 0.9),
+        ] {
+            let c = clip(bytes, SR as f32, len, 0.95).unwrap();
+            println!("{name}: {:.1} dB, {:.3} s", loudness(&c), c.frames() as f32 / SR as f32);
+        }
+        let bank = SfxBank::new(SR);
+        for (s, ..) in UI_SOUNDS {
+            let b = bank.buffer(*s).unwrap();
+            println!("new {s:?}: {:.1} dB, {:.3} s", loudness(&b), b.frames() as f32 / SR as f32);
+        }
+        // TOKI_UI_PREVIEW=out.wav: each sound old then new (at game volume), then a menu walk
+        // with the new ones.
+        if let Ok(path) = std::env::var("TOKI_UI_PREVIEW") {
+            let sr = SR as f32;
+            let mut out = Vec::new();
+            let mut t = 0.3f32;
+            let old: [(&[u8], f32); 6] = [
+                (include_bytes!("../assets/sfx/ui-hover.mp3"), 0.3),
+                (include_bytes!("../assets/sfx/ui-scroll.mp3"), 0.3),
+                (include_bytes!("../assets/sfx/ui-toggle.mp3"), 0.25),
+                (include_bytes!("../assets/sfx/ui-confirm.mp3"), 0.9),
+                (include_bytes!("../assets/sfx/ui-back.mp3"), 0.7),
+                (include_bytes!("../assets/sfx/ui-error.mp3"), 0.9),
+            ];
+            for ((s, ..), (bytes, len)) in UI_SOUNDS.iter().zip(old) {
+                let g = base_gain(*s);
+                mix_into(&mut out, &clip(bytes, sr, len, 0.95).unwrap(), sr, t, g);
+                mix_into(&mut out, &bank.buffer(*s).unwrap(), sr, t + 1.0, g);
+                t += 2.4;
+            }
+            for (dt, s) in [(0.0, Sfx::UiScroll), (0.18, Sfx::UiScroll), (0.18, Sfx::UiScroll), (0.3, Sfx::UiHover), (0.4, Sfx::UiToggle), (0.5, Sfx::UiSelect), (0.9, Sfx::UiBack), (0.6, Sfx::UiError)] {
+                t += dt;
+                mix_into(&mut out, &bank.buffer(s).unwrap(), sr, t, base_gain(s));
+            }
+            out.resize(out.len() + SR as usize, 0.0);
+            write_wav(&path, &SoundBuffer { samples: out, rate: SR });
+        }
     }
 
     #[test]

@@ -9,6 +9,10 @@ whoosh-impact.mp3  "Distorted Whoosh Impactful" by SoundEffectsForAll https://fr
 whoosh-clear.mp3   "Noisy air whoosh with little reverb and sub note" by pryanic https://freesound.org/people/pryanic/sounds/776651/
 whoosh-fail.mp3    "Cinematic Woosh SFX-010" by AudioPapkin   https://freesound.org/people/AudioPapkin/sounds/648729/
 
+The six ui-*.mp3 below were the old menu sounds; they're no longer played (the menu
+sounds are built from the studio recordings now, see below) and are kept only so the old and
+new ones can be compared (`cargo test print_ui_clip_loudness -- --ignored`, TOKI_UI_PREVIEW).
+
 ui-hover.mp3       "UI hover item" by steaq                   https://freesound.org/people/steaq/sounds/757328/
 ui-scroll.mp3      "Menu Scroll/ Selection Sound" by CS279     https://freesound.org/people/CS279/sounds/200469/
 ui-confirm.mp3     "GASP_UI_Confirm" by Rob_Marion            https://freesound.org/people/Rob_Marion/sounds/542044/
@@ -20,8 +24,8 @@ dodge-swish.mp3    "Swing Woosh" by Jofae                     https://freesound.
 streak-ring.mp3    "ShiningRinging" by NoisyRedFox            https://freesound.org/people/NoisyRedFox/sounds/759840/
 editor-click.mp3   "SFX UI Button Click" by suntemple         https://freesound.org/people/suntemple/sounds/253168/
 
-STUDIO SOUNDS (studio/*.ogg): every hit-sound pack but the drum kit, the countdown and the
-OVERDRIVE shimmer
+STUDIO SOUNDS (studio/*.ogg): every hit-sound pack but the drum kit, the menu sounds, the
+countdown and the OVERDRIVE shimmer
 
 From the University of Iowa Electronic Music Studios "Musical Instrument Samples"
 (https://theremin.music.uiowa.edu/MIS.html), which "may be downloaded and used for any projects,
@@ -42,6 +46,10 @@ crotale-e6, -b6, -e7, -b7, -c8.ogg   crotales E6, B6, E7, B7, C8, ff
 balloon.ogg        "Balloon pop"
 splash.ogg         splash cymbal, stick, ff          crash.ogg        13" crash cymbal, stick, ff
 tambourine-1, -2.ogg   tambourines 1 and 2, sforzando
+
+MENU SOUNDS (UI_SOUNDS in src/sfx.rs): hover is woodblock 5.5" tuned up, scroll woodblock 8.5"
+tuned up a little, toggle clave 5, select woodblock 7" with crotales E7 and B7, back woodblocks
+6.5" then 10", error the low granite block twice.
 
 TOKI (the default) catches on the granite blocks with a ball's snap on top (three takes in
 turn), ticks the soft granite block on chain balls, and SMASHes with the balloon pop, the low

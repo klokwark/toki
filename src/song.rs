@@ -1605,3 +1605,20 @@ fn sync_player_songs(root: &Path, tx: &Sender<ImportMsg>) {
         let _ = tx.send(ImportMsg::DlSongReady);
     }
 }
+
+#[cfg(test)]
+mod load_timing {
+    /// How long PLAY waits on a song: decode + beat analysis (run with --ignored --nocapture).
+    #[test]
+    #[ignore]
+    fn time_load() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("songs/south-arcade-splitscreen");
+        let e = super::SongEntry::load(&dir).expect("song");
+        let t0 = std::time::Instant::now();
+        let (buf, _) = e.decode_audio().expect("decode");
+        let t1 = std::time::Instant::now();
+        let _a = crate::analysis::analyze(&buf, &|_| {});
+        let t2 = std::time::Instant::now();
+        println!("decode {:?}  analyze {:?}", t1 - t0, t2 - t1);
+    }
+}
