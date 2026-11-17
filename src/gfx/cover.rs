@@ -216,7 +216,7 @@ fn cache_name(e: &crate::song::SongEntry) -> String {
 /// Only songs in the player's own data folder (never inside the app bundle or a dev checkout).
 fn cacheable(e: &crate::song::SongEntry) -> bool {
     let (Ok(data), Ok(dir)) = (std::fs::canonicalize(crate::song::data_dir()), std::fs::canonicalize(&e.dir)) else { return false };
-    dir.starts_with(data) && dir.join("song.json").is_file()
+    dir.starts_with(data) && (e.protected() || dir.join("song.json").is_file())
 }
 
 /// The fallback cover saved on an earlier run, if the song still looks the same.
@@ -264,11 +264,10 @@ pub fn save_generated(rt: &RenderTarget, e: &crate::song::SongEntry) {
     });
 }
 
-/// Load `cover.png` from a song folder if present.
-pub fn load_png(dir: &std::path::Path) -> Option<Texture2D> {
+/// The song's `cover.png` (folder or level package), if it has one.
+pub fn load_png(e: &crate::song::SongEntry) -> Option<Texture2D> {
     for name in ["cover.png", "Cover.png", "cover.PNG"] {
-        let p = dir.join(name);
-        if let Ok(bytes) = std::fs::read(&p) {
+        if let Some(bytes) = e.read(name) {
             let t = Texture2D::from_file_with_format(&bytes, Some(ImageFormat::Png));
             t.set_filter(FilterMode::Linear);
             return Some(t);

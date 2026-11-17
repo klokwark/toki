@@ -480,7 +480,8 @@ pub struct Game {
 /// Video export: the whole song, played by the bot, from the intro push-in.
 pub fn record_game(ctx: &mut Ctx, song_id: &str, diff: usize) -> Box<dyn Scene> {
     let e = ctx.lib.find(song_id).cloned().or_else(|| ctx.lib.songs.first().cloned()).expect("no songs");
-    let (buf, _) = crate::audio::decode_file(&e.audio_path()).expect("decode");
+    assert!(!e.protected(), "level packages can't be recorded");
+    let (buf, _) = e.decode_audio().expect("decode");
     let a = crate::analysis::analyze(&buf, &|_| {});
     let song = Arc::new(LoadedSong { id: e.id.clone(), buffer: Arc::new(buf), analysis: Arc::new(a) });
     ctx.put_cache(song.clone());
@@ -496,13 +497,31 @@ pub fn record_game(ctx: &mut Ctx, song_id: &str, diff: usize) -> Box<dyn Scene> 
     Box::new(g)
 }
 
+/// `toki --play <song folder | level.toki> [--diff 0-4] [--at seconds]`: straight into the
+/// level as a practice run (nothing saved or uploaded). The Toki Editor's "Play in Toki".
+pub fn play_direct(ctx: &mut Ctx, e: SongEntry, diff: Difficulty, at: f64) -> Box<dyn Scene> {
+    let (buf, _) = e.decode_audio().unwrap_or_else(|err| panic!("--play: {err}"));
+    let a = crate::analysis::analyze(&buf, &|_| {});
+    let song = Arc::new(LoadedSong { id: e.id.clone(), buffer: Arc::new(buf), analysis: Arc::new(a) });
+    ctx.put_cache(song.clone());
+    let (diff, chart) = std::iter::once(diff)
+        .chain(Difficulty::WITH_ULTRA)
+        .find_map(|d| e.load_chart(d).map(|c| (d, c)))
+        .unwrap_or_else(|| panic!("--play: {} has no chart", e.id));
+    if ctx.lib.find(&e.id).is_none() {
+        ctx.lib.songs.push(e.clone());
+    }
+    let mods = Mods { practice: 100, ..Default::default() };
+    Box::new(Game::new(ctx, Launch { entry: e, diff, chart, song, mods, start_at: at.max(0.0), return_to: None, tutorial: false }))
+}
+
 /// Debug entry used by `--shot game`.
 pub fn debug_game(ctx: &mut Ctx, at: f64) -> Box<dyn Scene> {
     // QA: TOKI_SHOT_SONG=<id>, TOKI_SHOT_DIFF=0..3 (default: pretend, expert).
     let want = std::env::var("TOKI_SHOT_SONG").unwrap_or_else(|_| "rezadead-pretend".into());
     let diff = Difficulty::from_index(std::env::var("TOKI_SHOT_DIFF").ok().and_then(|v| v.parse().ok()).unwrap_or(3));
     let e = ctx.lib.find(&want).cloned().or_else(|| ctx.lib.songs.first().cloned()).expect("no songs");
-    let (buf, _) = crate::audio::decode_file(&e.audio_path()).expect("decode");
+    let (buf, _) = e.decode_audio().expect("decode");
     let a = crate::analysis::analyze(&buf, &|_| {});
     let song = Arc::new(LoadedSong { id: e.id.clone(), buffer: Arc::new(buf), analysis: Arc::new(a) });
     let chart = e.load_chart(diff).expect("chart");
@@ -526,6 +545,7 @@ pub fn debug_game(ctx: &mut Ctx, at: f64) -> Box<dyn Scene> {
 
 impl Game {
     pub fn new(ctx: &mut Ctx, l: Launch) -> Game {
+        assert!(!(ctx.recording && l.entry.protected()), "level packages can't be recorded");
         let speed = ctx.settings.note_speed.clamp(0.5, 2.0) as f64;
         let approach = l.diff.approach() / speed * if l.tutorial { 1.15 } else { 1.0 };
         let mut notes: Vec<NoteRt> = Vec::new();
@@ -606,9 +626,9 @@ impl Game {
         ctx.fx.clear();
         let instant = l.return_to.is_some();
         let s0 = Spring::new(0.0);
-        let show = Show::load_or_auto(&l.entry.dir, &l.song.analysis, l.entry.meta.bpm, l.entry.meta.offset);
+        let show = Show::load_or_auto(l.entry.read_text("show.json").as_deref(), &l.song.analysis, l.entry.meta.bpm, l.entry.meta.offset);
         // A song with a prepared loop: decode it now, it plays from the CLEAR screen on.
-        if l.entry.loop_path().is_some() {
+        if l.entry.has_loop() {
             ctx.prefetch(&l.entry);
         }
         let mut viz = super::visualizer::Viz::for_song(&l.entry, &ctx.gfx);
@@ -616,7 +636,7 @@ impl Game {
             // Themes time camera tricks around the balls the player has to catch.
             v.set_note_times(notes.iter().filter(|n| n.n.kind != NoteKind::Eclipse).map(|n| n.n.t).collect());
         }
-        let lyrics = if viz.is_some() { Vec::new() } else { crate::song::load_lyrics(&l.entry.dir) };
+        let lyrics = if viz.is_some() { Vec::new() } else { crate::song::load_lyrics(&l.entry) };
         // Eclipses ("black holes"): the darkness is ended by the next comet's impact; without
         // one, by the next build/drop (if close) or after two bars.
         let mut eclipses = Vec::new();
@@ -634,7 +654,8 @@ impl Game {
             eclipses.push(EclipseRt { note: k, spawn: n.n.t - approach, end });
         }
         let video_path = if ctx.settings.videos {
-            crate::video::find_in(&l.entry.dir).or_else(|| ctx.settings.video_bg.as_ref().map(std::path::PathBuf::from).filter(|p| p.is_file()))
+            // (Level packages carry no background video yet; the player's own backdrop still works.)
+            l.entry.pkg.is_none().then(|| crate::video::find_in(&l.entry.dir)).flatten().or_else(|| ctx.settings.video_bg.as_ref().map(std::path::PathBuf::from).filter(|p| p.is_file()))
         } else {
             None
         };
@@ -2395,7 +2416,7 @@ impl Scene for Game {
                         ctx.fx.confetti(0.0, ctx.gfx.vw, -30.0, 140, &[acc, self.accent2(), WHITE, AMBER]);
                     }
                     // The song's prepared loop takes the music from here into the results.
-                    if !self.tutorial && self.entry.loop_path().is_some() {
+                    if !self.tutorial && self.entry.has_loop() {
                         ctx.music.song_id = None;
                         ctx.preview(&self.entry);
                         self.loop_started = true;
@@ -3764,7 +3785,7 @@ pub struct LoadThenPlay {
 impl LoadThenPlay {
     pub fn tutorial(ctx: &mut Ctx) -> Option<LoadThenPlay> {
         let e = ctx.lib.songs.iter().find(|s| s.has_tutorial()).cloned()?;
-        let chart = Chart::load(&e.dir.join("tutorial.json"))?;
+        let chart = Chart::parse(&e.read_text("tutorial.json")?)?;
         let handle = if ctx.cached(&e.id).is_some() { None } else { Some(crate::song::load_async(&e)) };
         Some(LoadThenPlay { entry: e, diff: Difficulty::Easy, chart, tutorial: true, pad: false, handle, t: 0.0, left: false })
     }

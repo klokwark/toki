@@ -135,7 +135,7 @@ struct Line {
 }
 
 fn load_lines(entry: &SongEntry) -> Vec<Line> {
-    let Ok(s) = std::fs::read_to_string(entry.dir.join("lyrics.words.json")) else { return Vec::new() };
+    let Some(s) = entry.read_text("lyrics.words.json") else { return Vec::new() };
     let Ok(v) = serde_json::from_str::<Vec<serde_json::Value>>(&s) else { return Vec::new() };
     let mut lines: Vec<Line> = Vec::new();
     let mut cur = u64::MAX;

@@ -187,7 +187,7 @@ fn review_badge(status: &str) -> Option<(&'static str, Color)> {
 }
 
 pub fn debug_editor(ctx: &mut Ctx) -> Box<dyn Scene> {
-    let e = ctx.lib.find("rezadead-pretend").cloned().or_else(|| ctx.lib.songs.first().cloned()).expect("songs");
+    let e = ctx.lib.find("rezadead-pretend").cloned().or_else(|| ctx.lib.songs.iter().find(|s| !s.protected()).cloned()).expect("songs");
     let (buf, _) = crate::audio::decode_file(&e.audio_path()).expect("decode");
     let a = crate::analysis::analyze(&buf, &|_| {});
     let song = Arc::new(LoadedSong { id: e.id.clone(), buffer: Arc::new(buf), analysis: Arc::new(a) });
@@ -224,7 +224,7 @@ impl EditorHub {
     /// Studio songs take their tags from tokigame.com, and downloaded player maps from their
     /// author: only the player's own songs are tagged here.
     fn tags_locked(ctx: &Ctx, e: &SongEntry) -> bool {
-        e.player || (ctx.online.studio_known(&e.id) == Some(true) && publish::saved_id(&e.dir).is_none())
+        e.protected() || e.player || (ctx.online.studio_known(&e.id) == Some(true) && publish::saved_id(&e.dir).is_none())
     }
 
     /// Keep the genre box on the selected song; write a pending genre to its song.json.
@@ -386,7 +386,7 @@ impl Scene for EditorHub {
             }
         }
         if std::mem::take(&mut self.video_pick) {
-            if let Some(e) = ctx.lib.songs.get(self.sel).cloned() {
+            if let Some(e) = ctx.lib.songs.get(self.sel).cloned().filter(|e| !e.protected()) {
                 let picked = rfd::FileDialog::new().add_filter("Video (H.264 MP4)", &crate::video::EXTS).set_title("Background video for this song").pick_file();
                 if let Some(p) = picked {
                     self.msg = Some(match crate::video::probe(&p) {
@@ -406,7 +406,7 @@ impl Scene for EditorHub {
             }
         }
         if std::mem::take(&mut self.video_clear) {
-            if let Some(e) = ctx.lib.songs.get(self.sel) {
+            if let Some(e) = ctx.lib.songs.get(self.sel).filter(|e| !e.protected()) {
                 if let Some(v) = crate::video::find_in(&e.dir) {
                     let _ = std::fs::remove_file(v);
                     self.msg = Some(("VIDEO REMOVED".into(), 2.5));
@@ -429,6 +429,12 @@ impl Scene for EditorHub {
                 ctx.ui.focus = 0;
             }
             let e = ctx.lib.songs[self.sel].clone();
+            if e.protected() {
+                // A level package is sealed: its charts are edited in the Toki Editor.
+                ctx.play(Sfx::UiError);
+                self.msg = Some(("PROTECTED LEVEL: IT CAN'T BE EDITED IN THE SONG BUILDER".into(), 3.0));
+                return None;
+            }
             ctx.settings.last_song = Some(e.id.clone());
             ctx.settings.last_difficulty = self.diff;
             if let Some(s) = ctx.cached(&e.id) {
@@ -844,6 +850,9 @@ impl EditorHub {
 
     /// Why the selected song can't be published (None = it can).
     fn publish_blocker(ctx: &Ctx, e: &SongEntry) -> Option<&'static str> {
+        if e.protected() {
+            return Some("PROTECTED LEVELS CAN'T BE PUBLISHED");
+        }
         if e.player {
             return Some("DOWNLOADED PLAYER MAPS CAN'T BE PUBLISHED AGAIN");
         }

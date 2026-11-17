@@ -9,12 +9,16 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      # Level key(s) baked into the game so it can open .toki packages (build.rs). Empty: the
+      # build works but can't open packages.
+      TOKI_LEVEL_KEYS: ${{ secrets.TOKI_LEVEL_KEYS }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test
-        run: cargo test
+        run: cargo test --workspace
       - name: Build
         shell: pwsh
         run: |
@@ -28,6 +32,8 @@ jobs:
 
   macos:
     runs-on: macos-latest
+    env:
+      TOKI_LEVEL_KEYS: ${{ secrets.TOKI_LEVEL_KEYS }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -35,7 +41,7 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: Test
-        run: cargo test
+        run: cargo test --workspace
       - name: Build universal Toki.app + Toki.dmg
         run: |
           TOKI_FEATURES=playtest scripts/bundle_macos.sh

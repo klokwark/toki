@@ -201,6 +201,7 @@ fn stand_in(r: &RemoteSong) -> SongEntry {
         authors: Default::default(),
         player: r.kind != "studio",
         added: crate::online::types::parse_iso(&r.created_at).unwrap_or(0).max(0) as u64,
+        pkg: None,
     }
 }
 

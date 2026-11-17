@@ -18,6 +18,7 @@ mod focus;
 mod icons;
 mod input;
 mod keybinds;
+mod level;
 mod prompts;
 mod fx;
 mod gfx;
@@ -181,7 +182,7 @@ fn main() {
         let lib = song::Library::new();
         let id = args.get(i + 1).cloned().unwrap_or_default();
         let Some(e) = lib.find(&id) else { println!("unknown song {id}"); return };
-        let (buf, _) = audio::decode_file(&e.audio_path()).expect("decode");
+        let (buf, _) = e.decode_audio().expect("decode");
         let a = analysis::analyze(&buf, &|_| {});
         let beat = 60.0 / e.meta.bpm;
         let step = beat / 4.0;
@@ -245,7 +246,7 @@ fn main() {
         // Headless clock check: play a song for 3 s and compare clocks.
         let lib = song::Library::new();
         let e = lib.songs.first().expect("songs");
-        let (buf, _) = audio::decode_file(&e.audio_path()).unwrap();
+        let (buf, _) = e.decode_audio().unwrap();
         let mut a = audio::Audio::new();
         println!("output rate {}", a.out_rate);
         let start = std::time::Instant::now();
@@ -285,9 +286,24 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("Toki - one-paddle rhythm game\n\n  toki            start the game\n  toki --import   import/analyze new songs in songs/ and generate charts, then exit\n  toki --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)");
+        println!("Toki - one-paddle rhythm game\n\n  toki            start the game\n  toki --import   import/analyze new songs in songs/ and generate charts, then exit\n  toki --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)\n  toki <level.toki>   add a level someone shared to the library\n  toki --play <song folder | level.toki> [--diff 0-4] [--at seconds]   play it straight away (practice: nothing saved)");
         return;
     }
+    // "Open with Toki" / a level passed on the command line: add it to the library.
+    for a in args.iter().skip(1).filter(|a| a.to_lowercase().ends_with(".toki")) {
+        if args.iter().any(|x| x == "--play") {
+            break;
+        }
+        match level::import_file(std::path::Path::new(a)) {
+            Ok(label) => elog!("[levels] added {label}"),
+            Err(e) => elog!("[levels] {a}: {e}"),
+        }
+    }
+    let play = args.iter().position(|a| a == "--play").map(|i| Play {
+        path: args.get(i + 1).cloned().unwrap_or_default(),
+        diff: args.iter().position(|a| a == "--diff").and_then(|j| args.get(j + 1)).and_then(|s| s.parse().ok()).unwrap_or(3),
+        at: args.iter().position(|a| a == "--at").and_then(|j| args.get(j + 1)).and_then(|s| s.parse().ok()).unwrap_or(0.0),
+    });
     let shot = args.iter().position(|a| a == "--shot").map(|i| Shot {
         scene: args.get(i + 1).cloned().unwrap_or_else(|| "title".into()),
         path: args.get(i + 2).cloned().unwrap_or_else(|| "shot.png".into()),
@@ -298,7 +314,7 @@ fn main() {
         diff: args.get(i + 2).and_then(|s| s.parse().ok()).unwrap_or(1),
         out: args.get(i + 3).cloned().unwrap_or_else(|| "toki-recording".into()),
     });
-    macroquad::Window::from_config(window_conf(), amain(shot, rec));
+    macroquad::Window::from_config(window_conf(), amain(shot, rec, play));
 }
 
 fn headless_import() {
@@ -373,7 +389,24 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
     }
 }
 
-async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
+/// `--play <song folder | level.toki> [--diff 0-4] [--at seconds]` (the Toki Editor's "Play in Toki").
+struct Play {
+    path: String,
+    diff: usize,
+    at: f64,
+}
+
+fn play_scene(ctx: &mut Ctx, p: &Play) -> Box<dyn Scene> {
+    let path = std::path::Path::new(&p.path);
+    let entry = if level::is_package_path(path) { song::SongEntry::load_package(path) } else { song::SongEntry::load(path) };
+    let Some(e) = entry else {
+        eprintln!("--play: {} is not a song folder or a level this build can open", p.path);
+        std::process::exit(2);
+    };
+    scenes::game::play_direct(ctx, e, chart::Difficulty::from_index(p.diff), p.at)
+}
+
+async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
     // The system cursor stays hidden over the window: Toki draws its own (Ctx::draw_cursor),
     // once the mouse has moved and while the scene wants one (not over a controller).
     show_mouse(false);
@@ -381,6 +414,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
     icon::set_dock_icon();
     update::cleanup_old();
     playtest::install();
+    if rec.is_some() {
+        // A recording writes the game's audio to disk: protected levels stay out of it.
+        level::forbid_packages();
+    }
     let mut ctx = Ctx::new();
     if rec.is_none() {
         ctx.prepare_loading_music();
@@ -430,7 +467,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             recorder = Some(rc);
             s
         }
-        None => initial_scene(&mut ctx, &shot),
+        None => match &play {
+            Some(p) => play_scene(&mut ctx, p),
+            None => initial_scene(&mut ctx, &shot),
+        },
     };
     let mut fullscreen = ctx.settings.fullscreen;
     // A controller showed up and the controller tutorial wasn't offered yet.

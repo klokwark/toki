@@ -96,6 +96,9 @@ pub struct SongEntry {
     pub player: bool,
     /// When the song folder appeared (unix seconds), for "Newest" when the server doesn't know it.
     pub added: u64,
+    /// A level package (`.toki`, see level.rs): every file comes out of it, decrypted in
+    /// memory. `dir` is then only a scratch folder (generated cover art), never media.
+    pub pkg: Option<Arc<crate::level::Unlocked>>,
 }
 
 impl SongEntry {
@@ -118,9 +121,70 @@ impl SongEntry {
         hsv(self.meta.hue + 0.12, 0.8, 1.0)
     }
     pub fn load_chart(&self, d: Difficulty) -> Option<Chart> {
-        Chart::load(&self.chart_path(d))
+        Chart::parse(&self.read_text(d.file())?)
+    }
+    /// A level package: protected media, read-only (no Song Builder, no recording).
+    pub fn protected(&self) -> bool {
+        self.pkg.is_some()
+    }
+    /// One of the level's files: from the folder, or decrypted from the package.
+    pub fn read(&self, name: &str) -> Option<Vec<u8>> {
+        match &self.pkg {
+            Some(p) => p.read(name).inspect_err(|e| elog!("[levels] {}: {name}: {e}", self.id)).ok(),
+            None => std::fs::read(self.dir.join(name)).ok(),
+        }
+    }
+    pub fn read_text(&self, name: &str) -> Option<String> {
+        self.read(name).and_then(|b| String::from_utf8(b).ok())
+    }
+    pub fn has(&self, name: &str) -> bool {
+        match &self.pkg {
+            Some(p) => p.header().has(name),
+            None => self.dir.join(name).is_file(),
+        }
+    }
+    /// Names of the level's files with this extension (e.g. "lrc"), sorted.
+    pub fn files_with_ext(&self, ext: &str) -> Vec<String> {
+        let mut v: Vec<String> = match &self.pkg {
+            Some(p) => p.header().names().map(str::to_string).collect(),
+            None => std::fs::read_dir(&self.dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).collect()).unwrap_or_default(),
+        };
+        v.retain(|n| Path::new(n).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext)));
+        v.sort();
+        v
+    }
+    /// Decode the song (works for folders and packages; package audio never touches disk).
+    pub fn decode_audio(&self) -> Result<(SoundBuffer, crate::audio::DecodedTags), String> {
+        if self.pkg.is_none() {
+            return decode_file(&self.audio_path());
+        }
+        let bytes = self.read(&self.meta.audio).ok_or_else(|| format!("{}: can't read the audio", self.id))?;
+        crate::audio::decode_bytes(bytes, ext_of(&self.meta.audio).as_deref())
+    }
+    /// Decode only `len` seconds from near `start` (previews); returns the actual start.
+    pub fn decode_clip(&self, start: f64, len: f64) -> Result<(SoundBuffer, f64), String> {
+        if self.pkg.is_none() {
+            return crate::audio::decode_segment(&self.audio_path(), start, len);
+        }
+        // A package's audio is decrypted into memory first; only the clip gets decoded.
+        let bytes = self.read(&self.meta.audio).ok_or_else(|| format!("{}: can't read the audio", self.id))?;
+        crate::audio::decode_segment_bytes(bytes, ext_of(&self.meta.audio).as_deref(), start, len)
+    }
+    /// The prepared seamless loop exists (`loop_start` set and `loop.ogg` present).
+    pub fn has_loop(&self) -> bool {
+        self.meta.loop_start.is_some() && self.has("loop.ogg")
+    }
+    pub fn decode_loop(&self) -> Option<Result<SoundBuffer, String>> {
+        if !self.has_loop() {
+            return None;
+        }
+        let bytes = self.read("loop.ogg")?;
+        Some(crate::audio::decode_bytes(bytes, Some("ogg")).map(|(b, _)| b))
     }
     pub fn save_meta(&self) -> Result<(), String> {
+        if self.protected() {
+            return Err("level packages are read-only".into());
+        }
         let s = serde_json::to_string_pretty(&self.meta).map_err(|e| e.to_string())?;
         std::fs::write(self.dir.join("song.json"), s).map_err(|e| e.to_string())
     }
@@ -136,7 +200,7 @@ impl SongEntry {
         }
     }
     pub fn has_tutorial(&self) -> bool {
-        self.dir.join("tutorial.json").exists()
+        self.has("tutorial.json")
     }
     pub fn load(dir: &Path) -> Option<SongEntry> {
         let s = std::fs::read_to_string(dir.join("song.json")).ok()?;
@@ -148,13 +212,51 @@ impl SongEntry {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let mut e = SongEntry { id, dir: dir.to_path_buf(), meta, charts: [None; 5], authors: Default::default(), player: false, added };
+        let mut e = SongEntry { id, dir: dir.to_path_buf(), meta, charts: [None; 5], authors: Default::default(), player: false, added, pkg: None };
         if !e.audio_path().exists() {
             return None;
         }
         e.refresh_charts();
         Some(e)
     }
+
+    /// A level package. `None` (logged) when this build can't open it or it's incomplete.
+    pub fn load_package(path: &Path) -> Option<SongEntry> {
+        let u = match crate::level::open(path) {
+            Ok(u) => u,
+            Err(e) => {
+                elog!("[levels] {}: {e}", path.display());
+                return None;
+            }
+        };
+        let id = u.header().id.clone();
+        let meta: SongMeta = match u.read_string("song.json").map_err(|e| e.to_string()).and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string())) {
+            Ok(m) => m,
+            Err(e) => {
+                elog!("[levels] {id}: song.json: {e}");
+                return None;
+            }
+        };
+        if !u.header().has(&meta.audio) {
+            elog!("[levels] {id}: the package has no {}", meta.audio);
+            return None;
+        }
+        let added = std::fs::metadata(path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let dir = crate::level::cache_dir(&id);
+        let _ = std::fs::create_dir_all(&dir);
+        let mut e = SongEntry { id, dir, meta, charts: [None; 5], authors: Default::default(), player: false, added, pkg: Some(Arc::new(u)) };
+        e.refresh_charts();
+        Some(e)
+    }
+}
+
+fn ext_of(name: &str) -> Option<String> {
+    Path::new(name).extension().and_then(|e| e.to_str()).map(|s| s.to_lowercase())
 }
 
 // ====================================================================== import
@@ -300,9 +402,22 @@ impl Library {
     }
 
     /// Re-read every root; queue imports for new audio files.
+    ///
+    /// Precedence when the same id shows up twice: folders and packages in the dev / bundled
+    /// roots (a level being worked on), then downloaded or imported packages
+    /// (`<data>/levels`), then the user's song folder (where older plain downloads of the same
+    /// song may still sit), then player maps.
     pub fn rescan(&mut self) {
         let mut songs = Vec::new();
-        let roots = self.roots.clone();
+        let mut roots: Vec<PathBuf> = self.roots.iter().filter(|r| **r != self.user_root).cloned().collect();
+        let levels = crate::level::levels_dir();
+        let levels = std::fs::canonicalize(&levels).unwrap_or(levels);
+        if !roots.contains(&levels) {
+            roots.push(levels.clone());
+        }
+        if !roots.contains(&self.user_root) {
+            roots.push(self.user_root.clone());
+        }
         let dev_mode = crate::dev::dev_machine();
         for root in &roots {
             let Ok(rd) = std::fs::read_dir(root) else { continue };
@@ -311,6 +426,17 @@ impl Library {
             for p in entries {
                 let name = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                 if name.starts_with('.') {
+                    continue;
+                }
+                if crate::level::is_package_path(&p) {
+                    if let Some(e) = SongEntry::load_package(&p) {
+                        if (!e.meta.dev_only || dev_mode) && !songs.iter().any(|s: &SongEntry| s.id == e.id) {
+                            songs.push(e);
+                        }
+                    }
+                    continue;
+                }
+                if *root == levels {
                     continue;
                 }
                 if p.is_dir() {
@@ -636,13 +762,13 @@ pub fn load_async(entry: &SongEntry) -> LoadHandle {
     let (tx, rx) = channel();
     let progress = Arc::new(AtomicU32::new(0f32.to_bits()));
     let p2 = progress.clone();
-    let path = entry.audio_path();
+    let entry = entry.clone();
     let id = entry.id.clone();
     let id2 = id.clone();
     std::thread::spawn(move || {
         let set = |v: f32| p2.store(v.to_bits(), Ordering::Relaxed);
         set(0.05);
-        let r = decode_file(&path).map(|(buf, _)| {
+        let r = entry.decode_audio().map(|(buf, _)| {
             set(0.45);
             let a = analyze(&buf, &|p| set(0.45 + p * 0.55));
             LoadedSong { id: id2, buffer: Arc::new(buf), analysis: Arc::new(a) }
@@ -656,6 +782,9 @@ pub fn load_async(entry: &SongEntry) -> LoadHandle {
 /// Re-run analysis for an existing song: refresh tempo/offset/preview/fingerprint
 /// and regenerate charts that are still auto-generated (hand-made charts are kept).
 pub fn reanalyze(entry: &SongEntry) -> Result<SongMeta, String> {
+    if entry.protected() {
+        return Err("level packages are read-only".into());
+    }
     let (buf, _) = decode_file(&entry.audio_path())?;
     let a = analyze(&buf, &|_| {});
     let mut meta = entry.meta.clone();
@@ -679,6 +808,9 @@ pub fn reanalyze(entry: &SongEntry) -> Result<SongMeta, String> {
 
 /// Regenerate auto charts only (keeps tempo, offset and fingerprint). Returns a summary.
 pub fn regen_charts(entry: &SongEntry) -> Result<String, String> {
+    if entry.protected() {
+        return Err("level packages are read-only".into());
+    }
     let (buf, _) = decode_file(&entry.audio_path())?;
     let a = analyze(&buf, &|_| {});
     let mut out = Vec::new();
@@ -718,18 +850,18 @@ pub struct Preview {
 
 pub fn load_preview_async(entry: &SongEntry) -> Receiver<Result<Preview, String>> {
     let (tx, rx) = channel();
-    let path = entry.audio_path();
+    let entry = entry.clone();
     let id = entry.id.clone();
     let start = entry.meta.preview_start.max(0.0);
     let len = entry.meta.preview_length.clamp(6.0, 24.0) + 1.5;
-    let looped = entry.loop_path().zip(entry.meta.loop_start);
+    let looped = entry.meta.loop_start.filter(|_| entry.has_loop());
     std::thread::spawn(move || {
         let r = match looped {
-            Some((lp, ls)) => crate::audio::decode_file(&lp).map(|(buf, _)| {
+            Some(ls) => entry.decode_loop().unwrap_or_else(|| Err("no loop".into())).map(|buf| {
                 let a = analyze(&buf, &|_| {});
                 Preview { id, buffer: Arc::new(buf), analysis: Arc::new(a), start: ls, seamless: true }
             }),
-            None => crate::audio::decode_segment(&path, start, len).map(|(buf, actual)| {
+            None => entry.decode_clip(start, len).map(|(buf, actual)| {
                 let a = analyze(&buf, &|_| {});
                 Preview { id, buffer: Arc::new(buf), analysis: Arc::new(a), start: actual, seamless: false }
             }),
@@ -741,15 +873,13 @@ pub fn load_preview_async(entry: &SongEntry) -> Receiver<Result<Preview, String>
 
 // ====================================================================== lyrics
 
-/// Parse a synced `.lrc` file (`[mm:ss.xx] line`) from the song folder, if present.
-pub fn load_lyrics(dir: &Path) -> Vec<(f64, String)> {
-    let Some(path) = std::fs::read_dir(dir).ok().and_then(|rd| {
-        rd.filter_map(|e| e.ok().map(|e| e.path()))
-            .find(|p| p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("lrc")).unwrap_or(false))
-    }) else {
-        return Vec::new();
-    };
-    let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
+/// Parse the song's synced `.lrc` lyrics (`[mm:ss.xx] line`), if it has any.
+pub fn load_lyrics(entry: &SongEntry) -> Vec<(f64, String)> {
+    let Some(text) = entry.files_with_ext("lrc").first().and_then(|n| entry.read_text(n)) else { return Vec::new() };
+    parse_lrc(&text)
+}
+
+pub fn parse_lrc(text: &str) -> Vec<(f64, String)> {
     let mut out = Vec::new();
     for line in text.lines() {
         let mut rest = line.trim();
@@ -928,15 +1058,48 @@ struct PlanSong {
     id: String,
     files: Vec<(String, u64)>,
     essential: bool,
+    /// A level package (`levels` in the manifest): the one file is `<base>levels/<name>`,
+    /// stored as `<levels dir>/<id>.toki`.
+    level: Option<PlannedLevel>,
+}
+
+struct PlannedLevel {
+    label: String,
 }
 
 /// Which files of the manifest are missing or differ in size, essential songs first and,
 /// within a song, metadata before media (so a song folder never holds audio without its
 /// song.json, which would make the library import it as a new song).
-fn plan(man: &serde_json::Value, dest: &Path) -> Vec<PlanSong> {
+///
+/// Level packages (`levels`, added in 0.3.7; older versions don't read the key) come after
+/// the songs. A level this build can open replaces the plain files of the same id, which are
+/// then not downloaded at all.
+fn plan(man: &serde_json::Value, dest: &Path, levels_dir: &Path, can_open: &dyn Fn(&str) -> bool) -> Vec<PlanSong> {
+    let mut levels = Vec::new();
+    let mut level_ids = std::collections::HashSet::new();
+    for l in man["levels"].as_array().cloned().unwrap_or_default() {
+        let (Some(id), Some(file), Some(size), Some(package), Some(kid)) = (l["id"].as_str(), l["file"].as_str(), l["size"].as_u64(), l["package"].as_str(), l["kid"].as_str()) else { continue };
+        if !toki_level::valid_id(id) || !safe_name(file) || !file.to_lowercase().ends_with(".toki") || !can_open(kid) {
+            continue;
+        }
+        level_ids.insert(id.to_string());
+        let local = levels_dir.join(format!("{id}.toki"));
+        let have = std::fs::metadata(&local).map(|m| m.len()).ok() == Some(size) && crate::level::package_id(&local).as_deref() == Some(package);
+        if have {
+            continue;
+        }
+        let label = match (l["artist"].as_str(), l["title"].as_str()) {
+            (Some(a), Some(t)) => format!("{a} - {t}"),
+            _ => id.to_string(),
+        };
+        levels.push(PlanSong { id: id.to_string(), files: vec![(file.to_string(), size)], essential: false, level: Some(PlannedLevel { label }) });
+    }
     let mut out = Vec::new();
     for song in man["songs"].as_array().cloned().unwrap_or_default() {
         let Some(id) = song["id"].as_str().filter(|id| safe_name(id)) else { continue };
+        if level_ids.contains(id) {
+            continue;
+        }
         let mut files = Vec::new();
         let mut tutorial = false;
         for f in song["files"].as_array().cloned().unwrap_or_default() {
@@ -955,10 +1118,11 @@ fn plan(man: &serde_json::Value, dest: &Path) -> Vec<PlanSong> {
         }
         let rank = |n: &str| if n == "song.json" { 0 } else if n.ends_with(".json") { 1 } else { 2 };
         files.sort_by(|a, b| (rank(&a.0), a.1).cmp(&(rank(&b.0), b.1)));
-        out.push(PlanSong { id: id.to_string(), files, essential: tutorial || id == INTRO_SONG });
+        out.push(PlanSong { id: id.to_string(), files, essential: tutorial || id == INTRO_SONG, level: None });
     }
     // Stable: manifest order otherwise.
     out.sort_by_key(|s| !s.essential);
+    out.extend(levels);
     out
 }
 
@@ -1063,7 +1227,8 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
     }
     let text = resp.body_mut().with_config().limit(16 << 20).read_to_string().map_err(|e| format!("manifest: {e}"))?;
     let man: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("manifest: {e}"))?;
-    let todo = plan(&man, dest);
+    let levels_dir = crate::level::levels_dir();
+    let todo = plan(&man, dest, &levels_dir, &crate::level::can_open);
 
     st.songs_total = todo.len();
     st.bytes_total = todo.iter().flat_map(|s| s.files.iter().map(|f| f.1)).sum();
@@ -1080,14 +1245,19 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
     let mut speed_t = Instant::now();
     let mut speed_bytes = 0u64;
     for (si, song) in todo.iter().enumerate() {
-        let dir = dest.join(&song.id);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("can't write to {}: {e}", dest.display()))?;
-        st.current = song_label(&dir, &song.id);
+        let dir = if song.level.is_some() { levels_dir.clone() } else { dest.join(&song.id) };
+        std::fs::create_dir_all(&dir).map_err(|e| format!("can't write to {}: {e}", dir.display()))?;
+        st.current = match &song.level {
+            Some(l) => l.label.clone(),
+            None => song_label(&dir, &song.id),
+        };
         let mut song_ok = true;
         for (name, size) in &song.files {
             st.file = name.clone();
-            let part = dir.join(format!("{name}.part"));
-            let url = format!("{base}{}/{}", url_part(&song.id), url_part(name));
+            let (part, url, target) = match &song.level {
+                Some(_) => (dir.join(format!("{}.toki.part", song.id)), format!("{base}levels/{}", url_part(name)), dir.join(format!("{}.toki", song.id))),
+                None => (dir.join(format!("{name}.part")), format!("{base}{}/{}", url_part(&song.id), url_part(name)), dir.join(name)),
+            };
             let mut attempt = 0;
             let result = loop {
                 attempt += 1;
@@ -1117,7 +1287,7 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
             };
             match result {
                 Ok(()) => {
-                    std::fs::rename(&part, dir.join(name)).map_err(|e| format!("can't write {name}: {e}"))?;
+                    std::fs::rename(&part, &target).map_err(|e| format!("can't write {name}: {e}"))?;
                     base_bytes += size;
                     st.bytes_done = base_bytes;
                     if name == "song.json" {
@@ -1174,7 +1344,7 @@ mod download_tests {
             {"id": "../evil", "files": [{"name": "x", "size": 1}]},
             {"id": "sneaky", "files": [{"name": "../../x", "size": 1}, {"name": ".hidden", "size": 1}]}
         ]});
-        let p = plan(&man, &dir);
+        let p = plan(&man, &dir, &dir.join("levels"), &|_| true);
         let ids: Vec<&str> = p.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, vec!["the-tutorial", INTRO_SONG, "a-song"]);
         let names: Vec<&str> = p[2].files.iter().map(|f| f.0.as_str()).collect();
@@ -1185,6 +1355,33 @@ mod download_tests {
         assert!(!d.essentials_done);
         d.essential_check(&p, 2);
         assert!(d.essentials_done);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn levels_replace_plain_songs_and_skip_what_this_build_cant_open() {
+        let dir = std::env::temp_dir().join(format!("toki-plan-levels-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("levels")).unwrap();
+        let man = serde_json::json!({
+            "songs": [
+                {"id": "packed", "files": [{"name": "audio.mp3", "size": 100}, {"name": "song.json", "size": 5}]},
+                {"id": "plain", "files": [{"name": "song.json", "size": 5}]}
+            ],
+            "levels": [
+                {"id": "packed", "file": "packed.toki", "size": 900, "package": "00112233445566778899aabbccddeeff", "kid": "k1", "title": "Packed", "artist": "Someone"},
+                {"id": "newer-key", "file": "newer-key.toki", "size": 900, "package": "00112233445566778899aabbccddeeff", "kid": "k9"},
+                {"id": "../evil", "file": "x.toki", "size": 1, "package": "00112233445566778899aabbccddeeff", "kid": "k1"},
+                {"id": "not-a-level", "file": "audio.mp3", "size": 1, "package": "00112233445566778899aabbccddeeff", "kid": "k1"},
+                {"id": "missing-fields", "file": "m.toki"}
+            ]
+        });
+        let p = plan(&man, &dir, &dir.join("levels"), &|kid| kid == "k1");
+        let ids: Vec<(&str, bool)> = p.iter().map(|s| (s.id.as_str(), s.level.is_some())).collect();
+        // "packed" comes as a level only (its mp3 is never fetched); "newer-key" is skipped.
+        assert_eq!(ids, vec![("plain", false), ("packed", true)]);
+        assert_eq!(p[1].files, vec![("packed.toki".to_string(), 900)]);
+        assert_eq!(p[1].level.as_ref().unwrap().label, "Someone - Packed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1360,7 +1557,8 @@ fn sync_player_songs(root: &Path, tx: &Sender<ImportMsg>) {
     }
     // Files the author updated since we downloaded them.
     let keep: Vec<serde_json::Value> = listed.iter().filter(|s| s["id"].as_str().map(|i| local.iter().any(|l| l == i)).unwrap_or(false)).cloned().collect();
-    let todo = plan(&serde_json::json!({ "songs": keep }), root);
+    // (Player maps are plain folders: no level packages here.)
+    let todo = plan(&serde_json::json!({ "songs": keep }), root, root, &|_| false);
     let base = player_base();
     for song in &todo {
         let dir = root.join(&song.id);

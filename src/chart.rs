@@ -210,8 +210,11 @@ impl Chart {
     }
 
     pub fn load(path: &std::path::Path) -> Option<Chart> {
-        let s = std::fs::read_to_string(path).ok()?;
-        let mut c: Chart = serde_json::from_str(&s).ok()?;
+        Chart::parse(&std::fs::read_to_string(path).ok()?)
+    }
+
+    pub fn parse(s: &str) -> Option<Chart> {
+        let mut c: Chart = serde_json::from_str(s).ok()?;
         c.sort();
         Some(c)
     }

@@ -1,0 +1,17 @@
+[package]
+name = "toki-level"
+version = "1.0.0"
+edition = "2021"
+description = "Toki level packages (.toki): one file per level, its media encrypted so it can't be pulled out with an archive tool"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Entry encryption (XChaCha20-Poly1305: 24-byte random nonces, so no nonce bookkeeping).
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+# Keys and nonces come straight from the OS.
+getrandom = "0.3"
+# Text entries (charts, lyrics) are deflated before encryption.
+miniz_oxide = "0.8"
+base64 = "0.23"

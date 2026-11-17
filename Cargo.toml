@@ -7,6 +7,11 @@ description = "Toki - a one-paddle rhythm game"
 homepage = "https://klokwark.com"
 publish = false
 
+[workspace]
+# `cargo build` / `cargo test` at the root still mean the game only; `--workspace` adds the
+# level-format crate (its tests run in CI).
+members = [".", "crates/toki-level"]
+
 [features]
 # Playtest builds (the "build" workflow): songs that aren't on the song server yet ship inside
 # the binary (see playtest/README.md). Never enabled for releases.
@@ -38,6 +43,8 @@ sha2 = "0.10"
 gilrs = "0.11"
 # Run ids for score uploads (OS randomness; already built for the TLS stack).
 getrandom = "0.3"
+# Level packages (.toki): one encrypted file per level, playable offline (docs/LEVEL_FORMAT.md).
+toki-level = { path = "crates/toki-level" }
 
 # Session token storage: macOS Keychain / Windows Credential Manager (falls back to a 0600 file).
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
@@ -46,6 +53,8 @@ keyring = { version = "3", features = ["apple-native", "windows-native"] }
 [build-dependencies]
 # Windows: icon + version info in Toki.exe (no-op for other targets).
 embed-resource = "3"
+# Level keys from TOKI_LEVEL_KEYS are decoded at build time (build.rs).
+base64 = "0.23"
 
 [profile.dev]
 opt-level = 1

@@ -13,6 +13,7 @@ A game by **Liliya** · [klokwark.com](https://klokwark.com)
 - **Any song, instantly playable:** drop an mp3/ogg/wav/flac into `songs/`. Toki detects tempo + beat grid and generates four difficulties. The generator follows the melody's pitch, turns hi-hat runs into chains, held vocals/pads into slides, and places spikes in drops.
 - **Song-driven shows:** sections (intro, build-up, drop, breakdown, outro) drive lights, lasers, risers, strobes, confetti, colour shifts and camera moves. Auto-detected, or hand-made in `show.json`.
 - **Song Builder:** import audio, edit charts on a scrolling timeline, test-play from any point.
+- **Level packages (`.toki`):** a whole level in one encrypted file (made with the Toki Editor): playable offline, shareable (drop it on the window or open it with Toki), and the music can't be pulled out with an archive tool. Spec and keys: [docs/LEVEL_FORMAT.md](docs/LEVEL_FORMAT.md); server side: [docs/SERVER_LEVEL_PACKAGES.md](docs/SERVER_LEVEL_PACKAGES.md).
 - **Background videos:** put `video.mp4` (H.264) in a song folder or pick one in the Song Builder; a default video can be set in Settings → Backdrop. Decoded with OpenH264 on a worker thread, colour-converted on the GPU, locked to the song clock.
 - Screen-space juice: shockwave ripples, zoom-blur rushes, impact frames, light pillars, floor waves; FXAA + 4x MSAA UI (tuned for integrated GPUs).
 - Tutorial (plus a controller version), latency calibration, high scores, synced lyrics (`.lrc`, user-supplied), Retina-crisp UI.
@@ -42,6 +43,8 @@ Requires Rust (stable, via [rustup](https://rustup.rs)).
 ```bash
 cargo run --release
 ```
+
+Level packages need the level key at build time: `TOKI_LEVEL_KEYS=<kid>:<base64> cargo build` (CI takes it from the `TOKI_LEVEL_KEYS` secret). Without it everything works except opening `.toki` files; on the dev machine the game also reads the Toki Editor's key file. See [docs/LEVEL_FORMAT.md](docs/LEVEL_FORMAT.md).
 
 - **macOS:** needs Apple's Command Line Tools (`xcode-select --install`, *not* full Xcode). Build a universal `Toki.app`:
   ```bash
@@ -85,6 +88,8 @@ toki --reanalyze       # re-detect tempo/offset; regenerates auto charts only
 toki --dump <song-id>  # bar-by-bar rhythm map (add --json for a machine-readable grid)
 toki --analyze <file>  # tempo detection report
 toki --export-assets assets  # dev: re-render the generated sounds, textures, logo art (assets/README.md)
+toki <level.toki>      # add a level someone shared to the library
+toki --play <song folder | level.toki> [--diff 0-4] [--at SECONDS]  # straight into a level as a practice run (Toki Editor: Play in Toki)
 ```
 
 `tools/pretend_level.py` shows how the hand-made levels for *pretend* are choreographed from the `--dump --json` grid.

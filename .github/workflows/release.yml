@@ -88,6 +88,8 @@ jobs:
     needs: meta
     runs-on: macos-latest
     env:
+      # Level key(s) for .toki packages (build.rs); see docs/LEVEL_FORMAT.md.
+      TOKI_LEVEL_KEYS: ${{ secrets.TOKI_LEVEL_KEYS }}
       APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
       APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -117,6 +119,8 @@ jobs:
     needs: meta
     runs-on: windows-latest
     env:
+      # Level key(s) for .toki packages (build.rs); see docs/LEVEL_FORMAT.md.
+      TOKI_LEVEL_KEYS: ${{ secrets.TOKI_LEVEL_KEYS }}
       HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_SIGNING_ENDPOINT != '' && secrets.AZURE_SIGNING_ACCOUNT != '' && secrets.AZURE_CERT_PROFILE != '' }}
       HAS_PFX: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' && secrets.WINDOWS_CERT_PASSWORD != '' }}
     steps:

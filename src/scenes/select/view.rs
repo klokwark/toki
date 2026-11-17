@@ -176,6 +176,7 @@ mod tests {
             authors: Default::default(),
             player: false,
             added: 0,
+            pkg: None,
         }
     }
 

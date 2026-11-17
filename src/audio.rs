@@ -1231,6 +1231,17 @@ pub fn decode_bytes(bytes: Vec<u8>, ext: Option<&str>) -> Result<(SoundBuffer, D
 /// Decode only `len` seconds starting near `start` (fast song previews).
 /// Returns the buffer and the actual start time it begins at.
 pub fn decode_segment(path: &std::path::Path, start: f64, len: f64) -> Result<(SoundBuffer, f64), String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase());
+    decode_segment_from(Box::new(file), ext.as_deref(), start, len)
+}
+
+/// `decode_segment` for audio already in memory (level packages).
+pub fn decode_segment_bytes(bytes: Vec<u8>, ext: Option<&str>, start: f64, len: f64) -> Result<(SoundBuffer, f64), String> {
+    decode_segment_from(Box::new(std::io::Cursor::new(bytes)), ext, start, len)
+}
+
+fn decode_segment_from(src: Box<dyn symphonia::core::io::MediaSource>, ext: Option<&str>, start: f64, len: f64) -> Result<(SoundBuffer, f64), String> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
     use symphonia::core::errors::Error;
@@ -1240,11 +1251,10 @@ pub fn decode_segment(path: &std::path::Path, start: f64, len: f64) -> Result<(S
     use symphonia::core::probe::Hint;
     use symphonia::core::units::Time;
 
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mss = MediaSourceStream::new(src, Default::default());
     let mut hint = Hint::new();
-    if let Some(e) = path.extension().and_then(|e| e.to_str()) {
-        hint.with_extension(&e.to_lowercase());
+    if let Some(e) = ext {
+        hint.with_extension(e);
     }
     let probed = symphonia::default::get_probe()
         .format(&hint, mss, &FormatOptions { enable_gapless: false, ..Default::default() }, &MetadataOptions::default())

@@ -143,7 +143,7 @@ fn syllables(w: &str) -> f32 {
 }
 
 fn load_lines(entry: &SongEntry) -> Vec<Line> {
-    let raw = crate::song::load_lyrics(&entry.dir);
+    let raw = crate::song::load_lyrics(entry);
     let mut lines: Vec<Line> = Vec::new();
     for (i, (t, text)) in raw.iter().enumerate() {
         let next = raw.get(i + 1).map(|r| r.0).unwrap_or(t + 5.0);
@@ -165,7 +165,7 @@ fn load_lines(entry: &SongEntry) -> Vec<Line> {
         lines.push(Line { t: *t, end: next, words, rtl: false, hook: false });
     }
     // Exact word timings, by position (line index + order), so repeated words never swap.
-    if let Ok(s) = std::fs::read_to_string(entry.dir.join("lyrics.words.json")) {
+    if let Some(s) = entry.read_text("lyrics.words.json") {
         if let Ok(v) = serde_json::from_str::<Vec<serde_json::Value>>(&s) {
             let mut k_in_line = vec![0usize; lines.len()];
             for w in v {
@@ -191,7 +191,7 @@ fn load_lines(entry: &SongEntry) -> Vec<Line> {
 
 /// High-contrast mono and a flag-sunset duotone version of the cover.
 fn treated_covers(entry: &SongEntry) -> (Option<Texture2D>, Option<Texture2D>) {
-    let Ok(bytes) = std::fs::read(entry.dir.join("cover.png")).or_else(|_| std::fs::read(entry.dir.join("cover.jpg"))) else { return (None, None) };
+    let Some(bytes) = entry.read("cover.png").or_else(|| entry.read("cover.jpg")) else { return (None, None) };
     let Ok(img) = Image::from_file_with_format(&bytes, None) else { return (None, None) };
     let mut bw = img.clone();
     let mut duo = img.clone();

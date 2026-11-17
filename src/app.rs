@@ -253,6 +253,7 @@ impl Ctx {
         if self.lib.update() {
             // New songs imported: their covers will be generated on demand.
         }
+        self.take_dropped_levels();
         self.update_music();
         self.online.poll(&mut self.account, self.settings.account_name.as_deref(), self.time as f64, self.dt);
         // Server tags (genre / moods) onto the library whenever either side changes.
@@ -298,6 +299,27 @@ impl Ctx {
         None
     }
 
+    /// Level packages (`.toki`) dropped on the window go into the library.
+    fn take_dropped_levels(&mut self) {
+        for f in get_dropped_files() {
+            let r = match (&f.path, &f.bytes) {
+                (Some(p), _) if crate::level::is_package_path(p) => crate::level::import_file(p),
+                (p, Some(b)) if toki_level::is_package_bytes(b) => {
+                    let name = p.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "the file".into());
+                    crate::level::import_bytes(&name, b)
+                }
+                _ => continue,
+            };
+            match r {
+                Ok(label) => {
+                    self.lib.rescan();
+                    self.online.toast(format!("Level added: {label}"), true);
+                }
+                Err(e) => self.online.toast(format!("Couldn't add the level: {e}"), false),
+            }
+        }
+    }
+
     pub fn covers_get(&self, id: &str) -> Option<Texture2D> {
         self.covers.get(id).cloned()
     }
@@ -308,7 +330,7 @@ impl Ctx {
 
     fn generate_cover(&mut self, id: &str) {
         let Some(e) = self.lib.find(id).cloned() else { return };
-        let tex = if let Some(t) = cover::load_png(&e.dir).or_else(|| cover::load_generated(&e)) {
+        let tex = if let Some(t) = cover::load_png(&e).or_else(|| cover::load_generated(&e)) {
             t
         } else {
             let spec: Option<Vec<f32>> = if e.meta.fingerprint.len() == BANDS {
@@ -351,7 +373,7 @@ impl Ctx {
             return;
         }
         // A song with a prepared loop always plays that (never a faded slice of the song).
-        if let Some(s) = self.cached(&entry.id).filter(|_| entry.loop_path().is_none()) {
+        if let Some(s) = self.cached(&entry.id).filter(|_| !entry.has_loop()) {
             self.start_full_preview(entry, s);
         } else if let Some(p) = self.music.previews.iter().find(|p| p.id == entry.id).cloned() {
             self.start_clip_preview(entry, p);

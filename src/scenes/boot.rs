@@ -77,10 +77,10 @@ impl Boot {
             return;
         };
         let (tx, rx) = channel();
-        let path = e.audio_path();
+        let entry = e.clone();
         let id = e.id.clone();
         std::thread::spawn(move || {
-            let r = crate::audio::decode_segment(&path, 0.0, 50.0).map(|(buf, start)| {
+            let r = entry.decode_clip(0.0, 50.0).map(|(buf, start)| {
                 let a = crate::analysis::analyze(&buf, &|_| {});
                 Preview { id, buffer: Arc::new(buf), analysis: Arc::new(a), start, seamless: false }
             });

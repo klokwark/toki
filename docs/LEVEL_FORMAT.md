@@ -1,0 +1,111 @@
+# Level packages (`.toki`)
+
+A level package is one file that holds a whole level: the song, every chart, the show, lyrics,
+cover art and the menu loop. Everything inside is encrypted, so the file can be downloaded,
+shared on Discord or passed around on a USB stick without the music being pulled out of it with
+WinRAR, 7-Zip, a hex editor or `strings`. Any copy of Toki 0.3.7 or newer opens it offline.
+
+Made by the Toki Editor (`klokwark/toki-editor`, *Build → Export level package*) or on the
+command line:
+
+```bash
+cargo run -p toki-level --example toki-pack -- pack songs/<song-id> <song-id>.toki
+cargo run -p toki-level --example toki-pack -- info <song-id>.toki
+```
+
+Code: `crates/toki-level` (format), `src/level.rs` (the game side), `build.rs` (key embedding).
+
+## What it does and doesn't protect against
+
+**Stops:** unzipping, opening in an archive tool, carving MP3/OGG/PNG frames out of the file,
+renaming it, editing a chart inside it (every entry is authenticated: a changed byte makes the
+level refuse to load).
+
+**Can't stop:** someone who reverse-engineers the game binary to dig out the level key, or who
+records the sound card while the level plays. That is true of every scheme that has to work
+offline: whatever the game needs to open the file, the game has to carry. The key is kept out
+of the repository and masked inside the binary, so it takes real effort, not a tool.
+
+## Players
+
+* **Downloaded levels** arrive with the song sync (`<data>/levels/<id>.toki`).
+* **Shared levels:** drop a `.toki` file onto the game window, open it with Toki
+  (`toki path/to/level.toki`), or put it in a songs folder. It's copied to `<data>/levels/` and
+  shows up in song select.
+* A level made with a newer key than the game knows says *"this version of Toki can't open the
+  level, update the game"*.
+
+What the game never does with a package: write the decrypted audio anywhere. Recording mode
+(`--record`) refuses packages, the Song Builder can't open, edit, retag or publish them, and the
+background-video and re-analysis tools skip them. Decrypted data only lives in memory.
+
+## Keys
+
+There is one secret: the **level key** (32 random bytes plus a key id, written
+`<kid>:<base64>`). The editor seals packages with it; the game carries it to open them.
+
+1. **Create it once**, in the editor (*Settings → Level key → Generate*) or with
+   `cargo run -p toki-level --example toki-pack -- keygen k1`.
+2. **GitHub:** add a repository secret `TOKI_LEVEL_KEYS` (Settings → Secrets and variables →
+   Actions) with that text. `build.yml` and `release.yml` pass it to the build; `build.rs` bakes
+   it into the binary (masked, never printed). A build without it works but can't open packages
+   (and the song sync then skips them and downloads the plain songs instead).
+3. **Your machine:** the editor keeps it in `<config dir>/Toki Editor/level-keys.txt`
+   (macOS `~/Library/Application Support/Toki Editor/`, Windows `%APPDATA%\Toki Editor\`).
+   Local game builds on the dev machine (debug builds, `TOKI_DEV=1` or the `dev-console` file)
+   read that file too, so freshly exported packages open without rebuilding. Or build with
+   `TOKI_LEVEL_KEYS=... cargo build`.
+
+Never commit the key, paste it into a chat or put it in a log. If it leaks, make a new key with a
+new id (`k2`), set `TOKI_LEVEL_KEYS=k2:...,k1:...` (old packages keep opening), re-export the
+levels with `k2` and ship an update.
+
+## File layout (format 1)
+
+All integers are little-endian.
+
+| offset | size | field |
+|---|---|---|
+| 0 | 8 | magic `TOKILVL` 0x1A |
+| 8 | 2 | format version, `1` |
+| 10 | 2 | flags, `0` |
+| 12 | 4 | header length *H* |
+| 16 | *H* | header, UTF-8 JSON |
+| 16 + *H* | … | entry data: each entry's ciphertext (with its 16-byte tag), back to back |
+
+Header:
+
+```json
+{
+  "format": 1,
+  "id": "south-arcade-splitscreen",
+  "package": "73ea432464aaff1a460a33222b671947",
+  "created": 1794950000,
+  "generator": "Toki Editor 0.1.0",
+  "info": { "title": "SplitScreen", "artist": "South Arcade", "duration": 192.5, "bpm": 126.25, "hue": 0.6,
+            "difficulties": ["easy", "normal", "hard", "expert", "ultra"] },
+  "key": { "alg": "xchacha20poly1305", "kid": "k1", "nonce": "<base64, 24 bytes>", "wrapped": "<base64, 48 bytes>" },
+  "entries": [
+    { "name": "audio.mp3", "offset": 0, "size": 7773938, "plain": 7773922, "codec": "none", "nonce": "<base64, 24 bytes>" },
+    { "name": "song.json", "offset": 7773938, "size": 420, "plain": 632, "codec": "deflate", "nonce": "…" }
+  ]
+}
+```
+
+* `id`: the song id scores are filed under (`a-z 0-9 - _ .`, max 100). `package`: random per
+  export, so a re-export is a different build of the same level. `info` is public (song select
+  shows it before decrypting).
+* **Content key:** 32 random bytes per package. `key.wrapped` = XChaCha20-Poly1305(level key,
+  `key.nonce`, content key, AAD = `"toki-level-key/1\0" + package`).
+* **Entries:** XChaCha20-Poly1305(content key, entry nonce, data, AAD =
+  `"toki-level/1\0" + package + "\0" + name`). With `codec: "deflate"` the data was raw-DEFLATE
+  compressed before encryption (charts, lyrics, show); media is stored as is. `offset` counts
+  from the end of the header; `plain` is the length after decryption and inflation.
+* Readers check everything before allocating: header ≤ 4 MiB, ≤ 512 entries, entry ≤ 1 GiB,
+  names are plain file names, entries lie inside the file.
+
+What goes in (`toki_level::packable`): `song.json`, the audio file it names, `easy/normal/hard/
+expert/ultra/tutorial.json`, `show.json`, `lyrics.words.json`, `*.lrc`, `cover.png|jpg`,
+`loop.ogg`, `credits.txt`. Background videos aren't supported in packages yet.
+
+Newer formats bump the version; a reader refuses formats it doesn't know with "update the game".

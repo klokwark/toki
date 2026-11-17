@@ -60,9 +60,10 @@ pub struct Show {
 }
 
 impl Show {
-    pub fn load_or_auto(dir: &std::path::Path, a: &Analysis, bpm: f64, offset: f64) -> Show {
-        if let Ok(s) = std::fs::read_to_string(dir.join("show.json")) {
-            if let Ok(mut show) = serde_json::from_str::<Show>(&s) {
+    /// The song's hand-made `show.json` text if it has one, else an automatic show.
+    pub fn load_or_auto(text: Option<&str>, a: &Analysis, bpm: f64, offset: f64) -> Show {
+        if let Some(s) = text {
+            if let Ok(mut show) = serde_json::from_str::<Show>(s) {
                 show.cues.sort_by(|x, y| x.t.partial_cmp(&y.t).unwrap());
                 return show;
             }
