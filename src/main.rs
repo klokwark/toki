@@ -383,6 +383,8 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
         ctx.prepare_loading_music();
     }
     let mut recorder = None;
+    let menu_rec = std::env::var("TOKI_REC_MENU").is_ok();
+    let mut rec_script: Vec<(f64, KeyCode)> = Vec::new();
     let mut scene = match &rec {
         Some(r) => {
             ctx.recording = true;
@@ -400,11 +402,28 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             ctx.gfx.portrait = portrait;
             ctx.gfx.world_cap = ch as f32;
             ctx.audio.offline = Some(audio::Offline::default());
-            let s = scenes::game::record_game(&mut ctx, &r.song, r.diff);
+            // TOKI_REC_MENU=1: start in song select on the song (a few steps below the wanted
+            // difficulty), step up to it and press PLAY like a player would; the bot plays.
+            let s: Box<dyn Scene> = if menu_rec {
+                ctx.settings.last_song = Some(r.song.clone());
+                let steps = r.diff.min(3);
+                ctx.settings.last_difficulty = r.diff - steps;
+                ctx.dev.bot = true;
+                for k in 0..steps {
+                    rec_script.push((1.6 + k as f64 * 0.55, KeyCode::Right));
+                }
+                let play = 2.4 + steps as f64 * 0.55;
+                rec_script.push((play, KeyCode::Enter));
+                // ULTRA asks first ("the most intense way to play"): read it, then PLAY ULTRA.
+                rec_script.push((play + 1.8, KeyCode::Enter));
+                Box::new(scenes::select::Select::new(&mut ctx))
+            } else {
+                scenes::game::record_game(&mut ctx, &r.song, r.diff)
+            };
             ctx.rec_fps = std::env::var("TOKI_REC_FPS").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(60.0).clamp(24.0, 240.0);
             let fps = ctx.rec_fps;
             let mut rc = Recorder::start(&r.out, cw, ch, fps);
-            rc.total = ((ctx.lib.find(&r.song).map(|e| e.meta.duration).unwrap_or(120.0) + 10.0) * fps) as u64;
+            rc.total = ((ctx.lib.find(&r.song).map(|e| e.meta.duration).unwrap_or(120.0) + if menu_rec { 22.0 } else { 10.0 }) * fps) as u64;
             recorder = Some(rc);
             s
         }
@@ -429,6 +448,19 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             if let Some(off) = ctx.audio.offline.as_mut() {
                 off.now = rec_frame as f64 / r.fps;
             }
+            // The menu script: each key once, at its recording time. (input::begin_frame doesn't
+            // run while recording: lift a block left by the last transition here.)
+            input::unblock_frame();
+            input::script_clear();
+            let now = rec_frame as f64 / r.fps;
+            rec_script.retain(|(t, k)| {
+                if now >= *t {
+                    input::script_press(*k);
+                    false
+                } else {
+                    true
+                }
+            });
             if r.frames % 120 == 0 && r.frames > 0 {
                 let el = r.started.elapsed().as_secs_f64();
                 let fps = r.frames as f64 / el;
@@ -445,6 +477,11 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>) {
             rec_frame += 1;
         }
         ctx.begin_frame();
+        if ctx.recording {
+            // Nothing hovers in a recording: the pointer is parked off the canvas.
+            ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+            ctx.ui.mouse_moved = false;
+        }
         if rec.is_none() {
             if let Some(f) = focus.update(ctx.dt) {
                 ctx.audio.set_background(!f);

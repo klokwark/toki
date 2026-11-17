@@ -167,10 +167,20 @@ pub fn render_offline(off: &Offline, end: f64, rate: u32, music_gain: f32, sfx_g
             out[i * 2 + 1] += sample(b, st, 1) * vol * gr * sfx_gain;
         }
     }
-    for v in out.iter_mut() {
-        *v = (*v * 1.1).tanh() / 1.1f32.tanh();
+    // The same master limiter as live play (no saturation on loud moments); it runs a few
+    // frames late, so feed it that much silence at the end and drop its first frames.
+    let mut lim = BusLimiter::new(rate as f64);
+    let d = lim.delay;
+    let mut mixed = Vec::with_capacity(out.len());
+    for f in 0..n + d {
+        let (l, r) = if f < n { (out[f * 2], out[f * 2 + 1]) } else { (0.0, 0.0) };
+        let (l, r) = lim.process(l, r);
+        if f >= d {
+            mixed.push(l);
+            mixed.push(r);
+        }
     }
-    out
+    mixed
 }
 
 pub struct Audio {

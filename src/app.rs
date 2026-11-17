@@ -588,8 +588,9 @@ impl Ctx {
         let t = &g.tex_cursor;
         let m = self.ui.mouse;
         let held = is_mouse_button_down(MouseButton::Left) || is_mouse_button_down(MouseButton::Right);
-        // 64 px art shown about 34 logical pixels tall (the arrow itself ~25).
-        let px = 34.0 * screen_dpi_scale() * if held { 0.88 } else { 1.0 };
+        // 64 px art (the arrow fills 47 px of it) shown with the arrow about as tall as the
+        // system's default arrow, ~19 logical pixels, times the system's pointer-size setting.
+        let px = 26.0 * screen_dpi_scale() * system_cursor_scale() * if held { 0.88 } else { 1.0 };
         let k = px * g.vw / screen_width().max(1.0) / t.height();
         let size = vec2(t.width(), t.height()) * k;
         let pos = m - crate::gfx::CURSOR_TIP * k;
@@ -598,4 +599,34 @@ impl Ctx {
         g.additive(false);
         draw_texture_ex(t, pos.x, pos.y, WHITE, DrawTextureParams { dest_size: Some(size), ..Default::default() });
     }
+}
+
+/// The system's pointer-size setting relative to its default (the accessibility "pointer
+/// size"): Windows CursorBaseSize / 32, macOS mouseDriverCursorSize, elsewhere XCURSOR_SIZE / 24.
+/// Read once.
+fn system_cursor_scale() -> f32 {
+    static SCALE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *SCALE.get_or_init(|| read_cursor_scale().filter(|v| v.is_finite()).unwrap_or(1.0).clamp(1.0, 4.0))
+}
+
+#[cfg(target_os = "windows")]
+fn read_cursor_scale() -> Option<f32> {
+    use std::os::windows::process::CommandExt;
+    // CREATE_NO_WINDOW: no console flashes up.
+    let out = std::process::Command::new("reg").args(["query", r"HKCU\Control Panel\Cursors", "/v", "CursorBaseSize"]).creation_flags(0x0800_0000).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let hex = text.split_whitespace().skip_while(|w| *w != "REG_DWORD").nth(1)?.to_string();
+    let v = u32::from_str_radix(hex.trim_start_matches("0x"), 16).ok()?;
+    Some(v as f32 / 32.0)
+}
+
+#[cfg(target_os = "macos")]
+fn read_cursor_scale() -> Option<f32> {
+    let out = std::process::Command::new("defaults").args(["read", "com.apple.universalaccess", "mouseDriverCursorSize"]).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn read_cursor_scale() -> Option<f32> {
+    std::env::var("XCURSOR_SIZE").ok()?.trim().parse::<f32>().ok().map(|v| v / 24.0)
 }

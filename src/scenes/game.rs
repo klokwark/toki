@@ -1198,7 +1198,10 @@ impl Game {
                 self.pad_flash = 1.0;
                 if smashed {
                     self.smashes += 1;
-                    ctx.play(Sfx::Smash);
+                    // SMASH is a hit sound too: HIT SOUNDS off silences it.
+                    if ctx.settings.hit_sounds {
+                        ctx.play(Sfx::Smash);
+                    }
                     self.rumble(ctx, 0.65, 70);
                     ctx.fx.burst(pos, 50, brighten(SMASH_COL, 0.25), 1400.0, 0.6, 5.5);
                     ctx.fx.ring(pos, 20.0, 360.0, 0.45, SMASH_COL, 9.0);
@@ -2290,7 +2293,8 @@ impl Scene for Game {
                     ctx.play(Sfx::UiToggle);
                 }
                 let click = is_mouse_button_pressed(MouseButton::Left) && !on_btn;
-                let go = rt > 0.35 && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) || crate::keybinds::pressed(&ctx.settings, Action::Smash) || click);
+                // Recording from the menu: the start screen shows for a moment, then the song goes.
+                let go = rt > 0.35 && (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) || crate::keybinds::pressed(&ctx.settings, Action::Smash) || click || (ctx.recording && rt > 2.6));
                 if go {
                     self.phase = Phase::Playing;
                     // The loading loop sinks under a low-pass as it fades.

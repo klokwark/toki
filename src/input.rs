@@ -284,9 +284,23 @@ pub fn blocked() -> bool {
     BLOCKED.with(|b| b.get())
 }
 
+thread_local! {
+    /// Keys a recording script presses this frame (main.rs, `TOKI_REC_MENU`).
+    static SCRIPTED: std::cell::RefCell<Vec<KeyCode>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Recording from the menu: press `k` this frame (cleared by `script_clear`).
+pub fn script_press(k: KeyCode) {
+    SCRIPTED.with(|s| s.borrow_mut().push(k));
+}
+
+pub fn script_clear() {
+    SCRIPTED.with(|s| s.borrow_mut().clear());
+}
+
 /// Keyboard or controller.
 pub fn is_key_pressed(k: KeyCode) -> bool {
-    !blocked() && (macroquad::input::is_key_pressed(k) || PAD.with(|p| p.borrow().pressed.contains(&k)))
+    !blocked() && (macroquad::input::is_key_pressed(k) || PAD.with(|p| p.borrow().pressed.contains(&k)) || SCRIPTED.with(|s| s.borrow().contains(&k)))
 }
 
 pub fn is_key_down(k: KeyCode) -> bool {
