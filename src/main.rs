@@ -366,7 +366,7 @@ fn headless_import() {
 }
 
 fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
-    let Some(s) = shot else { return Box::new(scenes::boot::Boot::new(ctx)) };
+    let Some(s) = shot else { return Box::new(scenes::intro::Intro::new(ctx)) };
     ctx.account.start_check();
     if let Some(st) = update::qa_fake() {
         ctx.updater.state = st;
@@ -382,6 +382,7 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
         "results" => scenes::results::debug_results(ctx),
         "calibrate" => Box::new(scenes::calibrate::Calibrate::new(ctx)),
         "boot" => Box::new(scenes::boot::Boot::new(ctx)),
+        "intro" => Box::new(scenes::intro::Intro::new(ctx)),
         "logos" => Box::new(scenes::boot::LogoSheet),
         "login" => Box::new(scenes::login::Login::new(ctx)),
         "friends" => Box::new(scenes::friends::Friends::new(ctx)),
