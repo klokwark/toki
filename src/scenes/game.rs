@@ -2274,6 +2274,9 @@ impl Scene for Game {
         // Controller: A smashes and the stick is the paddle only while the song runs.
         crate::input::set_song_running(matches!(self.phase, Phase::Playing | Phase::Countdown(_)));
         self.calm = ctx.settings.reduce_flashing;
+        if let Some(v) = self.viz.as_mut() {
+            v.set_calm(self.calm);
+        }
         // Once the run is over, nothing may start another way out.
         if let Some(e) = self.want_exit.take().filter(|_| !self.finished) {
             return match e {

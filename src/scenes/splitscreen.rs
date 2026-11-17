@@ -173,12 +173,10 @@ fn load_lines(entry: &SongEntry) -> Vec<Line> {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kw {
     Online,
-    Play,
     HighScore,
     Untouchable,
     Aim,
     TurnUp,
-    Unstable,
 }
 
 /// (time, keyword) for every trigger word, plus the "stuck in between" time and the starts
@@ -192,18 +190,17 @@ fn find_cues(lines: &[Line]) -> (Vec<(f64, Kw)>, Option<f64>, Vec<f64>) {
         for (i, w) in words.iter().enumerate() {
             let t = l.words[i].t;
             let prev = if i > 0 { words[i - 1].as_str() } else { "" };
+            // "high score" lands on "score" (the second word), not one word early.
             let k = match w.as_str() {
-                "online" => Some(Kw::Online),
-                "play" => Some(Kw::Play),
-                "high" if words.get(i + 1).map(|n| n == "score").unwrap_or(false) => Some(Kw::HighScore),
-                "untouchable" => Some(Kw::Untouchable),
-                "aim" => Some(Kw::Aim),
-                "up" if prev == "it" || prev == "turn" => Some(Kw::TurnUp),
-                "unstable" => Some(Kw::Unstable),
+                "online" => Some((t, Kw::Online)),
+                "score" if prev == "high" => Some((t, Kw::HighScore)),
+                "untouchable" => Some((t, Kw::Untouchable)),
+                "aim" => Some((t, Kw::Aim)),
+                "up" if prev == "it" || prev == "turn" => Some((t, Kw::TurnUp)),
                 _ => None,
             };
             if let Some(k) = k {
-                kw.push((t, k));
+                kw.push(k);
             }
             if w == "between" && between.is_none() {
                 between = Some(t);
@@ -692,10 +689,11 @@ pub struct SplitLayer {
     bass: f32,
     kick: f32,
     kick_i: usize,
-    /// Catches: flash envelope (0..1) and which side it came from.
+    /// Catches: flash envelope (0..1).
     hit: f32,
-    hit_side: f32,
     snare: f32,
+    /// REDUCE FLASHING: full-screen flashes and strobing accents are toned right down.
+    calm: bool,
     hat: f32,
     energy: f32,
     pub color_amt: f32,
@@ -788,7 +786,7 @@ impl SplitLayer {
             kick: 0.0,
             kick_i: 0,
             hit: 0.0,
-            hit_side: 0.0,
+            calm: false,
             snare: 0.0,
             hat: 0.0,
             energy: 0.0,
@@ -1744,10 +1742,13 @@ impl SplitLayer {
             }
         }
         g.additive(true);
+        // Snares crack along the seams: a brief widening and a hotter core, stronger when the
+        // song opens up (kept small with REDUCE FLASHING).
+        let sn = self.snare * (0.45 + 0.55 * self.color_amt) * if self.calm { 0.3 } else { 1.0 };
         for (a, b) in &seams {
             let dir = (*b - *a).normalize_or_zero();
             let nrm = vec2(-dir.y, dir.x);
-            let w = 1.5 + 2.0 * self.kick;
+            let w = 1.5 + 2.0 * self.kick + 2.2 * sn;
             // A wide gap shows the dark between the panes, lit only at both edges.
             let edges: Vec<f32> = if lay.gap > 8.0 { vec![-lay.gap * 0.5, lay.gap * 0.5] } else { vec![0.0] };
             let steps = 24;
@@ -1757,7 +1758,7 @@ impl SplitLayer {
                     let p1 = *a + (*b - *a) * ((i + 1) as f32 / steps as f32) + nrm * off;
                     let clear = |p: Vec2| smoothstep(70.0, 260.0, (p - spawn).length()) * if p.y > spawn.y { 0.35 } else { 1.0 };
                     let (k0, k1) = (clear(p0), clear(p1));
-                    for (col, ww, al) in [(P1, w * 6.0, 0.1), (P2, w * 2.5, 0.18), (ICE, w, 0.7)] {
+                    for (col, ww, al) in [(P1, w * 6.0, 0.1), (P2, w * 2.5, 0.18 + 0.12 * sn), (ICE, w, 0.7 + 0.3 * sn)] {
                         let o = nrm * ww * 0.5;
                         draw::quad([p0 - o, p1 - o, p1 + o, p0 + o], [alpha(col, al * k0), alpha(col, al * k1), alpha(col, al * k1), alpha(col, al * k0)]);
                     }
@@ -1810,7 +1811,8 @@ impl SplitLayer {
         // Flash on part changes.
         if self.flash > 0.0 {
             g.additive(true);
-            draw_rectangle(-200.0, -200.0, vw + 400.0, vh + 400.0, alpha(mix(CYAN, WHITE, 0.6), self.flash * self.flash * 0.35));
+            let k = if self.calm { 0.08 } else { 0.35 };
+            draw_rectangle(-200.0, -200.0, vw + 400.0, vh + 400.0, alpha(mix(CYAN, WHITE, 0.6), self.flash * self.flash * k));
             g.additive(false);
         }
         // Title card in the intro, split across the seam.
@@ -2019,6 +2021,11 @@ impl SplitLayer {
         g.additive(false);
     }
 
+    /// REDUCE FLASHING (from the settings, every frame).
+    pub fn set_calm(&mut self, calm: bool) {
+        self.calm = calm;
+    }
+
     pub fn set_note_times(&mut self, mut times: Vec<f64>) {
         times.sort_by(|a, b| a.partial_cmp(b).unwrap());
         self.note_ts = times;
@@ -2035,7 +2042,6 @@ impl SplitLayer {
     pub fn on_hit(&mut self, x: f32, strength: f32) {
         self.hit = self.hit.max(strength);
         let side = if x < 0.0 { -1.0 } else { 1.0 };
-        self.hit_side = side;
         let n = (strength * 7.0) as usize;
         for _ in 0..n {
             let k = self.rng.range(0.3, 1.0);
@@ -3052,10 +3058,10 @@ impl SplitLayer {
                         continue;
                     }
                     g.additive(true);
-                    draw_rectangle(-200.0, -200.0, vw + 400.0, vh + 400.0, alpha(mix(CYAN, WHITE, 0.5), 0.3 * (1.0 - d / 0.8)));
+                    let k = if self.calm { 0.07 } else { 0.3 };
+                    draw_rectangle(-200.0, -200.0, vw + 400.0, vh + 400.0, alpha(mix(CYAN, WHITE, 0.5), k * (1.0 - d / 0.8)));
                     g.additive(false);
                 }
-                Kw::Play | Kw::Unstable => {}
             }
         }
     }

@@ -202,6 +202,7 @@ fn stand_in(r: &RemoteSong) -> SongEntry {
         player: r.kind != "studio",
         added: crate::online::types::parse_iso(&r.created_at).unwrap_or(0).max(0) as u64,
         pkg: None,
+        locked: None,
     }
 }
 
@@ -397,7 +398,11 @@ impl Select {
         let cur_id = self.items.get(self.sel).map(|e| e.id.clone());
         let mut src: Vec<SongEntry> = Vec::new();
         match self.tab {
-            Tab::Songs => src = ctx.lib.songs.iter().filter(|e| !e.player).cloned().collect(),
+            Tab::Songs => {
+                src = ctx.lib.songs.iter().filter(|e| !e.player).cloned().collect();
+                // Levels this build can't open: listed (greyed out, last), not hidden.
+                src.extend(ctx.lib.locked.iter().cloned());
+            }
             Tab::Players => {
                 for r in &ctx.online.player.songs {
                     self.remote.insert(r.id.clone(), r.clone());
@@ -441,7 +446,8 @@ impl Select {
         let rank = |e: &SongEntry| -> usize {
             let own = order.get(&e.id).copied().unwrap_or(usize::MAX / 2);
             match tab {
-                // Server order; songs the server doesn't know after them.
+                // Server order; songs the server doesn't know after them, locked levels last.
+                Tab::Songs if e.locked.is_some() => 200_000 + own,
                 Tab::Songs => studio_pos.get(&e.id).copied().unwrap_or(100_000 + own),
                 _ => own,
             }
@@ -565,6 +571,11 @@ impl Select {
 
     fn start(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         let e = self.current()?.clone();
+        if let Some(l) = e.locked {
+            ctx.online.toast(l.message(), false);
+            ctx.play(Sfx::UiError);
+            return None;
+        }
         if is_stand_in(&e) {
             match self.remote.get(&e.id).cloned() {
                 Some(r) if r.kind != "studio" => {
@@ -1324,6 +1335,7 @@ impl Scene for Select {
             }
         }
         let play_label = match self.current() {
+            Some(e) if e.locked.is_some() => "LOCKED".to_string(),
             Some(e) if is_stand_in(e) => match ctx.lib.player_dl.get(&e.id) {
                 Some(d) if d.active() => format!("{:.0}%", d.fraction() * 100.0),
                 Some(d) if d.error.is_some() => "RETRY".to_string(),
@@ -1466,6 +1478,12 @@ impl Select {
                 }
                 draw_rectangle(cx - s / 2.0 - 5.0, cy - s / 2.0 - 5.0, s + 10.0, s + 10.0, WHITE);
                 draw_texture_ex(tex, cx - s / 2.0, cy - s / 2.0, WHITE, DrawTextureParams { dest_size: Some(vec2(s, s)), ..Default::default() });
+            } else if let Some(l) = cur.as_ref().and_then(|e| e.locked) {
+                draw::chamfer(Rect::new(cx - cs / 2.0, cy - cs / 2.0, cs, cs), 20.0, alpha(BG2, 0.9));
+                crate::icons::draw(crate::icons::Icon::Lock, vec2(cx, cy - 34.0), 64.0, alpha(AMBER, 0.9));
+                for (i, line) in crate::ui::wrap_text(g, F::UiBold, l.message(), 17.0, 0.2, cs - 60.0).iter().enumerate() {
+                    draw::text_t(g, F::UiBold, line, cx, cy + 34.0 + i as f32 * 26.0, 17.0, 0.2, TEXT, Align::Center);
+                }
             } else {
                 draw::chamfer(Rect::new(cx - cs / 2.0, cy - cs / 2.0, cs, cs), 20.0, alpha(BG2, 0.9));
                 let m = if self.tab == Tab::Playlists && self.open_pl.is_none() { "PICK A PLAYLIST" } else if cur.is_some() { "LOADING ART" } else { "NO SONG" };
@@ -1733,7 +1751,10 @@ impl Select {
                 }
             }
             let g = &ctx.gfx;
-            let ea = e.accent();
+            // A level this build can't open: greyed out, with why under the title.
+            let locked = e.locked;
+            let ea = if locked.is_some() { mix(BG2, TEXT_DIM, 0.6) } else { e.accent() };
+            let fade = if locked.is_some() { fade * 0.6 } else { fade };
             if selected {
                 draw::skew_grad(Rect::new(r.x + 30.0, r.y, r.w - 30.0, r.h), 0.0, alpha(ea, 0.92 * fade), alpha(ea, 0.0));
                 draw::hatch(Rect::new(r.x + 30.0, r.y, (r.w - 30.0) * 0.6, r.h), 9.0, 1.0, alpha(WHITE, 0.07 * fade));
@@ -1809,8 +1830,13 @@ impl Select {
             if is_new {
                 tag(g, text_x + tw + 12.0, cy - rh * 0.14, "NEW", 11.0, alpha(AMBER, fade), BG0);
             }
-            let artist = draw::fit(g, F::UiSemi, &e.meta.artist, 16.0, 0.04, maxw);
-            draw::text_t(g, F::UiSemi, &artist, text_x + 1.0, cy + rh * 0.2, 16.0, 0.04, alpha(if selected { TEXT } else { TEXT_DIM }, 0.92 * fade), Align::Left);
+            if let Some(l) = locked {
+                let msg = draw::fit(g, F::UiBold, l.message(), 14.0, 0.12, maxw);
+                draw::text_t(g, F::UiBold, &msg, text_x + 1.0, cy + rh * 0.2, 14.0, 0.12, alpha(AMBER, (0.95 * fade / 0.6).min(1.0)), Align::Left);
+            } else {
+                let artist = draw::fit(g, F::UiSemi, &e.meta.artist, 16.0, 0.04, maxw);
+                draw::text_t(g, F::UiSemi, &artist, text_x + 1.0, cy + rh * 0.2, 16.0, 0.04, alpha(if selected { TEXT } else { TEXT_DIM }, 0.92 * fade), Align::Left);
+            }
         }
         if in_own {
             self.draw_row_tools(ctx, top, rh);

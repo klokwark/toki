@@ -177,6 +177,7 @@ mod tests {
             player: false,
             added: 0,
             pkg: None,
+            locked: None,
         }
     }
 

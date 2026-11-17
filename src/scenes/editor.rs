@@ -198,7 +198,9 @@ pub fn debug_editor(ctx: &mut Ctx) -> Box<dyn Scene> {
 
 impl EditorHub {
     pub fn new(ctx: &mut Ctx) -> EditorHub {
-        let sel = ctx.settings.last_song.as_ref().and_then(|id| ctx.lib.songs.iter().position(|s| &s.id == id)).unwrap_or(0);
+        let listed = Self::listed(ctx);
+        let last = ctx.settings.last_song.as_ref().and_then(|id| ctx.lib.songs.iter().position(|s| &s.id == id)).filter(|i| listed.contains(i));
+        let sel = last.or(listed.first().copied()).unwrap_or(usize::MAX);
         EditorHub {
             sel,
             diff: ctx.settings.last_difficulty.min(3),
@@ -207,7 +209,7 @@ impl EditorHub {
             back: false,
             import: false,
             folder: false,
-            scroll: sel as f32,
+            scroll: listed.iter().position(|i| *i == sel).unwrap_or(0) as f32,
             msg: None,
             video_pick: false,
             video_clear: false,
@@ -219,6 +221,12 @@ impl EditorHub {
             key_eaten: false,
             confirm: None,
         }
+    }
+
+    /// The songs the builder lists, as indices into the library. Level packages are sealed
+    /// (their charts are made in the Toki Editor), so they don't show up here at all.
+    fn listed(ctx: &Ctx) -> Vec<usize> {
+        ctx.lib.songs.iter().enumerate().filter(|(_, e)| !e.protected()).map(|(i, _)| i).collect()
     }
 
     /// Studio songs take their tags from tokigame.com, and downloaded player maps from their
@@ -352,18 +360,24 @@ impl Scene for EditorHub {
             self.save_genre(ctx);
         }
         self.update_online(ctx);
-        let n = ctx.lib.songs.len();
+        let listed = Self::listed(ctx);
+        let n = listed.len();
         let typing = ctx.ui.typing();
         if n > 0 {
-            if !typing && is_key_pressed(KeyCode::Down) && self.sel + 1 < n {
-                self.sel += 1;
+            // `sel` is a library index; step through the listed songs (the library may have
+            // changed under it since the last frame).
+            let mut pos = listed.iter().position(|i| *i >= self.sel).unwrap_or(n - 1);
+            if !typing && is_key_pressed(KeyCode::Down) && pos + 1 < n {
+                pos += 1;
                 ctx.play(Sfx::UiScroll);
             }
-            if !typing && is_key_pressed(KeyCode::Up) && self.sel > 0 {
-                self.sel -= 1;
+            if !typing && is_key_pressed(KeyCode::Up) && pos > 0 {
+                pos -= 1;
                 ctx.play(Sfx::UiScroll);
             }
-            self.sel = self.sel.min(n - 1);
+            self.sel = listed[pos];
+        } else {
+            self.sel = usize::MAX;
         }
         if !typing && is_key_pressed(KeyCode::Right) {
             self.diff = (self.diff + 1).min(3);
@@ -428,7 +442,7 @@ impl Scene for EditorHub {
             if ctx.ui.focus == ui::id(GENRE_FIELD) {
                 ctx.ui.focus = 0;
             }
-            let e = ctx.lib.songs[self.sel].clone();
+            let Some(e) = ctx.lib.songs.get(self.sel).cloned() else { return None };
             if e.protected() {
                 // A level package is sealed: its charts are edited in the Toki Editor.
                 ctx.play(Sfx::UiError);
@@ -460,9 +474,11 @@ impl Scene for EditorHub {
             ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
         }
         super::screen_title(ctx, 120.0, 150.0, "SONG BUILDER", "IMPORT · CHART · TEST");
-        self.scroll = damp(self.scroll, self.sel as f32, 12.0, ctx.dt);
-        let songs = ctx.lib.songs.clone();
-        let covers: Vec<Option<Texture2D>> = songs.iter().map(|e| ctx.cover(e)).collect();
+        let listed = Self::listed(ctx);
+        let sel_pos = listed.iter().position(|i| *i == self.sel).unwrap_or(0);
+        self.scroll = damp(self.scroll, sel_pos as f32, 12.0, ctx.dt);
+        let songs: Vec<(usize, SongEntry)> = listed.iter().map(|i| (*i, ctx.lib.songs[*i].clone())).collect();
+        let covers: Vec<Option<Texture2D>> = songs.iter().map(|(_, e)| ctx.cover(e)).collect();
         let g = &ctx.gfx;
         // Song list.
         let lx = 120.0;
@@ -471,8 +487,9 @@ impl Scene for EditorHub {
         let bottom = vh - 140.0;
         let row = 84.0;
         draw::chamfer(Rect::new(lx - 20.0, top - 20.0, lw + 40.0, bottom - top + 40.0), 20.0, alpha(hex(0x0d0a1e), 0.82));
-        for (i, e) in songs.iter().enumerate() {
-            let y = (top + bottom) / 2.0 + (i as f32 - self.scroll) * row;
+        for (k, (i, e)) in songs.iter().enumerate() {
+            let i = *i;
+            let y = (top + bottom) / 2.0 + (k as f32 - self.scroll) * row;
             if y < top + 20.0 || y > bottom - 20.0 {
                 continue;
             }
@@ -490,7 +507,7 @@ impl Scene for EditorHub {
             if sel {
                 draw::skew_grad(r, 0.0, alpha(e.accent(), 0.85), alpha(e.accent(), 0.05));
             }
-            if let Some(c) = &covers[i] {
+            if let Some(c) = &covers[k] {
                 draw_texture_ex(c, r.x + 6.0, r.y + 4.0, WHITE, DrawTextureParams { dest_size: Some(vec2(r.h - 8.0, r.h - 8.0)), ..Default::default() });
             }
             let t = draw::fit(g, F::UiBold, &e.meta.title.to_uppercase(), 26.0, 0.04, lw - 260.0);
@@ -507,6 +524,11 @@ impl Scene for EditorHub {
                     draw::diamond_line(p, 7.0, 2.0, alpha(col, 0.8));
                 }
             }
+        }
+        if songs.is_empty() {
+            let cy = (top + bottom) / 2.0;
+            draw::text_t(g, F::UiBold, "NO SONGS OF YOUR OWN YET", lx + lw / 2.0, cy - 16.0, 24.0, 0.2, TEXT, Align::Center);
+            draw::text_t(g, F::Ui, "IMPORT AN AUDIO FILE TO START A MAP", lx + lw / 2.0, cy + 20.0, 15.0, 0.12, TEXT_DIM, Align::Center);
         }
         draw::text_t(g, F::Ui, "FILLED DIAMOND = HAND-MADE CHART   ·   OUTLINE = AUTO-GENERATED", lx, bottom + 38.0, 14.0, 0.06, TEXT_DIM, Align::Left);
 

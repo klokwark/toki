@@ -99,6 +99,8 @@ pub struct SongEntry {
     /// A level package (`.toki`, see level.rs): every file comes out of it, decrypted in
     /// memory. `dir` is then only a scratch folder (generated cover art), never media.
     pub pkg: Option<Arc<crate::level::Unlocked>>,
+    /// A package this build can't play (song select shows it greyed out, nothing else sees it).
+    pub locked: Option<crate::level::Lock>,
 }
 
 impl SongEntry {
@@ -212,7 +214,7 @@ impl SongEntry {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let mut e = SongEntry { id, dir: dir.to_path_buf(), meta, charts: [None; 5], authors: Default::default(), player: false, added, pkg: None };
+        let mut e = SongEntry { id, dir: dir.to_path_buf(), meta, charts: [None; 5], authors: Default::default(), player: false, added, pkg: None, locked: None };
         if !e.audio_path().exists() {
             return None;
         }
@@ -249,9 +251,42 @@ impl SongEntry {
             .unwrap_or(0);
         let dir = crate::level::cache_dir(&id);
         let _ = std::fs::create_dir_all(&dir);
-        let mut e = SongEntry { id, dir, meta, charts: [None; 5], authors: Default::default(), player: false, added, pkg: Some(Arc::new(u)) };
+        let mut e = SongEntry { id, dir, meta, charts: [None; 5], authors: Default::default(), player: false, added, pkg: Some(Arc::new(u)), locked: None };
         e.refresh_charts();
         Some(e)
+    }
+
+    /// A package `load_package` refused, as a placeholder song select can list (title, artist
+    /// and colour from the package header; no files). None when it isn't a level at all.
+    pub fn locked_package(path: &Path) -> Option<SongEntry> {
+        let (lock, id, info) = crate::level::diagnose(path)?;
+        let mut charts = [None; 5];
+        for d in Difficulty::WITH_ULTRA {
+            if info.difficulties.iter().any(|n| n.eq_ignore_ascii_case(d.name())) {
+                charts[d.index()] = Some(ChartInfo { level: 0, notes: 0, fingerprint: 0 });
+            }
+        }
+        let meta = SongMeta {
+            title: if info.title.is_empty() { id.clone() } else { info.title },
+            artist: info.artist,
+            audio: String::new(),
+            bpm: info.bpm,
+            offset: 0.0,
+            preview_start: 0.0,
+            preview_length: default_preview_len(),
+            duration: info.duration,
+            hue: info.hue,
+            credit: String::new(),
+            source: String::new(),
+            fingerprint: Vec::new(),
+            mode: String::new(),
+            genre: String::new(),
+            moods: Vec::new(),
+            rights_confirmed: false,
+            loop_start: None,
+            dev_only: false,
+        };
+        Some(SongEntry { id, dir: PathBuf::new(), meta, charts, authors: Default::default(), player: false, added: 0, pkg: None, locked: Some(lock) })
     }
 }
 
@@ -292,6 +327,8 @@ struct ImportReq {
 
 pub struct Library {
     pub songs: Vec<SongEntry>,
+    /// Level packages this build can't play (newer, damaged): only song select lists them.
+    pub locked: Vec<SongEntry>,
     pub roots: Vec<PathBuf>,
     pub import_root: PathBuf,
     pub jobs: Vec<ImportJob>,
@@ -372,6 +409,7 @@ impl Library {
 
         let mut lib = Library {
             songs: Vec::new(),
+            locked: Vec::new(),
             roots,
             import_root,
             jobs: Vec::new(),
@@ -409,6 +447,7 @@ impl Library {
     /// song may still sit), then player maps.
     pub fn rescan(&mut self) {
         let mut songs = Vec::new();
+        let mut locked: Vec<SongEntry> = Vec::new();
         let mut roots: Vec<PathBuf> = self.roots.iter().filter(|r| **r != self.user_root).cloned().collect();
         let levels = crate::level::levels_dir();
         let levels = std::fs::canonicalize(&levels).unwrap_or(levels);
@@ -432,6 +471,10 @@ impl Library {
                     if let Some(e) = SongEntry::load_package(&p) {
                         if (!e.meta.dev_only || dev_mode) && !songs.iter().any(|s: &SongEntry| s.id == e.id) {
                             songs.push(e);
+                        }
+                    } else if let Some(e) = SongEntry::locked_package(&p) {
+                        if !locked.iter().any(|s| s.id == e.id) {
+                            locked.push(e);
                         }
                     }
                     continue;
@@ -477,7 +520,10 @@ impl Library {
             (a.meta.artist.to_lowercase(), a.meta.title.to_lowercase())
                 .cmp(&(b.meta.artist.to_lowercase(), b.meta.title.to_lowercase()))
         });
+        // A playable copy of the same level wins over one this build can't open.
+        locked.retain(|l| !songs.iter().any(|s| s.id == l.id));
         self.songs = songs;
+        self.locked = locked;
         self.revision += 1;
     }
 

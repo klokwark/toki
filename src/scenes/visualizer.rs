@@ -959,6 +959,13 @@ impl Viz {
         }
     }
 
+    /// REDUCE FLASHING: themes tone down full-screen flashes and strobing accents.
+    pub fn set_calm(&mut self, calm: bool) {
+        if let Viz::Split(v) = self {
+            v.set_calm(calm);
+        }
+    }
+
     /// A catch (strength 0..1, court x): the world reacts.
     pub fn on_hit(&mut self, x: f32, strength: f32) {
         if let Viz::Split(v) = self {

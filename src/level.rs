@@ -98,6 +98,48 @@ pub fn open(path: &Path) -> Result<Unlocked, Error> {
     Package::open(path)?.unlock(keyring())
 }
 
+/// Why song select shows a package greyed out instead of playing it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lock {
+    /// Made for a newer Toki: a newer format, or sealed with a level key this build doesn't carry.
+    Update,
+    /// Damaged, modified, or missing parts.
+    Damaged,
+}
+
+impl Lock {
+    pub fn message(self) -> &'static str {
+        match self {
+            Lock::Update => "UPDATE TOKI TO PLAY THIS LEVEL",
+            Lock::Damaged => "THIS LEVEL FILE IS DAMAGED",
+        }
+    }
+}
+
+/// For a package this build couldn't load: why, its level id and what the (unencrypted) header
+/// says about it. None for files that aren't level packages at all, and while recording.
+pub fn diagnose(path: &Path) -> Option<(Lock, String, toki_level::Info)> {
+    if FORBIDDEN.load(std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    match Package::open(path) {
+        Ok(p) => {
+            let lock = match p.unlock(keyring()) {
+                Err(Error::NoKey(_)) | Err(Error::NewerFormat(_)) => Lock::Update,
+                // Unlocks, but the level inside is incomplete (load_package said why).
+                _ => Lock::Damaged,
+            };
+            Some((lock, p.header.id.clone(), p.header.info.clone()))
+        }
+        Err(Error::NewerFormat(_)) => {
+            // The header may have changed shape too: go by the file name.
+            let stem = path.file_stem()?.to_string_lossy().to_string();
+            Some((Lock::Update, stem.clone(), toki_level::Info { title: stem, ..Default::default() }))
+        }
+        Err(_) => None,
+    }
+}
+
 /// The package id inside `path`, without unlocking (cheap: reads the header only).
 pub fn package_id(path: &Path) -> Option<String> {
     Package::open(path).ok().map(|p| p.header.package)
