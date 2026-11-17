@@ -446,7 +446,7 @@ impl Scene for Results {
             g.additive(true);
             draw::glow_raw(g, gcen, 300.0, alpha(gc, 0.22 * a));
             g.additive(false);
-            draw::text_fancy(g, F::Hero, &self.d.grade, gcen.x - 8.0, gcen.y - 6.0, 250.0 * s, 0.0, alpha(WHITE, a), alpha(gc, a), alpha(scale_rgb(gc, 0.25), a), 0.0, Align::Center);
+            draw::grade(g, &self.d.grade, vec2(gcen.x - 8.0, gcen.y - 6.0), 250.0 * s * 0.72, a);
             draw::text_t(g, F::UiBold, "RANK", gcen.x, gcen.y + 262.0, 18.0, 0.7, alpha(TEXT, a), Align::Center);
             self.draw_upload(g, gcen.x, gcen.y + 318.0, a);
         }

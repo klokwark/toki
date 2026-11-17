@@ -631,13 +631,12 @@ impl Friends {
                 let head = format!("{} scored {} on {}", it.user.username, thousands(it.score), it.song.title);
                 let head = draw::fit(g, F::UiBold, &head, 18.0, 0.0, w - 200.0);
                 draw::text_t(g, F::UiBold, &head, x + 60.0, y + 16.0, 18.0, 0.0, WHITE, Align::Left);
-                let gc = super::grade_color(&it.grade);
                 let mut sub = format!("{} · {}", it.difficulty.to_uppercase(), ago(&it.created_at, now_unix()));
                 if it.full_combo {
                     sub += " · FULL COMBO";
                 }
                 draw::text_t(g, F::Ui, &sub, x + 60.0, y + 40.0, 14.0, 0.06, TEXT_DIM, Align::Left);
-                draw::text_t(g, F::Hero, &it.grade, x + w - 80.0, y + 30.0, 34.0, 0.0, gc, Align::Center);
+                draw::grade(g, &it.grade, vec2(x + w - 80.0, y + 30.0), 34.0 * 0.72, 1.0);
                 if let Some(by) = it.beat_me_by.filter(|b| *b > 0) {
                     draw::text_t(g, F::UiBold, &format!("beat your score by +{}", thousands(by as u64)), x + 60.0, y + 62.0, 14.0, 0.1, CORAL, Align::Left);
                 }

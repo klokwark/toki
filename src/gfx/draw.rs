@@ -52,6 +52,25 @@ pub fn display_count(g: &Gfx) -> usize {
     g.fonts.display.len()
 }
 
+/// Width of [`grade`]'s sprite drawn `h` tall.
+pub fn grade_width(g: &Gfx, grade: &str, h: f32) -> f32 {
+    g.tex_grades.iter().find(|(k, _)| *k == grade).map(|(_, t)| t.width() * h * 1.12 / t.height()).unwrap_or(h * 0.8)
+}
+
+/// A grade letter (SS, S, A, B, C, D, F) as its sprite, centred on `c`, `h` tall (virtual
+/// units, the letter's cap height; the outline and shadow add a little). Unknown grades fall
+/// back to text.
+pub fn grade(g: &Gfx, grade: &str, c: Vec2, h: f32, a: f32) {
+    if let Some((_, t)) = g.tex_grades.iter().find(|(k, _)| *k == grade) {
+        let sz = vec2(t.width(), t.height());
+        let k = h * 1.12 / sz.y;
+        let d = sz * k;
+        draw_texture_ex(t, c.x - d.x / 2.0, c.y - d.y / 2.0, Color::new(1.0, 1.0, 1.0, a), DrawTextureParams { dest_size: Some(d), ..Default::default() });
+    } else {
+        text(g, F::Hero, grade, c.x, c.y, h, Color::new(1.0, 1.0, 1.0, a), Align::Center);
+    }
+}
+
 /// Text centred on (x, y), rotated by `rot` radians (for tilted lyric words).
 pub fn text_rot(g: &Gfx, f: F, s: &str, x: f32, y: f32, size: f32, rot: f32, color: Color) {
     if s.is_empty() || color.a <= 0.003 {

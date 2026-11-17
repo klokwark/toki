@@ -192,6 +192,8 @@ pub struct Gfx {
     /// YUV -> RGB for background videos.
     pub mat_video: Material,
     pub tex_glow: Texture2D,
+    /// Grade letters (SS S A B C D F), pre-rendered sprites (tools/grade_sprites.py), mipmapped.
+    pub tex_grades: Vec<(&'static str, Texture2D)>,
     pub tex_white: Texture2D,
     pub fonts: Fonts,
     pub post: PostFx,
@@ -310,6 +312,42 @@ pub fn texture_images() -> [Image; 3] {
     [glow_image(96), sphere_image(128, false), sphere_image(128, true)]
 }
 
+/// The grade sprites (assets/grades, rendered by tools/grade_sprites.py).
+pub const GRADE_FILES: [(&str, &[u8]); 7] = [
+    ("SS", include_bytes!("../../assets/grades/SS.png")),
+    ("S", include_bytes!("../../assets/grades/S.png")),
+    ("A", include_bytes!("../../assets/grades/A.png")),
+    ("B", include_bytes!("../../assets/grades/B.png")),
+    ("C", include_bytes!("../../assets/grades/C.png")),
+    ("D", include_bytes!("../../assets/grades/D.png")),
+    ("F", include_bytes!("../../assets/grades/F.png")),
+];
+
+/// A PNG as a texture with mipmaps: stays smooth drawn far smaller than it was made.
+fn mipmapped_png(bytes: &[u8]) -> Texture2D {
+    use macroquad::miniquad::{FilterMode as MqFilter, MipmapFilterMode, TextureFormat, TextureKind, TextureParams, TextureWrap};
+    let img = image::load_from_memory(bytes).map(|i| i.to_rgba8()).unwrap_or_else(|_| image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 0])));
+    let (w, h) = img.dimensions();
+    let ctx = unsafe { get_internal_gl() }.quad_context;
+    let t = ctx.new_texture_from_data_and_format(
+        img.as_raw(),
+        TextureParams {
+            kind: TextureKind::Texture2D,
+            format: TextureFormat::RGBA8,
+            wrap: TextureWrap::Clamp,
+            min_filter: MqFilter::Linear,
+            mag_filter: MqFilter::Linear,
+            mipmap_filter: MipmapFilterMode::Linear,
+            width: w,
+            height: h,
+            allocate_mipmaps: true,
+            sample_count: 1,
+        },
+    );
+    ctx.texture_generate_mipmaps(t);
+    Texture2D::from_miniquad_texture(t)
+}
+
 fn png_texture(bytes: &[u8]) -> Texture2D {
     let t = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
     t.set_filter(FilterMode::Linear);
@@ -406,6 +444,7 @@ impl Gfx {
             mat_dark,
             mat_video,
             tex_glow: png_texture(TEXTURE_FILES[0].1),
+            tex_grades: GRADE_FILES.iter().map(|(g, b)| (*g, mipmapped_png(b))).collect(),
             tex_white,
             fonts: Fonts::load(),
             post: PostFx::default(),

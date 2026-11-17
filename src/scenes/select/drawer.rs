@@ -600,8 +600,7 @@ impl Drawer {
             let name = draw::fit(g, F::UiSemi, &en.user.username, 16.0, 0.0, body.w - 230.0);
             draw::text_t(g, F::UiSemi, &name, body.x + 72.0, cy, 16.0, 0.0, if mine { WHITE } else { TEXT }, Align::Left);
             draw::text_t(g, F::Mono, &thousands(en.score), body.x + body.w - 50.0, cy, 16.0, 0.0, WHITE, Align::Right);
-            let gc = crate::scenes::grade_color(&en.grade);
-            draw::text_t(g, F::HeroB, &en.grade, body.x + body.w - 22.0, cy, 16.0, 0.0, gc, Align::Center);
+            draw::grade(g, &en.grade, vec2(body.x + body.w - 22.0, cy), 16.0 * 0.78, 1.0);
             if en.full_combo {
                 draw::diamond(vec2(body.x + body.w - 4.0, cy), 3.5, MINT);
             }
@@ -896,8 +895,7 @@ impl Drawer {
                         sub += " · FULL COMBO";
                     }
                     draw::text_t(g, F::Ui, &sub, body.x + 44.0, cy + 11.0, 13.0, 0.04, TEXT_DIM, Align::Left);
-                    let gc = crate::scenes::grade_color(&it.grade);
-                    draw::text_t(g, F::Hero, &it.grade, body.x + body.w - 20.0, cy, 24.0, 0.0, gc, Align::Center);
+                    draw::grade(g, &it.grade, vec2(body.x + body.w - 20.0, cy), 24.0 * 0.72, 1.0);
                 }
             }
         }

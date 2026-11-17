@@ -530,9 +530,10 @@ impl Title {
                 let room = (tx + tw - bx).max(60.0);
                 match best {
                     Some(b) => {
-                        let gc = super::grade_color(&b.grade);
-                        draw::text_t(g, F::Hero, &b.grade, bx, dr.y + 16.0, 38.0, 0.0, alpha(gc, k), Align::Left);
-                        let gw = draw::measure(g, F::Hero, &b.grade, 38.0, 0.0) + 14.0;
+                        let gh = 38.0 * 0.72;
+                        let gw0 = draw::grade_width(g, &b.grade, gh);
+                        draw::grade(g, &b.grade, vec2(bx + gw0 / 2.0, dr.y + 16.0), gh, k);
+                        let gw = gw0 + 14.0;
                         let line = format!("{}  ·  {:.2}%{}", crate::online::types::thousands(b.score), b.accuracy * 100.0, if b.full_combo { "  ·  FC" } else { "" });
                         let line = draw::fit(g, F::Mono, &line, 16.0, 0.0, (room - gw).max(40.0));
                         draw::text_t(g, F::Mono, &line, bx + gw, dr.y + 17.0, 16.0, 0.0, alpha(TEXT, k), Align::Left);

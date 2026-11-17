@@ -1739,8 +1739,7 @@ impl Select {
             let bpm_x = rx - 242.0;
             let genre_r = rx - 292.0; // right edge of the genre tag
             if let Some((b, _)) = Self::best_of(ctx, e, self.diff) {
-                let gc = super::grade_color(&b.grade);
-                draw::text_fancy(g, F::Hero, &b.grade, grade_x, cy, 30.0, 0.0, alpha(WHITE, fade), alpha(gc, fade), alpha(scale_rgb(gc, 0.4), fade), 0.0, Align::Center);
+                draw::grade(g, &b.grade, vec2(grade_x, cy), 30.0 * 0.72, fade);
             }
             for d in 0..5 {
                 if e.charts[d].is_some() {
@@ -1887,8 +1886,7 @@ impl Select {
                 }
                 draw::text_t(g, F::Hero, &thousands(b.score), r.x + 24.0, r.y + 66.0, 32.0, 0.0, dark, Align::Left);
                 draw::text_t(g, F::UiBold, &format!("{:.2}%", b.accuracy * 100.0), r.x + 240.0, r.y + 66.0, 18.0, 0.06, dark, Align::Left);
-                let gc = super::grade_color(&b.grade);
-                draw::text_fancy(g, F::Hero, &b.grade, r.x + r.w - 76.0, r.y + 48.0, 62.0, 0.0, WHITE, gc, scale_rgb(gc, 0.4), 0.0, Align::Center);
+                draw::grade(g, &b.grade, vec2(r.x + r.w - 76.0, r.y + 48.0), 62.0 * 0.72, 1.0);
                 if b.full_combo {
                     draw::text_t(g, F::UiBold, "FULL COMBO", r.x + 240.0, r.y + 30.0, 14.0, 0.2, scale_rgb(acc, 0.7), Align::Left);
                 }

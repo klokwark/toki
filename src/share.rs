@@ -431,7 +431,7 @@ fn draw_card(g: &Gfx, c: &Card) {
             draw::text_fancy(g, F::Hero, "FAILED", gcen.x - 6.0, gcen.y - 4.0, 86.0, 0.0, WHITE, CORAL, scale_rgb(CORAL, 0.25), 0.0, Align::Center);
         } else {
             let size = if c.grade.chars().count() > 1 { 200.0 } else { 260.0 };
-            draw::text_fancy(g, F::Hero, &c.grade, gcen.x - 8.0, gcen.y - 6.0, size, 0.0, WHITE, gc, scale_rgb(gc, 0.25), 0.0, Align::Center);
+            draw::grade(g, &c.grade, vec2(gcen.x - 8.0, gcen.y - 6.0), size * 0.72, 1.0);
         }
         if let Some(rank) = c.rank {
             let main = format!("#{}  WORLDWIDE", thousands(rank));
