@@ -539,7 +539,39 @@ pub fn hatch(r: Rect, spacing: f32, thick: f32, color: Color) {
 }
 
 /// Rounded-corner key cap outline with label (ESC, ENTER...).
+/// The controller buttons for a keycap's key while a controller is in use (else none).
+fn pad_glyphs(label: &str) -> Vec<crate::prompts::Glyph> {
+    if crate::prompts::active() {
+        crate::prompts::for_keys(label)
+    } else {
+        Vec::new()
+    }
+}
+
+/// Width of [`keycap`] for `label` at text size `size`.
+pub fn keycap_width(g: &Gfx, label: &str, size: f32) -> f32 {
+    let pad = pad_glyphs(label);
+    if !pad.is_empty() {
+        return crate::prompts::width_all(&pad, size);
+    }
+    if crate::prompts::key_sprite(label).is_some() {
+        size * 1.75
+    } else {
+        measure(g, F::UiBold, label, size, 0.04) + size * 1.1
+    }
+}
+
+/// A key: Kenney's key glyph (Input Prompts, CC0) tinted `color`, or for long labels with no
+/// readable glyph (PGUP …) a drawn keycap. Left edge at `x`, centred on `y`; returns the width.
 pub fn keycap(g: &Gfx, x: f32, y: f32, label: &str, size: f32, color: Color) -> f32 {
+    // With a controller in hand: its button instead (keys it has no button for stay keys).
+    let pad = pad_glyphs(label);
+    if !pad.is_empty() {
+        return crate::prompts::draw_all(g, &pad, x, y, size, color.a);
+    }
+    if let Some(w) = crate::prompts::key_sprite(label).and_then(|n| crate::prompts::draw_sprite(n, x, y, size * 1.75, color)) {
+        return w;
+    }
     let w = measure(g, F::UiBold, label, size, 0.04) + size * 1.1;
     let h = size * 1.7;
     let r = Rect::new(x, y - h / 2.0, w, h);

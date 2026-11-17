@@ -803,7 +803,7 @@ pub fn hint_bar_width(g: &Gfx, hints: &[(&str, &str)]) -> f32 {
             w += crate::prompts::width_all(&gs, 14.0) + 6.0;
         } else {
             for k in keys.split(' ') {
-                w += draw::measure(g, F::UiBold, k, 14.0, 0.04) + 14.0 * 1.1 + 6.0;
+                w += draw::keycap_width(g, k, 14.0) + 6.0;
             }
         }
         w += draw::measure(g, F::UiSemi, label, 17.0, 0.04) + 6.0 + 34.0;
@@ -838,7 +838,7 @@ pub fn hint_bar(g: &Gfx, x_right: f32, y: f32, hints: &[(&str, &str)]) {
             let mut parts: Vec<&str> = keys.split(' ').collect();
             parts.reverse();
             for k in parts {
-                let w = draw::measure(g, F::UiBold, k, 14.0, 0.04) + 14.0 * 1.1;
+                let w = draw::keycap_width(g, k, 14.0);
                 x -= w;
                 draw::keycap(g, x, y, k, 14.0, alpha(TEXT, 0.8));
                 x -= 6.0;
