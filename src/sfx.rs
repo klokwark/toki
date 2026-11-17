@@ -690,6 +690,47 @@ mod tests {
         assert!(off.is_empty(), "off level: {off:?}");
     }
 
+    /// TOKI_SFX_DEMO=dir: a few bars of each pack the way a song plays them (catches with the
+    /// takes in turn, a chain run, a SMASH) plus the countdown and OVERDRIVE, as WAVs.
+    #[test]
+    #[ignore]
+    fn render_demos() {
+        let Ok(dir) = std::env::var("TOKI_SFX_DEMO") else { return };
+        let mut bank = SfxBank::new(SR);
+        let beat = 60.0 / 126.0;
+        let mut pattern: Vec<(f32, Sfx)> = Vec::new();
+        for b in 0..4 {
+            pattern.push((b as f32 * beat, Sfx::Hit));
+        }
+        for k in 0..6 {
+            pattern.push(((4.0 + k as f32 * 0.5) * beat, Sfx::HitSoft));
+        }
+        for k in 0..4 {
+            pattern.push(((7.0 + k as f32 * 0.5) * beat, Sfx::Hit));
+        }
+        pattern.push((9.0 * beat, Sfx::Hit));
+        pattern.push((10.0 * beat, Sfx::Smash));
+        for (id, _) in HIT_PACKS {
+            bank.set_hit_pack(id);
+            let mut out = Vec::new();
+            for (at, s) in &pattern {
+                let b = bank.buf_for(*s).unwrap();
+                mix_into(&mut out, &b, SR as f32, *at, base_gain(*s) * if *s == Sfx::HitSoft { 0.55 } else { 1.0 } * 1.6);
+            }
+            out.resize(out.len() + SR as usize, 0.0);
+            write_wav(&format!("{dir}/pack-{id}.wav"), &SoundBuffer { samples: out, rate: SR });
+        }
+        let mut out = Vec::new();
+        for k in 0..3 {
+            mix_into(&mut out, &bank.buffer(Sfx::Count).unwrap(), SR as f32, k as f32 * 0.4, base_gain(Sfx::Count) * 0.6 * 2.0);
+        }
+        write_wav(&format!("{dir}/countdown.wav"), &SoundBuffer { samples: out, rate: SR });
+        let od = bank.buffer(Sfx::Charge).unwrap();
+        let mut out = Vec::new();
+        mix_into(&mut out, &od, SR as f32, 0.0, base_gain(Sfx::Charge) * 3.0);
+        write_wav(&format!("{dir}/overdrive.wav"), &SoundBuffer { samples: out, rate: SR });
+    }
+
     #[test]
     fn switching_packs_swaps_hit_sounds() {
         let mut bank = SfxBank::new(SR);
