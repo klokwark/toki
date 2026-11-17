@@ -302,9 +302,15 @@ impl Keyring {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
-    /// Several keys separated by commas, whitespace or newlines.
+    /// Several keys separated by commas, whitespace or newlines; `#` starts a comment.
     pub fn parse(text: &str) -> Result<Keyring> {
-        text.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).map(LevelKey::parse).collect::<Result<Vec<_>>>().map(Keyring)
+        text.lines()
+            .map(|l| l.split('#').next().unwrap_or(""))
+            .flat_map(|l| l.split(|c: char| c == ',' || c.is_whitespace()))
+            .filter(|s| !s.is_empty())
+            .map(LevelKey::parse)
+            .collect::<Result<Vec<_>>>()
+            .map(Keyring)
     }
 }
 
@@ -839,7 +845,7 @@ mod tests {
         assert_eq!(back.kid, "rel-2026");
         assert!(LevelKey::parse("nocolon").is_err());
         assert!(LevelKey::parse("k:AAAA").is_err());
-        let ring = Keyring::parse(&format!("{}, {}\n", k.to_text(), LevelKey::generate("b").unwrap().to_text())).unwrap();
+        let ring = Keyring::parse(&format!("# level keys\n{}, {}  # newest first\n", k.to_text(), LevelKey::generate("b").unwrap().to_text())).unwrap();
         assert_eq!(ring.0.len(), 2);
         assert!(ring.find("b").is_some());
         assert!(!format!("{k:?}").contains(&k.to_text()[10..]));
