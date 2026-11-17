@@ -25,6 +25,7 @@ enum Click {
     Add,
     CopyCode,
     Retry,
+    Login,
     Remove(String),
     ProfileClose,
     ProfileWeb(String),
@@ -143,6 +144,11 @@ impl Friends {
             v.push(("ESC", "CLOSE"));
             return v;
         }
+        match ctx.account.status {
+            Status::Online => {}
+            Status::Offline => return vec![("ENTER", "RECONNECT"), ("ESC", "BACK")],
+            _ => return vec![("ENTER", "LOG IN"), ("ESC", "BACK")],
+        }
         let mut v = vec![("ENTER", "ADD")];
         if let Some(l) = live {
             v.push(l);
@@ -259,6 +265,10 @@ impl Scene for Friends {
             }
         }
 
+        // Not online: Enter does what the screen's one button does.
+        if ctx.account.status != Status::Online && self.profile.is_none() && is_key_pressed(KeyCode::Enter) {
+            self.clicks.push(if ctx.account.status == Status::Offline { Click::Retry } else { Click::Login });
+        }
         // Clicks from the last draw.
         for c in std::mem::take(&mut self.clicks) {
             match c {
@@ -276,6 +286,11 @@ impl Scene for Friends {
                         miniquad::window::clipboard_set(&code);
                         self.copied = 2.0;
                     }
+                }
+                Click::Login => {
+                    ctx.play(Sfx::UiSelect);
+                    ctx.settings.save();
+                    return Some(Box::new(super::login::Login::new(ctx)));
                 }
                 Click::Retry => {
                     if ctx.account.status == Status::Offline {
@@ -384,8 +399,12 @@ impl Scene for Friends {
             };
             draw::text_t(g, F::Hero, head, 124.0, 380.0, 56.0, 0.0, WHITE, Align::Left);
             draw::text_t(g, F::UiSemi, sub, 126.0, 440.0, 20.0, 0.02, TEXT_DIM, Align::Left);
-            if ctx.account.status == Status::Offline && ctx.ui.button(&ctx.gfx, "fr_retry", Rect::new(124.0, 500.0, 280.0, 60.0), if ctx.account.checking() { "CHECKING…" } else { "RECONNECT" }, true) {
-                self.clicks.push(Click::Retry);
+            if ctx.account.status == Status::Offline {
+                if ctx.ui.button(&ctx.gfx, "fr_retry", Rect::new(124.0, 500.0, 280.0, 60.0), if ctx.account.checking() { "CHECKING…" } else { "RECONNECT" }, true) {
+                    self.clicks.push(Click::Retry);
+                }
+            } else if ctx.ui.button(&ctx.gfx, "fr_login", Rect::new(124.0, 500.0, 280.0, 60.0), "LOG IN", true) {
+                self.clicks.push(Click::Login);
             }
         } else {
             self.draw_left(ctx, blocked);
@@ -406,7 +425,7 @@ impl Scene for Friends {
             crate::online::social::LiveState::Live => ("", "LIVE"),
             _ => ("R", "REFRESH"),
         };
-        if live.0.is_empty() {
+        if live.0.is_empty() && ctx.account.status == Status::Online && self.profile.is_none() {
             let g = &ctx.gfx;
             draw::disc(vec2(vw - 470.0, vh - 56.0), 5.0, alpha(MINT, 0.6 + 0.4 * (ctx.time * 3.0).sin().abs()), 14);
             draw::text_t(g, F::UiBold, "LIVE", vw - 458.0, vh - 56.0, 13.0, 0.24, MINT, Align::Left);

@@ -47,6 +47,7 @@ enum DAct {
     Profile(String),
     Add,
     Retry,
+    Login,
 }
 
 pub struct Drawer {
@@ -69,6 +70,8 @@ pub struct Drawer {
     pub report_label: Option<&'static str>,
     /// Y / R / the chip asked to report (song select opens the dialog).
     pub report_req: bool,
+    /// LOG IN pressed while logged out (song select opens the login screen).
+    pub login_req: bool,
 }
 
 impl Drawer {
@@ -92,6 +95,7 @@ impl Drawer {
             profile: None,
             report_label: None,
             report_req: false,
+            login_req: false,
         }
     }
 
@@ -269,6 +273,7 @@ impl Drawer {
                         ctx.online.social.add(&target, token.as_ref());
                     }
                 }
+                DAct::Login => self.login_req = true,
                 DAct::Retry => {
                     if ctx.account.status == Status::Offline {
                         ctx.account.start_check();
@@ -388,8 +393,12 @@ impl Drawer {
             draw::text_t(g, F::Hero, head, body.x + 4.0, body.y + 40.0, 30.0, 0.0, WHITE, Align::Left);
             let sub = draw::fit(g, F::UiSemi, sub, 16.0, 0.02, body.w - 8.0);
             draw::text_t(g, F::UiSemi, &sub, body.x + 4.0, body.y + 76.0, 16.0, 0.02, TEXT_DIM, Align::Left);
-            if ctx.account.status == Status::Offline && ctx.ui.button(&ctx.gfx, "dr_reconnect", Rect::new(body.x, body.y + 110.0, 240.0, 52.0), if ctx.account.checking() { "CHECKING…" } else { "RECONNECT" }, true) {
-                self.acts.push(DAct::Retry);
+            if ctx.account.status == Status::Offline {
+                if ctx.ui.button(&ctx.gfx, "dr_reconnect", Rect::new(body.x, body.y + 110.0, 240.0, 52.0), if ctx.account.checking() { "CHECKING…" } else { "RECONNECT" }, true) {
+                    self.acts.push(DAct::Retry);
+                }
+            } else if ctx.ui.button(&ctx.gfx, "dr_login", Rect::new(body.x, body.y + 110.0, 240.0, 52.0), "LOG IN", true) {
+                self.acts.push(DAct::Login);
             }
             return;
         }

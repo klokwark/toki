@@ -3734,6 +3734,7 @@ impl Scene for Game {
                     }
                     draw::text_t(g, F::Hero, it, vw / 2.0 + 8.0, y, 38.0, 0.02, if sel { WHITE } else { TEXT_DIM }, Align::Center);
                 }
+                crate::ui::hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("↑ ↓", "MOVE"), ("ENTER", "SELECT"), ("ESC", "RESUME")]);
                 if open_settings {
                     self.settings = Some(Box::new(super::settings::SettingsScene::overlay(ctx)));
                 }

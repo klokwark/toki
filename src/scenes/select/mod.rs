@@ -1184,6 +1184,11 @@ impl Scene for Select {
         if std::mem::take(&mut self.drawer.report_req) {
             self.acts.push(Act::Report);
         }
+        if std::mem::take(&mut self.drawer.login_req) && self.loading.is_none() {
+            ctx.play(Sfx::UiSelect);
+            ctx.settings.save();
+            return Some(Box::new(super::login::Login::new(ctx)));
+        }
         // Keyboard: dialog > popover > drawer > search box > list. Whatever an overlay handled
         // this frame (Enter above all) must not also reach the PLAY button.
         let searching = ctx.ui.focus == ui::id(SEARCH);
