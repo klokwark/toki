@@ -451,10 +451,6 @@ impl Audio {
         let s = self.status();
         s.music_id == self.pending_id && s.finished
     }
-
-    pub fn output_level(&self) -> f32 {
-        self.status().level
-    }
 }
 
 // ====================================================================== mixer

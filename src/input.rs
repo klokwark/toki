@@ -324,10 +324,6 @@ pub fn last_device() -> Device {
     })
 }
 
-pub fn pad_connected() -> bool {
-    PAD.with(|p| p.borrow().connected > 0)
-}
-
 /// Name of the (first) connected controller, e.g. "Xbox Wireless Controller" (bug reports).
 pub fn pad_name() -> Option<String> {
     PAD.with(|p| {

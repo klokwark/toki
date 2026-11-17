@@ -524,8 +524,14 @@ impl Results {
                 None if self.d.failed => draw::text_t(g, F::UiBold, "RUN SAVED  ·  FAILED RUNS AREN'T RANKED", x, y, 15.0, 0.2, alpha(TEXT_DIM, k), Align::Center),
                 None => draw::text_t(g, F::UiBold, "SCORE SAVED ON TOKIGAME.COM", x, y, 15.0, 0.2, alpha(MINT, k), Align::Center),
             },
-            Upload::Done(Outcome::Queued(_)) => {
-                draw::text_t(g, F::UiBold, "OFFLINE  ·  SCORE SAVED, UPLOADS WHEN YOU'RE BACK ONLINE", x, y, 15.0, 0.16, alpha(AMBER, k), Align::Center);
+            Upload::Done(Outcome::Queued(why)) => {
+                // Offline, or the server is busy: say which (both keep the score queued).
+                let m = if why == "offline" || why.starts_with("can't reach") {
+                    "OFFLINE  ·  SCORE SAVED, UPLOADS WHEN YOU'RE BACK ONLINE".to_string()
+                } else {
+                    draw::fit(g, F::UiBold, &format!("SCORE SAVED, UPLOADS LATER  ·  {}", why.to_uppercase()), 15.0, 0.16, 720.0)
+                };
+                draw::text_t(g, F::UiBold, &m, x, y, 15.0, 0.16, alpha(AMBER, k), Align::Center);
             }
             Upload::Done(Outcome::NeedsLogin) => {
                 draw::text_t(g, F::UiBold, "LOG IN AGAIN TO UPLOAD  ·  YOUR SCORE IS SAVED", x, y, 15.0, 0.16, alpha(CORAL, k), Align::Center);

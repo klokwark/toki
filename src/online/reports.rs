@@ -64,7 +64,8 @@ pub enum Report {
 }
 
 /// The server's limits count UTF-16 units (JavaScript string length): an emoji counts twice.
-pub fn units(s: &str) -> usize {
+#[cfg(test)]
+fn units(s: &str) -> usize {
     s.encode_utf16().count()
 }
 

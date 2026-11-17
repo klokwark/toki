@@ -20,7 +20,6 @@ pub enum Glyph {
     LT,
     RT,
     View,
-    Menu,
     DUpDown,
     DLeftRight,
     DPad,
@@ -109,7 +108,6 @@ fn sprite(g: Glyph, f: Family) -> &'static str {
             LT => "xbox_lt",
             RT => "xbox_rt",
             View => "xbox_button_view",
-            Menu => "xbox_button_menu",
             DUpDown => "xbox_dpad_vertical",
             DLeftRight => "xbox_dpad_horizontal",
             DPad => "xbox_dpad",
@@ -126,7 +124,6 @@ fn sprite(g: Glyph, f: Family) -> &'static str {
             LT => "switch_button_zl",
             RT => "switch_button_zr",
             View => "switch_button_minus",
-            Menu => "switch_button_plus",
             DUpDown => "switch_dpad_vertical",
             DLeftRight => "switch_dpad_horizontal",
             DPad => "switch_dpad",
@@ -143,7 +140,6 @@ fn sprite(g: Glyph, f: Family) -> &'static str {
             LT => "steamdeck_button_l2",
             RT => "steamdeck_button_r2",
             View => "steamdeck_button_view",
-            Menu => "steamdeck_button_options",
             DUpDown => "steamdeck_dpad_vertical",
             DLeftRight => "steamdeck_dpad_horizontal",
             DPad => "steamdeck_dpad",
@@ -320,7 +316,7 @@ mod tests {
     #[test]
     fn every_glyph_has_a_sprite() {
         for f in [Family::Xbox, Family::Switch, Family::Deck] {
-            for g in [Glyph::A, Glyph::B, Glyph::X, Glyph::Y, Glyph::LB, Glyph::RB, Glyph::LT, Glyph::RT, Glyph::View, Glyph::Menu, Glyph::DUpDown, Glyph::DLeftRight, Glyph::DPad, Glyph::LS, Glyph::RS] {
+            for g in [Glyph::A, Glyph::B, Glyph::X, Glyph::Y, Glyph::LB, Glyph::RB, Glyph::LT, Glyph::RT, Glyph::View, Glyph::DUpDown, Glyph::DLeftRight, Glyph::DPad, Glyph::LS, Glyph::RS] {
                 let n = sprite(g, f);
                 assert!(FILES.iter().any(|(k, _)| *k == n), "{n}");
             }

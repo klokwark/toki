@@ -164,6 +164,7 @@ fn writable(dir: &Path) -> bool {
 
 // ---------------------------------------------------------------- the server's answer
 
+#[allow(dead_code)] // mirrors the server's answer; not every field is shown yet
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Latest {
     pub version: String,
@@ -179,6 +180,7 @@ pub struct Latest {
     pub published_at: Option<String>,
 }
 
+#[allow(dead_code)] // mirrors the server's answer; not every field is shown yet
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Asset {
     pub url: String,
@@ -375,7 +377,8 @@ pub fn download(r: &Release, done: Arc<AtomicU64>) -> Result<PathBuf, String> {
 // ---------------------------------------------------------------- install
 
 pub enum Installed {
-    /// Quit now: the new version is starting.
+    /// Quit now: the new version is starting (macOS and Windows only).
+    #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
     Restarting,
     /// This copy can't be replaced: show this.
     Message(String),

@@ -88,8 +88,6 @@ struct Rec {
 }
 
 struct Recorder {
-    w: u32,
-    h: u32,
     ff: std::process::Child,
     frames: u64,
     started: std::time::Instant,
@@ -108,7 +106,7 @@ impl Recorder {
             .stdin(std::process::Stdio::piped())
             .spawn()
             .expect("could not start ffmpeg (set TOKI_FFMPEG)");
-        Recorder { w, h, ff, frames: 0, started: std::time::Instant::now(), results_at: None, total: 0, fps }
+        Recorder { ff, frames: 0, started: std::time::Instant::now(), results_at: None, total: 0, fps }
     }
 
     /// Grab the capture target (holds the frame drawn before the last `next_frame`).

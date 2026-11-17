@@ -208,10 +208,6 @@ impl Account {
             None
         }
     }
-
-    pub fn needs_login(&self) -> bool {
-        self.status == Status::LoggedOut
-    }
 }
 
 fn short(e: &ApiError) -> String {

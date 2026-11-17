@@ -28,10 +28,6 @@ pub fn damp(current: f32, target: f32, rate: f32, dt: f32) -> f32 {
     current + (target - current) * (1.0 - (-rate * dt).exp())
 }
 
-pub fn damp_v(current: Vec2, target: Vec2, rate: f32, dt: f32) -> Vec2 {
-    current + (target - current) * (1.0 - (-rate * dt).exp())
-}
-
 pub fn ease_out_cubic(t: f32) -> f32 {
     let t = clamp01(t);
     1.0 - (1.0 - t).powi(3)
@@ -65,15 +61,6 @@ pub fn ease_out_back(t: f32) -> f32 {
     let c1 = 1.70158;
     let c3 = c1 + 1.0;
     1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2)
-}
-
-pub fn ease_out_elastic(t: f32) -> f32 {
-    let t = clamp01(t);
-    if t <= 0.0 || t >= 1.0 {
-        return t;
-    }
-    let c4 = (2.0 * std::f32::consts::PI) / 3.0;
-    2f32.powf(-10.0 * t) * ((t * 10.0 - 0.75) * c4).sin() + 1.0
 }
 
 // ---------------------------------------------------------------- colors
@@ -125,29 +112,6 @@ pub fn hsv(h: f32, s: f32, v: f32) -> Color {
         _ => (v, p, q),
     };
     Color::new(r, g, b, 1.0)
-}
-
-/// Hue (0..1) of a colour.
-pub fn hue_of(c: Color) -> f32 {
-    let (r, g, b) = (c.r, c.g, c.b);
-    let mx = r.max(g).max(b);
-    let mn = r.min(g).min(b);
-    let d = mx - mn;
-    if d < 1e-5 {
-        return 0.0;
-    }
-    let h = if mx == r {
-        ((g - b) / d).rem_euclid(6.0)
-    } else if mx == g {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    h / 6.0
-}
-
-pub fn color_vec3(c: Color) -> Vec3 {
-    vec3(c.r, c.g, c.b)
 }
 
 // ---------------------------------------------------------------- rng
@@ -215,11 +179,6 @@ pub fn hash01(a: u64, b: u64) -> f32 {
 pub fn fmt_time(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     format!("{}:{:02}", s / 60, s % 60)
-}
-
-pub fn fmt_score(score: u64) -> String {
-    let s = format!("{:08}", score);
-    format!("{} {} {}", &s[0..2], &s[2..5], &s[5..8])
 }
 
 pub fn slugify(s: &str) -> String {

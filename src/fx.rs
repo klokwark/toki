@@ -280,13 +280,6 @@ impl Fx {
         self.rings.push(Ring { pos, r0, r1, life, max: life, color, thick, squash });
     }
 
-    pub fn text(&mut self, s: &str, pos: Vec2, color: Color, size: f32, life: f32) {
-        self.texts.push(FloatText { text: s.to_string(), pos, life, max: life, color, size });
-        if self.texts.len() > 12 {
-            self.texts.remove(0);
-        }
-    }
-
     pub fn shake(&mut self, amount: f32) {
         self.trauma = (self.trauma + amount).min(1.0);
     }

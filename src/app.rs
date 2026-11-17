@@ -42,16 +42,11 @@ pub trait Scene {
 
 #[derive(Clone, Copy, Default)]
 pub struct Beat {
-    /// Seconds into the current music.
-    pub time: f64,
     /// Continuous beat counter.
     pub pos: f64,
     /// 1.0 on the beat decaying to 0.
     pub pulse: f32,
-    /// Pulse that only fires on bar downbeats.
-    pub bar_pulse: f32,
     pub energy: f32,
-    pub bass: f32,
     pub playing: bool,
 }
 
@@ -324,10 +319,6 @@ impl Ctx {
         self.covers.get(id).cloned()
     }
 
-    pub fn invalidate_cover(&mut self, id: &str) {
-        self.covers.remove(id);
-    }
-
     fn generate_cover(&mut self, id: &str) {
         let Some(e) = self.lib.find(id).cloned() else { return };
         let tex = if let Some(t) = cover::load_png(&e).or_else(|| cover::load_generated(&e)) {
@@ -520,18 +511,15 @@ impl Ctx {
         let Some(t_buf) = self.audio.music_time() else {
             // Idle breathing so menus never look dead.
             let pos = self.time as f64 * 0.9;
-            return Beat { time: 0.0, pos, pulse: 0.0, bar_pulse: 0.0, energy: 0.25, bass: 0.0, playing: false };
+            return Beat { pos, pulse: 0.0, energy: 0.25, playing: false };
         };
         let t = t_buf + self.music.time_base;
         let beat_len = 60.0 / self.music.bpm.max(30.0);
         let pos = (t - self.music.offset) / beat_len;
         let ph = pos.rem_euclid(1.0) as f32;
         let pulse = (-ph * 5.5).exp();
-        let bar_ph = (pos / 4.0).rem_euclid(1.0) as f32;
-        let bar_pulse = (-bar_ph * 4.0 * 3.5).exp();
         let energy = self.music.analysis.as_ref().map(|a| a.intensity_at(t_buf)).unwrap_or(0.5);
-        let bass = (self.music.spectrum[1] + self.music.spectrum[2] + self.music.spectrum[3]) / 3.0;
-        Beat { time: t, pos, pulse, bar_pulse, energy, bass, playing: true }
+        Beat { pos, pulse, energy, playing: true }
     }
 
     // ------------------------------------------------------------ transitions

@@ -106,15 +106,6 @@ pub fn screen_title(ctx: &Ctx, x: f32, y: f32, title: &str, sub: &str) {
     }
 }
 
-pub fn letterbox_lines(g: &crate::gfx::Gfx, color: Color) {
-    draw_rectangle(0.0, 0.0, g.vw, 3.0, alpha(color, 0.6));
-    draw_rectangle(0.0, g.vh - 3.0, g.vw, 3.0, alpha(color, 0.6));
-}
-
-pub fn fmt_pct(v: f32) -> String {
-    format!("{:.2}%", v * 100.0)
-}
-
 pub fn grade_color(grade: &str) -> Color {
     match grade {
         "SS" | "S" => AMBER,
@@ -124,14 +115,6 @@ pub fn grade_color(grade: &str) -> Color {
         "D" => FUCHSIA,
         _ => CORAL,
     }
-}
-
-pub fn blink(t: f32, speed: f32) -> f32 {
-    0.55 + 0.45 * (t * speed).sin()
-}
-
-pub fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
-    Rect::new(lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.w, b.w, t), lerp(a.h, b.h, t))
 }
 
 /// A verified update is ready: install it (macOS swaps the app bundle, Windows swaps the exe),

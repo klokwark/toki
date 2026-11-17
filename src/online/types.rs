@@ -190,6 +190,7 @@ pub struct ScoreSubmit {
     pub run_id: String,
 }
 
+#[allow(dead_code)] // mirrors the server's answer; not every field is shown yet
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct ScoreResult {
     #[serde(default)]
@@ -206,6 +207,7 @@ pub struct ScoreResult {
 }
 
 impl ScoreResult {
+    #[cfg(test)]
     pub fn best_score(&self) -> Option<u64> {
         self.best.as_u64().or_else(|| self.best.get("score").and_then(|s| s.as_u64()))
     }
@@ -226,6 +228,7 @@ pub struct MeRank {
     pub score: u64,
 }
 
+#[allow(dead_code)] // mirrors the server's answer; not every field is shown yet
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct BoardEntry {
     #[serde(default, deserialize_with = "de_u64")]
@@ -272,6 +275,7 @@ pub struct SongRef {
     pub slug: String,
 }
 
+#[allow(dead_code)] // mirrors the server's answer; not every field is shown yet
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct OnlineBest {
     #[serde(default)]
@@ -304,6 +308,7 @@ pub fn bests(token: &Token) -> Result<Vec<OnlineBest>, ApiError> {
 
 // ---------------------------------------------------------------- friends
 
+#[allow(dead_code)] // mirrors the server's answer; not every field is shown yet
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct SongBrief {
     #[serde(default, deserialize_with = "de_id")]
@@ -530,6 +535,7 @@ pub fn playlist_song(id: &str, song: &str, add: bool, token: &Token) -> Result<u
 
 // ---------------------------------------------------------------- rankings
 
+#[allow(dead_code)] // mirrors the server's answer; not every field is shown yet
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct RankedPlayer {
     #[serde(default, deserialize_with = "de_u64")]

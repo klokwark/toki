@@ -51,18 +51,12 @@ enum Cmd {
     Seek(f64),
 }
 
-struct Info {
-    w: usize,
-    h: usize,
-    duration: f64,
-}
-
 pub struct Video {
     pub path: PathBuf,
     rx: Receiver<Frame>,
     cmd: Sender<Cmd>,
-    info_rx: Receiver<Result<Info, String>>,
-    info: Option<Info>,
+    /// The worker's verdict on opening the file (an error ends the video).
+    info_rx: Receiver<Result<(), String>>,
     pub error: Option<String>,
     planes: Option<[Texture2D; 3]>,
     shown: Option<f64>,
@@ -90,7 +84,6 @@ impl Video {
             rx,
             cmd: ctx_,
             info_rx: irx,
-            info: None,
             error: None,
             planes: None,
             shown: None,
@@ -106,7 +99,7 @@ impl Video {
     /// Advance to the frame for clock time `want` (seconds) and upload it.
     pub fn update(&mut self, want: f64) {
         match self.info_rx.try_recv() {
-            Ok(Ok(i)) => self.info = Some(i),
+            Ok(Ok(())) => {}
             Ok(Err(e)) => {
                 elog!("video {}: {e}", self.path.display());
                 self.error = Some(e);
@@ -202,14 +195,6 @@ impl Video {
         mat.set_uniform("bt709", if h >= 700.0 { 1.0f32 } else { 0.0 });
         draw_texture_ex(&p[0], r.x, r.y, Color::new(1.0, 1.0, 1.0, alpha), DrawTextureParams { dest_size: Some(vec2(r.w, r.h)), source: Some(src), ..Default::default() });
         gl_use_default_material();
-    }
-
-    pub fn duration(&self) -> Option<f64> {
-        self.info.as_ref().map(|i| i.duration)
-    }
-
-    pub fn size(&self) -> Option<(usize, usize)> {
-        self.info.as_ref().map(|i| (i.w, i.h))
     }
 }
 
@@ -620,12 +605,11 @@ fn copy_plane(src: &[u8], stride: usize, w: usize, h: usize) -> Vec<u8> {
     v
 }
 
-fn worker(path: &Path, start: f64, tx: &std::sync::mpsc::SyncSender<Frame>, cmd: &Receiver<Cmd>, info: &Sender<Result<Info, String>>) -> Result<(), String> {
+fn worker(path: &Path, start: f64, tx: &std::sync::mpsc::SyncSender<Frame>, cmd: &Receiver<Cmd>, info: &Sender<Result<(), String>>) -> Result<(), String> {
     use openh264::decoder::{Decoder, DecoderConfig, Flush};
     use openh264::formats::YUVSource;
     let mut src = open_source(path)?;
-    let (w0, h0) = (src.w, src.h);
-    let _ = info.send(Ok(Info { w: w0, h: h0, duration: src.duration }));
+    let _ = info.send(Ok(()));
     let mut seek_to = Some(start);
     let mut base = 0.0f64; // virtual time of this loop's t=0
     let mut buf = Vec::new();

@@ -10,12 +10,9 @@ pub enum F {
     Hero,
     /// Kanit ExtraBold Italic
     HeroB,
-    /// Kanit SemiBold Italic
-    Sub,
     Ui,
     UiSemi,
     UiBold,
-    UiItalic,
     Mono,
     /// One of the display faces (index wraps).
     Disp(u8),
@@ -35,11 +32,9 @@ fn font(g: &Gfx, f: F) -> &Font {
     match f {
         F::Hero => &g.fonts.hero,
         F::HeroB => &g.fonts.hero_b,
-        F::Sub => &g.fonts.sub,
         F::Ui => &g.fonts.ui,
         F::UiSemi => &g.fonts.ui_semi,
         F::UiBold => &g.fonts.ui_bold,
-        F::UiItalic => &g.fonts.ui_italic,
         F::Mono => &g.fonts.mono,
         F::Disp(i) => &g.fonts.display[i as usize % g.fonts.display.len()],
         F::Arabic => &g.fonts.arabic,
@@ -182,17 +177,6 @@ pub fn text_t(g: &Gfx, f: F, s: &str, x: f32, y: f32, size: f32, tracking: f32, 
         draw_text_ex(cs, cx, baseline, params.clone());
         cx += measure_text(cs, Some(fnt), fs, sc).width + tracking * size;
     }
-}
-
-/// Text with a soft glow halo (drawn twice, offset copies at low alpha).
-#[allow(clippy::too_many_arguments)]
-pub fn text_glow(g: &Gfx, f: F, s: &str, x: f32, y: f32, size: f32, tracking: f32, color: Color, align: Align) {
-    let halo = Color { a: color.a * 0.18, ..color };
-    let o = size * 0.035;
-    for (dx, dy) in [(-o, 0.0), (o, 0.0), (0.0, -o), (0.0, o)] {
-        text_t(g, f, s, x + dx, y + dy, size, tracking, halo, align);
-    }
-    text_t(g, f, s, x, y, size, tracking, color, align);
 }
 
 /// Filled text with a solid outline (stroke drawn as 8 offset copies).
@@ -486,15 +470,6 @@ pub fn diamond(c: Vec2, r: f32, color: Color) {
 
 pub fn diamond_line(c: Vec2, r: f32, thick: f32, color: Color) {
     outline(&[vec2(c.x, c.y - r), vec2(c.x + r, c.y), vec2(c.x, c.y + r), vec2(c.x - r, c.y)], thick, color, true);
-}
-
-/// Dashed horizontal tick ruler used as decoration.
-pub fn ticks(x: f32, y: f32, w: f32, n: usize, h: f32, color: Color) {
-    for i in 0..=n {
-        let xx = x + w * i as f32 / n as f32;
-        let hh = if i % 5 == 0 { h } else { h * 0.45 };
-        draw_line(xx, y, xx, y + hh, 1.5, color);
-    }
 }
 
 /// Four-point sparkle star.

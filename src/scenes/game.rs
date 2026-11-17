@@ -32,9 +32,6 @@ const PAUSE_ITEMS: usize = 4;
 const RAIL: f32 = 1.08;
 /// The giant LED stage screen behind the court (same framing as the 2D original).
 const WALL_Z: f32 = LEN + 0.15;
-const WALL_X: f32 = 2.8;
-const WALL_Y0: f32 = 0.07;
-const WALL_Y1: f32 = 2.3;
 const CATCH_DELAY: f64 = 0.006;
 // Classic court projection (the original look): eye 1.3 up, 1.75 behind the paddle line.
 const FOCAL: f32 = 760.0;
@@ -324,7 +321,6 @@ pub struct ResultData {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Exit {
-    Results,
     Quit,
     Restart,
 }
@@ -2289,7 +2285,6 @@ impl Scene for Game {
                     ctx.audio.set_music_rate(1.0, 0.0);
                     Some(if let Some(b) = self.return_to.take() { b } else { Box::new(super::select::Select::new(ctx)) })
                 }
-                Exit::Results => self.finish(ctx, false),
             };
         }
 

@@ -107,12 +107,6 @@ impl SongEntry {
     pub fn audio_path(&self) -> PathBuf {
         self.dir.join(&self.meta.audio)
     }
-    /// The prepared seamless loop (`loop.ogg`), when the song has one.
-    pub fn loop_path(&self) -> Option<PathBuf> {
-        self.meta.loop_start?;
-        let p = self.dir.join("loop.ogg");
-        p.exists().then_some(p)
-    }
     pub fn chart_path(&self, d: Difficulty) -> PathBuf {
         self.dir.join(d.file())
     }
@@ -784,7 +778,6 @@ pub struct LoadedSong {
 }
 
 pub struct LoadHandle {
-    pub id: String,
     rx: Receiver<Result<LoadedSong, String>>,
     pub progress: Arc<AtomicU32>,
     pub result: Option<Result<Arc<LoadedSong>, String>>,
@@ -810,19 +803,18 @@ pub fn load_async(entry: &SongEntry) -> LoadHandle {
     let p2 = progress.clone();
     let entry = entry.clone();
     let id = entry.id.clone();
-    let id2 = id.clone();
     std::thread::spawn(move || {
         let set = |v: f32| p2.store(v.to_bits(), Ordering::Relaxed);
         set(0.05);
         let r = entry.decode_audio().map(|(buf, _)| {
             set(0.45);
             let a = analyze(&buf, &|p| set(0.45 + p * 0.55));
-            LoadedSong { id: id2, buffer: Arc::new(buf), analysis: Arc::new(a) }
+            LoadedSong { id, buffer: Arc::new(buf), analysis: Arc::new(a) }
         });
         set(1.0);
         let _ = tx.send(r);
     });
-    LoadHandle { id, rx, progress, result: None }
+    LoadHandle { rx, progress, result: None }
 }
 
 /// Re-run analysis for an existing song: refresh tempo/offset/preview/fingerprint
@@ -1560,13 +1552,6 @@ impl Library {
         });
     }
 
-    /// Remove a downloaded player map.
-    pub fn delete_player_song(&mut self, id: &str) {
-        if safe_name(id) {
-            let _ = std::fs::remove_dir_all(self.player_root.join(id));
-            self.rescan();
-        }
-    }
 }
 
 fn fetch_manifest(agent: &ureq::Agent, url: &str) -> Result<serde_json::Value, String> {

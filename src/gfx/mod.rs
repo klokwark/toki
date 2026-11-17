@@ -5,7 +5,6 @@ pub mod cover;
 pub mod draw;
 pub mod shaders;
 pub mod stage;
-pub mod world3d;
 
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation};
 use macroquad::prelude::*;
@@ -19,11 +18,9 @@ pub struct Fonts {
     /// Kanit ExtraBold Italic.
     pub hero_b: Font,
     /// Kanit SemiBold Italic: subtitles.
-    pub sub: Font,
     pub ui: Font,
     pub ui_semi: Font,
     pub ui_bold: Font,
-    pub ui_italic: Font,
     pub mono: Font,
     /// Y2K / urban display faces for visualizer lyrics (all SIL OFL / Apache).
     pub display: Vec<Font>,
@@ -44,11 +41,9 @@ impl Fonts {
         Fonts {
             hero: f(include_bytes!("../../assets/fonts/Kanit-BlackItalic.ttf")),
             hero_b: f(include_bytes!("../../assets/fonts/Kanit-ExtraBoldItalic.ttf")),
-            sub: f(include_bytes!("../../assets/fonts/Kanit-SemiBoldItalic.ttf")),
             ui: f(include_bytes!("../../assets/fonts/ChakraPetch-Medium.ttf")),
             ui_semi: f(include_bytes!("../../assets/fonts/ChakraPetch-SemiBold.ttf")),
             ui_bold: f(include_bytes!("../../assets/fonts/ChakraPetch-Bold.ttf")),
-            ui_italic: f(include_bytes!("../../assets/fonts/ChakraPetch-BoldItalic.ttf")),
             mono: f(include_bytes!("../../assets/fonts/ShareTechMono-Regular.ttf")),
             display: vec![
                 f(include_bytes!("../../assets/fonts/display/Audiowide-Regular.ttf")),
@@ -196,7 +191,6 @@ pub struct Gfx {
     pub tex_grades: Vec<(&'static str, Texture2D)>,
     /// The mouse pointer (Kenney's Cursor Pack, CC0), 64 px; tip at [`CURSOR_TIP`].
     pub tex_cursor: Texture2D,
-    pub tex_white: Texture2D,
     pub fonts: Fonts,
     pub post: PostFx,
     pub bloom_enabled: bool,
@@ -213,9 +207,6 @@ pub struct Gfx {
     pub tex_spec: Texture2D,
     /// The logo art (assets/logo).
     pub logo: crate::logo::LogoArt,
-    /// Gameplay 3D renderer and the LED "stadium screen" target.
-    pub world: world3d::World3D,
-    pub wall_rt: RenderTarget,
     /// Video export: everything renders into this fixed-size target instead of the window.
     pub capture: Option<RenderTarget>,
     /// Portrait (9:16) capture: virtual space 1080 wide and taller.
@@ -430,7 +421,6 @@ impl Gfx {
         );
         let mat_dark = mat(shaders::DARK, &[("l0", f4), ("l1", f4), ("amount", f1)], &[], false);
         let mat_video = mat(crate::video::SHADER, &[("dim", f1), ("tint", f4), ("bt709", f1)], &["tex_u", "tex_v"], false);
-        let tex_white = Texture2D::from_rgba8(1, 1, &[255, 255, 255, 255]);
         let mut g = Gfx {
             vw: VH * 16.0 / 9.0,
             vh: VH,
@@ -452,7 +442,6 @@ impl Gfx {
             tex_glow: png_texture(TEXTURE_FILES[0].1),
             tex_grades: GRADE_FILES.iter().map(|(g, b)| (*g, mipmapped_png(b))).collect(),
             tex_cursor: mipmapped_png(include_bytes!("../../assets/cursor/pointer.png")),
-            tex_white,
             fonts: Fonts::load(),
             post: PostFx::default(),
             bloom_enabled: true,
@@ -464,8 +453,6 @@ impl Gfx {
             tex_sphere: png_texture(TEXTURE_FILES[1].1),
             tex_spec: png_texture(TEXTURE_FILES[2].1),
             logo: crate::logo::LogoArt::upload(logo_art.join().expect("logo art")),
-            world: world3d::World3D::new(),
-            wall_rt: make_rt(1024, 408),
             capture: None,
             portrait: false,
         };
@@ -526,11 +513,6 @@ impl Gfx {
         use macroquad::camera::Camera;
         let n = self.scene_cam().matrix().transform_point3(vec3(p.x, p.y, 0.0));
         vec2(self.vw / 2.0 + n.x * self.vw / 2.0, self.vh / 2.0 + n.y * self.vh / 2.0)
-    }
-
-    /// Render pass of the scene target (for 3D cameras).
-    pub fn scene_pass(&self) -> Option<macroquad::texture::RenderPass> {
-        Some(self.targets.scene.render_pass.clone())
     }
 
     /// Size of the scene target in pixels.
@@ -616,15 +598,6 @@ impl Gfx {
         let c = vec2(self.vw / 2.0, self.vh / 2.0);
         let s = self.world_screen(p);
         c + (s - c) / self.cam_zoom - self.shake
-    }
-
-    /// Temporarily disable shake (for HUD layers that should stay put).
-    pub fn set_shake_enabled(&self, on: bool) {
-        let mut c = rt_cam(&self.targets.scene, self.vw, self.vh);
-        if on {
-            c.target -= self.shake;
-        }
-        set_camera(&c);
     }
 
     pub fn end_scene(&mut self) {

@@ -123,7 +123,6 @@ pub struct VizLayer {
 
 /// Tunnel ring spacing (world units) — one ring passes the paddle every beat.
 const RING_GAP: f32 = 1.6;
-const RINGS: usize = 22;
 /// Where sung words hang in the sky: depth and height above the court.
 const WORD_Z: f32 = 3.0;
 /// Centre height of the lyric block (rows spread around it, so nothing clips the top).
@@ -824,14 +823,6 @@ impl Viz {
             Viz::Slab(_) => flag(4),
             Viz::Goth(_) => hex(0xff4d5e),
             Viz::Split(_) => hex(0xb8f3ff),
-        }
-    }
-
-    pub fn color_amt(&self) -> f32 {
-        match self {
-            Viz::Slab(v) => v.color_amt,
-            Viz::Goth(v) => v.color_amt,
-            Viz::Split(v) => v.color_amt,
         }
     }
 

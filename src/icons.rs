@@ -13,19 +13,13 @@ pub enum Icon {
     Cross,
     Check,
     Plus,
-    Minus,
-    Trash,
     Search,
     Trophy,
     Board,
     Friends,
-    Player,
     Left,
     Right,
-    MusicOn,
-    MusicOff,
     Lock,
-    Star,
 }
 
 fn bytes(i: Icon) -> &'static [u8] {
@@ -35,19 +29,13 @@ fn bytes(i: Icon) -> &'static [u8] {
         Icon::Cross => include_bytes!("../assets/icons/cross.png"),
         Icon::Check => include_bytes!("../assets/icons/checkmark.png"),
         Icon::Plus => include_bytes!("../assets/icons/plus.png"),
-        Icon::Minus => include_bytes!("../assets/icons/minus.png"),
-        Icon::Trash => include_bytes!("../assets/icons/trashcan.png"),
         Icon::Search => include_bytes!("../assets/icons/zoom.png"),
         Icon::Trophy => include_bytes!("../assets/icons/trophy.png"),
         Icon::Board => include_bytes!("../assets/icons/leaderboardsComplex.png"),
         Icon::Friends => include_bytes!("../assets/icons/multiplayer.png"),
-        Icon::Player => include_bytes!("../assets/icons/singleplayer.png"),
         Icon::Left => include_bytes!("../assets/icons/left.png"),
         Icon::Right => include_bytes!("../assets/icons/right.png"),
-        Icon::MusicOn => include_bytes!("../assets/icons/musicOn.png"),
-        Icon::MusicOff => include_bytes!("../assets/icons/musicOff.png"),
         Icon::Lock => include_bytes!("../assets/icons/locked.png"),
-        Icon::Star => include_bytes!("../assets/icons/star.png"),
     }
 }
 
@@ -81,7 +69,7 @@ pub fn draw(i: Icon, c: Vec2, size: f32, color: Color) {
 mod tests {
     #[test]
     fn icons_are_square_pngs() {
-        for i in [super::Icon::Down, super::Icon::Cross, super::Icon::Board, super::Icon::Star] {
+        for i in [super::Icon::Down, super::Icon::Cross, super::Icon::Board, super::Icon::Lock] {
             let img = image::load_from_memory(super::bytes(i)).unwrap();
             assert_eq!((img.width(), img.height()), (100, 100), "{i:?}");
         }

@@ -131,7 +131,6 @@ struct Line {
     end: f64,
     words: Vec<Word>,
     mode: Mode,
-    sec: String,
 }
 
 fn load_lines(entry: &SongEntry) -> Vec<Line> {
@@ -155,7 +154,7 @@ fn load_lines(entry: &SongEntry) -> Vec<Line> {
                     _ => Mode::Type,
                 }
             };
-            lines.push(Line { t, end: e, words: Vec::new(), mode, sec });
+            lines.push(Line { t, end: e, words: Vec::new(), mode });
         }
         let line = lines.last_mut().unwrap();
         line.end = line.end.max(e);
