@@ -359,10 +359,12 @@ impl Scene for SettingsScene {
                 changed |= ui_.slider(g, "master", row(&mut y), "MASTER VOLUME", &mut s.master_volume, 0.0, 1.0, 0.05, &pct);
                 changed |= ui_.slider(g, "music", row(&mut y), "MUSIC", &mut s.music_volume, 0.0, 1.0, 0.05, &pct);
                 changed |= ui_.slider(g, "sfx", row(&mut y), "EFFECTS", &mut s.sfx_volume, 0.0, 1.0, 0.05, &pct);
-                changed |= ui_.toggle(g, "hits", row(&mut y), "HIT SOUNDS", &mut s.hit_sounds);
+                if crate::sfx::hit_sounds_available() {
+                    changed |= ui_.toggle(g, "hits", row(&mut y), "HIT SOUNDS", &mut s.hit_sounds);
+                }
                 let names: Vec<&str> = crate::sfx::HIT_PACKS.iter().map(|p| p.1).collect();
                 let mut pi = crate::sfx::hit_pack_index(&s.hit_pack);
-                if ui_.cycle(g, "hitpack", row(&mut y), "HIT SOUND PACK", &names, &mut pi) {
+                if crate::sfx::hit_sounds_available() && ui_.cycle(g, "hitpack", row(&mut y), "HIT SOUND PACK", &names, &mut pi) {
                     s.hit_pack = crate::sfx::HIT_PACKS[pi].0.to_string();
                     ctx.sfx.set_hit_pack(&s.hit_pack);
                     if self.preview_t <= 0.0 {

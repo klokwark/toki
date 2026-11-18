@@ -1568,7 +1568,7 @@ impl Scene for Editor {
                 for n in &self.notes {
                     if n.t > self.last_sched && n.t <= ahead && n.kind != NoteKind::Spike {
                         let s = if n.kind == NoteKind::Chain { Sfx::HitSoft } else { Sfx::Hit };
-                        ctx.sfx.play_at(&mut ctx.audio, s, 0.8, n.t);
+                        ctx.sfx.play_tool_at(&mut ctx.audio, s, 0.8, n.t);
                     }
                 }
             }

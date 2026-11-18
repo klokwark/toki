@@ -48,6 +48,19 @@ pub enum Sfx {
 
 const COUNT: usize = 32;
 
+/// Off until Toki has a proper sound pack: everything but the menu scroll tick and the Song
+/// Builder's tools (metronome, place / remove clicks; its note ticks go through `play_tool_at`).
+/// The slots, packs and every call stay, so a new pack only has to fill them and this list
+/// shrinks.
+pub fn silenced(s: Sfx) -> bool {
+    !matches!(s, Sfx::UiScroll | Sfx::Metro | Sfx::MetroAccent | Sfx::Place | Sfx::Remove)
+}
+
+/// The HIT SOUNDS settings (on/off, pack) only show while hit sounds can be heard.
+pub fn hit_sounds_available() -> bool {
+    !silenced(Sfx::Hit)
+}
+
 pub struct SfxBank {
     bufs: Vec<Option<Arc<SoundBuffer>>>,
     peaks: Vec<f32>,
@@ -522,6 +535,9 @@ impl SfxBank {
     /// chain balls, a SMASH (about a second). For the settings picker, right after `set_hit_pack`.
     #[allow(dead_code)] // API for the settings picker
     pub fn preview_pack(&self, audio: &Audio, vol: f32) {
+        if silenced(Sfx::Hit) {
+            return;
+        }
         if self.muted {
             return;
         }
@@ -558,6 +574,14 @@ impl SfxBank {
 
     /// Schedule at an exact music time (sample accurate). Returns a cancel id.
     pub fn play_at(&self, audio: &mut Audio, s: Sfx, vol: f32, at: f64) -> Option<u64> {
+        if silenced(s) {
+            return None;
+        }
+        self.play_tool_at(audio, s, vol, at)
+    }
+
+    /// `play_at` for a tool (the Song Builder's note ticks): plays even while `s` is silenced.
+    pub fn play_tool_at(&self, audio: &mut Audio, s: Sfx, vol: f32, at: f64) -> Option<u64> {
         if self.muted {
             return None;
         }
@@ -574,7 +598,7 @@ impl SfxBank {
     }
 
     pub fn play_ex(&self, audio: &Audio, s: Sfx, vol: f32, pan: f32, rate: f32) {
-        if self.muted {
+        if self.muted || silenced(s) {
             return;
         }
         if let Some(b) = self.buf_for(s) {
