@@ -1070,6 +1070,14 @@ where
                     .unwrap_or(0.0)
                     .clamp(0.0, 0.25);
                 let frames = data.len() / channels.max(1);
+                // Phones: the app is in the background. Silence, and the song doesn't move on
+                // (the game pauses it when it comes back).
+                if crate::mobile::app_paused() {
+                    for s in data.iter_mut() {
+                        *s = T::EQUILIBRIUM;
+                    }
+                    return;
+                }
                 if std::env::var("TOKI_AUDIO_DEBUG").is_ok() {
                     elog!("[audio] callback frames {frames} latency {:.1} ms", latency * 1000.0);
                 }

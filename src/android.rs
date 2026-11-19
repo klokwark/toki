@@ -36,6 +36,12 @@ pub fn init() {
     }
 }
 
+/// `MainActivity.tokiPaused(boolean)`: the activity was paused / resumed.
+#[no_mangle]
+pub extern "C" fn Java_com_klokwark_toki_MainActivity_tokiPaused(_env: *mut ndk_sys::JNIEnv, _class: ndk_sys::jclass, paused: ndk_sys::jboolean) {
+    crate::mobile::set_app_paused(paused != 0);
+}
+
 /// `MainActivity.tokiOpenFile(String path)`.
 #[no_mangle]
 pub extern "C" fn Java_com_klokwark_toki_MainActivity_tokiOpenFile(env: *mut ndk_sys::JNIEnv, _class: ndk_sys::jclass, path: ndk_sys::jstring) {

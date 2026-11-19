@@ -73,7 +73,9 @@ impl Scene for Calibrate {
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.flash = (self.flash - ctx.dt * 4.0).max(0.0);
-        let tap = is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::J) || is_key_pressed(KeyCode::K);
+        // Phones: a finger anywhere above the buttons (the raw touch, not the delayed menu tap).
+        let touch = crate::mobile::active() && macroquad::input::is_mouse_button_pressed(MouseButton::Left) && ctx.gfx.mouse().y < ctx.gfx.vh * 0.75;
+        let tap = is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::J) || is_key_pressed(KeyCode::K) || touch;
         if tap {
             if let Some(t) = ctx.audio.music_time() {
                 // Loop wraps every BEATS beats; fold to the nearest beat.
@@ -108,7 +110,8 @@ impl Scene for Calibrate {
     fn draw(&mut self, ctx: &mut Ctx) {
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         let acc = ctx.stage.accent;
-        super::screen_title(ctx, 120.0, 150.0, "CALIBRATE", "TAP SPACE ON EVERY CLICK");
+        let how = if crate::mobile::active() { "TAP THE SCREEN ON EVERY CLICK" } else { "TAP SPACE ON EVERY CLICK" };
+        super::screen_title(ctx, 120.0, 150.0, "CALIBRATE", how);
         let g = &ctx.gfx;
         // Beat ring (drawn with the CURRENT offset applied, so you can check visual sync too).
         let t = ctx.audio.music_time().unwrap_or(0.0) - ctx.settings.audio_offset_ms as f64 / 1000.0;

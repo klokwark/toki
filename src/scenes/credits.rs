@@ -91,6 +91,9 @@ impl Credits {
 }
 
 impl Scene for Credits {
+    fn mobile_ui(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "credits"
     }
@@ -142,12 +145,15 @@ impl Scene for Credits {
             // Fade near the edges.
             let a = clamp01(mid / 160.0).min(clamp01((vh - mid) / 160.0));
             if mid > -200.0 && mid < vh + 200.0 && a > 0.0 {
+                // Phones (phone canvas): a bit bigger, and every line fits the width.
+                let ph = if g.mobile_ui { 1.25 } else { 1.0 };
+                let fit = |f: F, s: &str, size: f32, tr: f32| draw::fit(g, f, s, size, tr, vw - 56.0);
                 match l {
-                    Line::Logo => crate::logo::draw_logo(g, 0, vec2(cx, mid), 0.55, 1.0, ctx.time, beat.pulse, acc, acc2),
-                    Line::Head(s) => draw::text_t(g, F::UiBold, s, cx, mid, 16.0, 0.5, alpha(acc, a), Align::Center),
-                    Line::Big(s) => draw::text_stroke(g, F::Hero, s, cx, mid, 64.0, 0.02, alpha(WHITE, a), alpha(scale_rgb(acc, 0.3), a), 2.5, Align::Center),
-                    Line::Text(s) => draw::text_t(g, F::UiSemi, s, cx, mid, 26.0, 0.04, alpha(TEXT, a), Align::Center),
-                    Line::Small(s) => draw::text_t(g, F::Ui, s, cx, mid, 16.0, 0.08, alpha(TEXT_DIM, a), Align::Center),
+                    Line::Logo => crate::logo::draw_logo(g, 0, vec2(cx, mid), if g.mobile_ui { 0.42 } else { 0.55 }, 1.0, ctx.time, beat.pulse, acc, acc2),
+                    Line::Head(s) => draw::text_t(g, F::UiBold, &fit(F::UiBold, s, 16.0 * ph, 0.5), cx, mid, 16.0 * ph, 0.5, alpha(acc, a), Align::Center),
+                    Line::Big(s) => draw::text_stroke(g, F::Hero, &fit(F::Hero, s, 64.0, 0.02), cx, mid, 64.0, 0.02, alpha(WHITE, a), alpha(scale_rgb(acc, 0.3), a), 2.5, Align::Center),
+                    Line::Text(s) => draw::text_t(g, F::UiSemi, &fit(F::UiSemi, s, 26.0, 0.04), cx, mid, 26.0, 0.04, alpha(TEXT, a), Align::Center),
+                    Line::Small(s) => draw::text_t(g, F::Ui, &fit(F::Ui, s, 16.0 * ph, 0.08), cx, mid, 16.0 * ph, 0.08, alpha(TEXT_DIM, a), Align::Center),
                     Line::Gap(_) => {}
                 }
             }

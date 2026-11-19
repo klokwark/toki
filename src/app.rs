@@ -39,6 +39,8 @@ pub trait Scene {
     fn portrait_split(&self) -> Option<(f32, f32)> {
         crate::mobile::split_for(self.name())
     }
+    /// Phones: the app was in the background (the song should wait in its pause menu).
+    fn app_resumed(&mut self, _ctx: &mut Ctx) {}
     /// Phones: this screen has its own touch layout (drawn on the phone canvas, Gfx::mobile_ui;
     /// building blocks in scenes/mui.rs).
     fn mobile_ui(&self) -> bool {

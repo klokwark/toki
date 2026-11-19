@@ -57,6 +57,9 @@ fn smooth01(x: f32) -> f32 {
 }
 
 impl Scene for Intro {
+    fn mobile_ui(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "intro"
     }
@@ -97,11 +100,13 @@ impl Scene for Intro {
 
         // ---- photosensitivity warning
         let a = self.card(WARNING);
+        // Phones (phone canvas): full width, bigger type.
+        let phone = g.mobile_ui;
         if a > 0.0 {
-            let w = 1180.0f32.min(vw - 160.0);
+            let w = if phone { vw - 56.0 } else { 1180.0f32.min(vw - 160.0) };
             let x0 = vw / 2.0 - w / 2.0;
-            let size = 24.0;
-            let lh = 36.0;
+            let size = if phone { if vh > vw { 25.0 } else { 21.0 } } else { 24.0 };
+            let lh = size * 1.48;
             let mut lines: Vec<(String, bool)> = Vec::new();
             for (i, p) in WARNING_TEXT.iter().enumerate() {
                 if i > 0 {
@@ -122,7 +127,9 @@ impl Scene for Intro {
             draw_rectangle(c.x - 2.5, c.y - 12.0, 5.0, 22.0, alpha(AMBER, a));
             draw::disc(c + vec2(0.0, 17.0), 3.2, alpha(AMBER, a), 12);
             y += 64.0;
-            draw::text_t(g, F::Hero, "PHOTOSENSITIVITY WARNING", vw / 2.0, y + 30.0, 40.0, 0.06, alpha(WHITE, a), Align::Center);
+            let tsize = if phone { 44.0 } else { 40.0 };
+            let title = draw::fit(g, F::Hero, "PHOTOSENSITIVITY WARNING", tsize, 0.06, w);
+            draw::text_t(g, F::Hero, &title, vw / 2.0, y + 30.0, tsize, 0.06, alpha(WHITE, a), Align::Center);
             y += 60.0 + lh;
             for (l, hi) in &lines {
                 if !l.is_empty() {
@@ -139,14 +146,22 @@ impl Scene for Intro {
             let k = self.t - MOUSE.0;
             let sway = (k * 1.6).sin() * 70.0;
             let c = vec2(vw / 2.0 + sway, vh * 0.40);
-            mouse_icon(c, 1.0, a, acc);
+            if !phone {
+                mouse_icon(c, 1.0, a, acc);
+            }
             // the paddle it moves, mirrored under it
             let py = vh * 0.40 + 150.0;
             draw::skew(Rect::new(vw / 2.0 - 260.0, py + 8.0, 520.0, 3.0), 3.0, alpha(WHITE, 0.10 * a));
             draw::skew(Rect::new(c.x - 70.0, py, 140.0, 16.0), 6.0, alpha(acc, a));
             draw::glow(g, vec2(c.x, py + 8.0), 90.0, alpha(acc, 0.25 * a));
-            draw::text_t(g, F::Hero, "BEST PLAYED WITH A MOUSE", vw / 2.0, vh * 0.40 + 250.0, 48.0, 0.05, alpha(WHITE, a), Align::Center);
-            draw::text_t(g, F::UiSemi, "The paddle follows it one to one. Keyboard and controllers work too.", vw / 2.0, vh * 0.40 + 300.0, 22.0, 0.0, alpha(TEXT_DIM, a), Align::Center);
+            let (head, sub) = if phone {
+                ("MADE FOR YOUR THUMBS", "Slide to move the paddle, tap to bounce.")
+            } else {
+                ("BEST PLAYED WITH A MOUSE", "The paddle follows it one to one. Keyboard and controllers work too.")
+            };
+            let hs = draw::fit(g, F::Hero, head, 48.0, 0.05, vw - 56.0);
+            draw::text_t(g, F::Hero, &hs, vw / 2.0, vh * 0.40 + 250.0, 48.0, 0.05, alpha(WHITE, a), Align::Center);
+            draw::text_t(g, F::UiSemi, sub, vw / 2.0, vh * 0.40 + 300.0, 22.0, 0.0, alpha(TEXT_DIM, a), Align::Center);
         }
 
         // ---- best with headphones
@@ -155,13 +170,19 @@ impl Scene for Intro {
             let k = self.t - HEADPHONES.0;
             let c = vec2(vw / 2.0, vh * 0.40);
             headphones_icon(c, a, acc, k);
-            draw::text_t(g, F::Hero, "BEST WITH HEADPHONES", vw / 2.0, vh * 0.40 + 250.0, 48.0, 0.05, alpha(WHITE, a), Align::Center);
-            draw::text_t(g, F::UiSemi, "Every ball lands on the beat. You'll hear it before you see it.", vw / 2.0, vh * 0.40 + 300.0, 22.0, 0.0, alpha(TEXT_DIM, a), Align::Center);
+            let hs = draw::fit(g, F::Hero, "BEST WITH HEADPHONES", 48.0, 0.05, vw - 56.0);
+            draw::text_t(g, F::Hero, &hs, vw / 2.0, vh * 0.40 + 250.0, 48.0, 0.05, alpha(WHITE, a), Align::Center);
+            let sub = draw::fit(g, F::UiSemi, "Every ball lands on the beat. You'll hear it before you see it.", 22.0, 0.0, vw - 56.0);
+            draw::text_t(g, F::UiSemi, &sub, vw / 2.0, vh * 0.40 + 300.0, 22.0, 0.0, alpha(TEXT_DIM, a), Align::Center);
         }
 
         // ---- skip hint
         if self.skip_t.is_none() && self.t >= SKIP_AFTER {
             let ha = clamp01((self.t - SKIP_AFTER) / 0.5) * 0.7 * (1.0 - clamp01((self.t - (TOTAL - 1.0)) / 0.6));
+            if phone {
+                draw::text_t(g, F::UiBold, "TAP TO SKIP", vw / 2.0, vh - 60.0, 22.0, 0.2, alpha(TEXT_DIM, ha), Align::Center);
+                return;
+            }
             let label = "SKIP";
             let lw = draw::measure(g, F::UiBold, label, 20.0, 0.16);
             let kw = draw::keycap_width(g, "SPACE", 20.0);

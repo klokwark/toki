@@ -4,6 +4,8 @@
 
     /** Rust (src/android.rs): a level another app handed over, copied into the cache. */
     static native void tokiOpenFile(String path);
+    /** Rust: the app went to / came back from the background (audio silent, song paused). */
+    static native void tokiPaused(boolean paused);
 
     /** Where people put .toki files: Android/media/com.klokwark.toki/Levels (file managers
      *  and USB reach it; the app needs no storage permission for it). */

@@ -28,6 +28,30 @@ pub fn active() -> bool {
     cfg!(debug_assertions) && *ON.get_or_init(|| std::env::var("TOKI_MOBILE").is_ok_and(|v| v == "1"))
 }
 
+static APP_PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WAS_PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Phones: the app went to the background (another app, the home screen, the screen off).
+/// Called by the activity (src/android.rs); the audio goes silent at once, even though no
+/// frames run until it comes back.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn set_app_paused(on: bool) {
+    use std::sync::atomic::Ordering::SeqCst;
+    APP_PAUSED.store(on, SeqCst);
+    if on {
+        WAS_PAUSED.store(true, SeqCst);
+    }
+}
+
+pub fn app_paused() -> bool {
+    APP_PAUSED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Back from the background since the last call? (The song then waits in its pause menu.)
+pub fn take_was_paused() -> bool {
+    WAS_PAUSED.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Portrait screen (taller than wide)?
 pub fn portrait() -> bool {
     screen_height() > screen_width()
@@ -194,12 +218,14 @@ struct Finger {
 }
 
 fn fingers(g: &crate::gfx::Gfx) -> Vec<Finger> {
-    let to_v = |p: Vec2| vec2(p.x / screen_width() * g.vw, p.y / screen_height() * g.vh);
+    // Touches arrive in physical pixels (the mouse in logical ones): divide by the DPI scale.
+    let dpi = screen_dpi_scale().max(0.01);
+    let to_v = |p: Vec2| vec2(p.x / dpi / screen_width() * g.vw, p.y / dpi / screen_height() * g.vh);
     if cfg!(target_os = "android") {
         return touches().into_iter().map(|t| Finger { id: t.id, pos: to_v(t.position), phase: t.phase }).collect();
     }
-    // Desktop stand-in: the mouse is one finger.
-    let pos = to_v(mouse_position().into());
+    // Desktop stand-in: the mouse is one finger (already logical: undo the division).
+    let pos = to_v(Vec2::from(mouse_position()) * dpi);
     let phase = if is_mouse_button_pressed(MouseButton::Left) {
         TouchPhase::Started
     } else if is_mouse_button_released(MouseButton::Left) {
@@ -254,9 +280,9 @@ pub fn bounce_button(vw: f32, vh: f32, right: bool) -> (Vec2, f32) {
     (vec2(x0 + half / 2.0, vh - 230.0), 150.0)
 }
 
-/// Pause button (top centre: the corners hold the song and the score).
-pub fn pause_rect(vw: f32) -> Rect {
-    Rect::new(vw / 2.0 - 44.0, 22.0, 88.0, 88.0)
+/// Pause button (top left; the phone HUD has the score in the middle, the combo right).
+pub fn pause_rect(_vw: f32) -> Rect {
+    Rect::new(30.0, 30.0, 108.0, 108.0)
 }
 
 /// How far the bottom HUD (timing bar, life, drive) moves up: upright just above the slider,
@@ -315,54 +341,85 @@ impl Controls {
         self.flash = (self.flash - dt * 5.0).max(0.0);
     }
 
-    /// The slider and the pause button. `paddle`: where the paddle is.
+    /// The slider, BOUNCE (sideways) and the pause button. `paddle`: where the paddle is.
     pub fn draw(&self, g: &crate::gfx::Gfx, paddle: f32, acc: Color, k: f32, right: bool) {
         use crate::gfx::draw::{self, Align, F};
         use crate::ui::theme::*;
         let (track, _) = slider_rect(g.vw, g.vh, right);
+        let lit = self.lit;
+
+        // BOUNCE (sideways): a big round button; it dips and rings when tapped.
         if g.vw > g.vh {
-            // BOUNCE: the other half is the button; this is where to put the thumb.
             let (c, rad) = bounce_button(g.vw, g.vh, right);
             let f = self.flash;
+            let r = rad * (1.0 - 0.06 * f);
             g.additive(true);
-            draw::glow_ellipse_raw(g, c, rad * 2.2, rad * 2.2, alpha(acc, (0.12 + 0.35 * f) * k));
+            draw::glow_ellipse_raw(g, c, rad * 2.4, rad * 2.4, alpha(acc, (0.10 + 0.4 * f) * k));
             g.additive(false);
-            draw_circle(c.x, c.y, rad * (1.0 - 0.05 * f), alpha(mix(BG0, acc, 0.15 + 0.5 * f), 0.55 * k));
-            draw_circle_lines(c.x, c.y, rad, 4.0, alpha(mix(acc, WHITE, 0.3 * f), (0.7 + 0.3 * f) * k));
-            draw::text_t(g, F::Hero, "BOUNCE", c.x, c.y + 4.0, 44.0, 0.02, alpha(WHITE, (0.75 + 0.25 * f) * k), Align::Center);
+            draw_circle(c.x, c.y + 8.0, r, alpha(BLACK, 0.35 * k));
+            draw_circle(c.x, c.y, r, alpha(mix(BG0, acc, 0.12 + 0.45 * f), 0.72 * k));
+            draw_circle(c.x, c.y - r * 0.18, r * 0.78, alpha(WHITE, (0.04 + 0.08 * f) * k));
+            draw_circle_lines(c.x, c.y, r, 5.0, alpha(mix(acc, WHITE, 0.35 * f), (0.8 + 0.2 * f) * k));
+            draw_circle_lines(c.x, c.y, r * 0.86, 1.5, alpha(acc, 0.35 * k));
+            if f > 0.0 {
+                let ring = r * (1.0 + (1.0 - f) * 0.5);
+                draw_circle_lines(c.x, c.y, ring, 3.0, alpha(acc, f * 0.8 * k));
+            }
+            // An up chevron over the word.
+            let cy = c.y - 34.0;
+            draw::poly(&[vec2(c.x - 30.0, cy + 12.0), vec2(c.x, cy - 16.0), vec2(c.x + 30.0, cy + 12.0), vec2(c.x + 30.0, cy + 24.0), vec2(c.x, cy - 4.0), vec2(c.x - 30.0, cy + 24.0)], alpha(WHITE, 0.9 * k));
+            draw::text_t(g, F::Hero, "BOUNCE", c.x, c.y + 34.0, 40.0, 0.04, alpha(WHITE, k), Align::Center);
         }
+
+        // Slider: a glass pill with ticks; the thumb is a glowing knob that sits where the
+        // paddle is and grows under the thumb.
         let cy = track.y + track.h / 2.0;
-        // Track: a rail with end caps.
-        draw::chamfer(track, 18.0, alpha(BG0, (0.45 + 0.2 * self.lit) * k));
-        draw::chamfer_line(track, 18.0, 2.0, alpha(mix(LINE, acc, 0.4 + 0.6 * self.lit), (0.7 + 0.3 * self.lit) * k));
-        let rail = Rect::new(track.x + 40.0, cy - 3.0, track.w - 80.0, 6.0);
-        draw_rectangle(rail.x, rail.y, rail.w, rail.h, alpha(WHITE, 0.14 * k));
+        let rad = track.h / 2.0;
+        let pill = |r: Rect, col: Color| {
+            let rr = r.h / 2.0;
+            draw_rectangle(r.x + rr, r.y, r.w - 2.0 * rr, r.h, col);
+            draw_circle(r.x + rr, r.y + rr, rr, col);
+            draw_circle(r.x + r.w - rr, r.y + rr, rr, col);
+        };
+        pill(Rect::new(track.x, track.y + 6.0, track.w, track.h), alpha(BLACK, 0.3 * k));
+        pill(track, alpha(BG0, (0.55 + 0.15 * lit) * k));
+        pill(Rect::new(track.x + 3.0, track.y + 3.0, track.w - 6.0, track.h * 0.45), alpha(WHITE, 0.04 * k));
+        let x0 = track.x + rad;
+        let x1 = track.x + track.w - rad;
+        draw_rectangle(x0, cy - 2.0, x1 - x0, 4.0, alpha(WHITE, 0.12 * k));
         for i in 0..=8 {
-            let x = rail.x + rail.w * i as f32 / 8.0;
-            let h = if i % 4 == 0 { 26.0 } else { 14.0 };
-            draw_rectangle(x - 1.5, cy - h / 2.0, 3.0, h, alpha(WHITE, (if i == 4 { 0.35 } else { 0.18 }) * k));
+            let x = x0 + (x1 - x0) * i as f32 / 8.0;
+            let h = if i == 4 { 30.0 } else if i % 2 == 0 { 18.0 } else { 10.0 };
+            draw_rectangle(x - 1.5, cy - h / 2.0, 3.0, h, alpha(WHITE, (if i == 4 { 0.32 } else { 0.16 }) * k));
         }
-        // Thumb at the paddle.
+        // Arrows at the ends.
+        for (side, x) in [(-1.0f32, track.x + 30.0), (1.0, track.x + track.w - 30.0)] {
+            draw::poly(&[vec2(x + side * 10.0, cy), vec2(x - side * 6.0, cy - 12.0), vec2(x - side * 6.0, cy + 12.0)], alpha(WHITE, (0.25 + 0.2 * lit) * k));
+        }
         let x = track.x + (paddle.clamp(-1.0, 1.0) + 1.0) / 2.0 * track.w;
-        let x = x.clamp(rail.x, rail.x + rail.w);
-        let tw = 120.0 + 16.0 * self.lit;
-        let th = track.h - 22.0;
-        let thumb = Rect::new(x - tw / 2.0, cy - th / 2.0, tw, th);
-        if self.lit > 0.02 {
-            g.additive(true);
-            draw::glow_ellipse_raw(g, vec2(x, cy), tw * 1.4, th * 1.6, alpha(acc, 0.35 * self.lit * k));
-            g.additive(false);
+        let x = x.clamp(x0, x1);
+        // Lit part of the track up to the knob, from the centre.
+        let (a, b) = if x > (x0 + x1) / 2.0 { ((x0 + x1) / 2.0, x) } else { (x, (x0 + x1) / 2.0) };
+        draw_rectangle(a, cy - 3.0, b - a, 6.0, alpha(acc, (0.35 + 0.4 * lit) * k));
+        let kr = rad * (0.78 + 0.12 * lit);
+        g.additive(true);
+        draw::glow_ellipse_raw(g, vec2(x, cy), kr * 4.0, kr * 3.0, alpha(acc, (0.18 + 0.4 * lit) * k));
+        g.additive(false);
+        draw_circle(x, cy + 4.0, kr, alpha(BLACK, 0.3 * k));
+        draw_circle(x, cy, kr, alpha(mix(acc, WHITE, 0.15 + 0.25 * lit), k));
+        draw_circle(x, cy - kr * 0.25, kr * 0.62, alpha(WHITE, 0.22 * k));
+        draw_circle_lines(x, cy, kr, 3.0, alpha(WHITE, (0.6 + 0.4 * lit) * k));
+        for dx in [-12.0f32, 0.0, 12.0] {
+            draw_rectangle(x + dx - 2.0, cy - kr * 0.32, 4.0, kr * 0.64, alpha(BG0, 0.6 * k));
         }
-        draw::chamfer(thumb, 14.0, alpha(mix(acc, WHITE, 0.2 + 0.3 * self.lit), (0.75 + 0.25 * self.lit) * k));
-        for dx in [-14.0f32, 0.0, 14.0] {
-            draw_rectangle(x + dx - 2.0, cy - th * 0.22, 4.0, th * 0.44, alpha(BG0, 0.55 * k));
-        }
-        // Pause.
+
+        // Pause: a round glass button, top left.
         let p = pause_rect(g.vw);
-        draw::chamfer(p, 14.0, alpha(BG0, 0.5 * k));
-        draw::chamfer_line(p, 14.0, 2.0, alpha(WHITE, 0.35 * k));
-        for dx in [-12.0f32, 12.0] {
-            draw_rectangle(p.x + p.w / 2.0 + dx - 5.0, p.y + 28.0, 10.0, p.h - 56.0, alpha(WHITE, 0.85 * k));
+        let pc = p.center();
+        draw_circle(pc.x, pc.y, p.w / 2.0, alpha(BG0, 0.55 * k));
+        draw_circle_lines(pc.x, pc.y, p.w / 2.0, 3.0, alpha(WHITE, 0.4 * k));
+        for dx in [-11.0f32, 11.0] {
+            draw_rectangle(pc.x + dx - 5.5, pc.y - 20.0, 11.0, 40.0, alpha(WHITE, 0.9 * k));
         }
     }
 }

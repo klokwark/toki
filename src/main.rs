@@ -643,6 +643,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
 
         // Phones held upright: menus show their landscape layout as two stacked columns.
         if mobile::active() {
+            if mobile::take_was_paused() {
+                scene.app_resumed(&mut ctx);
+            }
             ctx.gfx.mobile_ui = scene.mobile_ui();
             ctx.gfx.set_split(if mobile::portrait() && !ctx.gfx.mobile_ui { scene.portrait_split() } else { None });
         }

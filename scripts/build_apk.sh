@@ -43,7 +43,7 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC/$TARGET$API-clang"
 RUSTC_WRAPPER="$PWD/scripts/android/rustc-cdylib.sh" cargo build --release --target "$TARGET" --bin toki
 SO=$(ls -t target/$TARGET/release/deps/libtoki-*.so | head -1)
 "$TC/llvm-strip" --strip-unneeded -o "$WORK/apk/lib/arm64-v8a/libtoki.so" "$SO"
-for sym in Java_quad_1native_QuadNative_activityOnCreate Java_com_klokwark_toki_MainActivity_tokiOpenFile quad_main; do
+for sym in Java_quad_1native_QuadNative_activityOnCreate Java_com_klokwark_toki_MainActivity_tokiOpenFile Java_com_klokwark_toki_MainActivity_tokiPaused quad_main; do
   "$TC/llvm-nm" -D --defined-only "$WORK/apk/lib/arm64-v8a/libtoki.so" | grep -q " $sym$" || { echo "libtoki.so doesn't export $sym" >&2; exit 1; }
 done
 
@@ -60,7 +60,8 @@ inject = {
     "IMPORTS": "import java.io.File;\nimport java.io.FileOutputStream;\nimport java.io.InputStream;\nimport java.io.OutputStream;\nimport android.net.Uri;\nimport android.view.DisplayCutout;\nimport android.view.WindowInsetsController;\n",
     "MAIN_ACTIVITY_BODY": open("scripts/android/toki_activity.java").read(),
     "MAIN_ACTIVITY_ON_CREATE": "        tokiHandleIntent(getIntent());\n",
-    "MAIN_ACTIVITY_ON_RESUME": "        tokiImmersive();\n",
+    "MAIN_ACTIVITY_ON_RESUME": "        tokiPaused(false);\n        tokiImmersive();\n",
+    "MAIN_ACTIVITY_ON_PAUSE": "        tokiPaused(true);\n",
     "RESIZING_LAYOUT_ON_APPLY_WINDOW_INSETS": open("scripts/android/toki_insets.java").read(),
 }
 act = open(os.path.join(src, "MainActivity.java")).read()
@@ -72,6 +73,10 @@ patches = [
     # Folders for Rust, screen on, full screen: before the game starts.
     ("        QuadNative.activityOnCreate(this);\n",
      "        tokiEnv();\n        getWindow().addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON);\n        tokiImmersive();\n        QuadNative.activityOnCreate(this);\n"),
+    # Volume keys belong to Android (the game's own keys go to the game); music stream.
+    ("    public boolean onKey(View v, int keyCode, KeyEvent event) {\n",
+     "    public boolean onKey(View v, int keyCode, KeyEvent event) {\n        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) {\n            return false;\n        }\n"),
+    ("        tokiEnv();\n", "        tokiEnv();\n        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);\n"),
     # Back (button or gesture) is Esc in the game: pause, back to the previous screen.
     ("QuadNative.surfaceOnKeyDown(keyCode);", "QuadNative.surfaceOnKeyDown(keyCode == KeyEvent.KEYCODE_BACK ? KeyEvent.KEYCODE_ESCAPE : keyCode);"),
     ("QuadNative.surfaceOnKeyUp(keyCode);", "QuadNative.surfaceOnKeyUp(keyCode == KeyEvent.KEYCODE_BACK ? KeyEvent.KEYCODE_ESCAPE : keyCode);"),

@@ -1630,6 +1630,60 @@ impl Game {
         }
     }
 
+    /// Phones: score in the middle, combo on the right, the pause button on the left (drawn
+    /// by the touch controls), slim LIFE and DRIVE bars under the score. Big, clean, nothing at
+    /// the bottom (the slider and BOUNCE live there).
+    fn draw_phone_hud(&self, ctx: &Ctx, tj: f64, acc: Color, hk: f32) {
+        let g = &ctx.gfx;
+        let (vw, vh) = (g.vw, g.vh);
+        let port = vh > vw;
+        let k = hk;
+        if k <= 0.01 {
+            return;
+        }
+        let drop = (1.0 - k) * -160.0;
+        let y0 = 34.0 + drop;
+        // Score + accuracy.
+        let score = crate::online::types::thousands(self.shown_score as u64);
+        let ss = if port { 84.0 } else { 70.0 };
+        let bump = 1.0 + self.combo_bump.x * 0.006;
+        draw::text_stroke(g, F::HeroB, &score, vw / 2.0, y0 + 46.0, ss * bump, 0.02, alpha(WHITE, k), alpha(BG0, 0.6 * k), 3.0, Align::Center);
+        draw::text_t(g, F::UiBold, &format!("{:.2}%", self.accuracy() * 100.0), vw / 2.0, y0 + 46.0 + ss * 0.62, 26.0, 0.12, alpha(TEXT, 0.85 * k), Align::Center);
+        // Combo (right).
+        let cx = vw - 44.0;
+        let cs = if port { 76.0 } else { 66.0 };
+        draw::text_stroke(g, F::HeroB, &self.combo.to_string(), cx, y0 + 40.0, cs * (1.0 + self.combo_bump.x * 0.01), 0.0, alpha(if self.combo >= 50 { acc } else { WHITE }, k), alpha(BG0, 0.6 * k), 3.0, Align::Right);
+        draw::text_t(g, F::UiBold, "COMBO", cx, y0 + 40.0 + cs * 0.6, 20.0, 0.3, alpha(TEXT_DIM, k), Align::Right);
+        // LIFE and DRIVE, slim, under the score.
+        let bw = (vw - 2.0 * 220.0).min(600.0);
+        let by = y0 + 46.0 + ss * 0.62 + 34.0;
+        let segs = 24;
+        let low = self.shown_health < 0.3;
+        for i in 0..segs {
+            let x = vw / 2.0 - bw / 2.0 + i as f32 * bw / segs as f32;
+            let filled = (i as f32 + 0.5) / segs as f32 <= self.shown_health;
+            let col = if low { mix(CORAL, WHITE, 0.3 * (ctx.time * 10.0).sin().max(0.0)) } else { brighten(acc, 0.2) };
+            draw_rectangle(x + 2.0, by, bw / segs as f32 - 4.0, 12.0, if filled { alpha(col, k) } else { alpha(WHITE, 0.1 * k) });
+        }
+        let od = tj < self.od_until;
+        let ofill = if od { ((self.od_until - tj) / (self.beat_len * 16.0)).clamp(0.0, 1.0) as f32 } else { self.od };
+        draw_rectangle(vw / 2.0 - bw / 2.0, by + 20.0, bw, 5.0, alpha(WHITE, 0.08 * k));
+        draw_rectangle(vw / 2.0 - bw / 2.0, by + 20.0, bw * ofill, 5.0, alpha(if od { AMBER } else { mix(AMBER, BG0, 0.3) }, k));
+        if od {
+            draw::text_t(g, F::UiBold, "DRIVE", vw / 2.0, by + 46.0, 18.0, 0.3, alpha(AMBER, k), Align::Center);
+        }
+    }
+
+    /// Into the pause menu (music held, muffled).
+    fn pause(&mut self, ctx: &mut Ctx) {
+        self.phase = Phase::Paused;
+        self.pause_sel = 0;
+        if self.started {
+            ctx.audio.pause_music(true);
+        }
+        ctx.audio.set_lowpass(500.0, 0.2);
+    }
+
     /// Where the bot aims relative to a note: mostly dead centre, sometimes a little off.
     fn bot_offset(&self, i: usize) -> f32 {
         let h = hash01(i as u64, 77);
@@ -2270,6 +2324,11 @@ impl Scene for Game {
     fn name(&self) -> &'static str {
         "game"
     }
+    fn app_resumed(&mut self, ctx: &mut Ctx) {
+        if self.phase == Phase::Playing {
+            self.pause(ctx);
+        }
+    }
     fn mobile_ui(&self) -> bool {
         // Phones: Settings from the pause menu uses its touch layout.
         self.phase == Phase::Paused && self.settings.is_some()
@@ -2463,12 +2522,7 @@ impl Scene for Game {
         }
         // Esc always pauses, whatever the bindings say (phones: back, or the pause button).
         if is_key_pressed(KeyCode::Escape) || crate::keybinds::pressed(&ctx.settings, Action::Pause) || self.touch.pause {
-            self.phase = Phase::Paused;
-            self.pause_sel = 0;
-            if self.started {
-                ctx.audio.pause_music(true);
-            }
-            ctx.audio.set_lowpass(500.0, 0.2);
+            self.pause(ctx);
             ctx.play(Sfx::UiBack);
             return None;
         }
@@ -3415,91 +3469,97 @@ impl Scene for Game {
         }
         draw::sparkle(vec2(vw * prog, 2.0), 12.0, ctx.time * 2.0, alpha(WHITE, hk));
 
-        // ---- song card (top-left)
-        let sl = (1.0 - hk) * -560.0;
-        if let Some(c) = &cover {
-            draw_rectangle(36.0 + sl, 30.0, 92.0, 92.0, WHITE);
-            draw_texture_ex(c, 39.0 + sl, 33.0, WHITE, DrawTextureParams { dest_size: Some(vec2(86.0, 86.0)), ..Default::default() });
-        }
         let sk = self.skin;
         let skinned = self.viz.as_ref().is_some_and(|v| v.skin().is_some());
-        let tsize = if skinned { 28.0 } else { 34.0 };
-        let title = draw::fit(g, sk.title, &self.entry.meta.title.to_uppercase(), tsize, 0.0, 480.0);
-        draw::text_t(g, sk.title, &title, 148.0 + sl, 58.0, tsize, 0.0, if skinned { sk.top } else { WHITE }, Align::Left);
-        let label = if self.tutorial { "TUTORIAL".to_string() } else { self.diff.name().to_string() };
-        let pw = draw::measure(g, F::HeroB, &label, 18.0, 0.04) + 34.0;
-        draw::skew(Rect::new(148.0 + sl, 84.0, pw, 30.0), 8.0, self.diff.color());
-        draw::text_t(g, F::HeroB, &label, 148.0 + sl + pw / 2.0 + 4.0, 99.0, 18.0, 0.04, BG0, Align::Center);
-        let practice = (self.mods.practice > 0).then(|| if self.mods.practice == 100 { "PRACTICE".to_string() } else { format!("PRACTICE {}%", self.mods.practice) });
-        let mut mods: Vec<String> = [(self.mods.auto, "AUTO"), (self.mods.no_fail && practice.is_none(), "NO FAIL"), (self.mods.mirror, "MIRROR")].iter().filter(|m| m.0).map(|m| m.1.to_string()).collect();
-        if let Some(p) = practice {
-            mods.insert(0, p);
-        }
-        if !mods.is_empty() {
-            draw::text_t(g, F::UiBold, &mods.join("  ·  "), 148.0 + sl + pw + 16.0, 99.0, 14.0, 0.2, AMBER, Align::Left);
-        }
+        // Phones: their own HUD along the top (the slider and BOUNCE own the bottom).
+        if crate::mobile::active() {
+            self.draw_phone_hud(ctx, tj, acc, hk);
+        } else {
+            // ---- song card (top-left)
+            let sl = (1.0 - hk) * -560.0;
+            if let Some(c) = &cover {
+                draw_rectangle(36.0 + sl, 30.0, 92.0, 92.0, WHITE);
+                draw_texture_ex(c, 39.0 + sl, 33.0, WHITE, DrawTextureParams { dest_size: Some(vec2(86.0, 86.0)), ..Default::default() });
+            }
+            let tsize = if skinned { 28.0 } else { 34.0 };
+            let title = draw::fit(g, sk.title, &self.entry.meta.title.to_uppercase(), tsize, 0.0, 480.0);
+            draw::text_t(g, sk.title, &title, 148.0 + sl, 58.0, tsize, 0.0, if skinned { sk.top } else { WHITE }, Align::Left);
+            let label = if self.tutorial { "TUTORIAL".to_string() } else { self.diff.name().to_string() };
+            let pw = draw::measure(g, F::HeroB, &label, 18.0, 0.04) + 34.0;
+            draw::skew(Rect::new(148.0 + sl, 84.0, pw, 30.0), 8.0, self.diff.color());
+            draw::text_t(g, F::HeroB, &label, 148.0 + sl + pw / 2.0 + 4.0, 99.0, 18.0, 0.04, BG0, Align::Center);
+            let practice = (self.mods.practice > 0).then(|| if self.mods.practice == 100 { "PRACTICE".to_string() } else { format!("PRACTICE {}%", self.mods.practice) });
+            let mut mods: Vec<String> = [(self.mods.auto, "AUTO"), (self.mods.no_fail && practice.is_none(), "NO FAIL"), (self.mods.mirror, "MIRROR")].iter().filter(|m| m.0).map(|m| m.1.to_string()).collect();
+            if let Some(p) = practice {
+                mods.insert(0, p);
+            }
+            if !mods.is_empty() {
+                draw::text_t(g, F::UiBold, &mods.join("  ·  "), 148.0 + sl + pw + 16.0, 99.0, 14.0, 0.2, AMBER, Align::Left);
+            }
 
-        // ---- score (top-right), per-digit bump
-        let sr = (1.0 - hk) * 480.0;
-        let digits = format!("{:07}", self.shown_score as u64);
-        let size = 64.0 * sk.digit_scale;
-        let total_w = draw::measure(g, sk.digits, &digits, size, 0.02);
-        let mut x = vw - 44.0 - total_w + sr + hud_shake.x;
-        let leading = digits.chars().take_while(|c| *c == '0').count().min(6);
-        for (i, ch) in digits.chars().enumerate() {
-            let s = ch.to_string();
-            let b = self.digit_bump.get(i).map(|s| s.x).unwrap_or(0.0) * 0.6;
-            let dim = if i < leading { 0.28 } else { 1.0 };
-            let (top, bottom, shade) = if skinned { (sk.top, sk.bottom, sk.shade) } else { (WHITE, mix(acc, WHITE, 0.5), scale_rgb(acc, 0.25)) };
-            draw::text_fancy(g, sk.digits, &s, x, 70.0 - b + hud_shake.y, size, 0.0, alpha(top, dim), alpha(bottom, dim), alpha(shade, dim), 0.0, Align::Left);
-            x += draw::measure(g, sk.digits, &s, size, 0.0) + size * 0.02;
-        }
-        let lsize = if skinned { 15.0 } else { 22.0 };
-        draw::text_t(g, sk.label, &format!("{:.2}%", self.accuracy() * 100.0), vw - 48.0 + sr, 118.0, lsize, 0.08, TEXT, Align::Right);
-        let mult = 1 + (self.combo / 20).min(3);
-        let od = self.overdrive(tj);
-        let mtxt = if od { format!("x{}  OVERDRIVE", mult * 2) } else { format!("x{mult}") };
-        let mx = if skinned { vw - 230.0 } else { vw - 190.0 };
-        draw::text_t(g, if skinned { sk.label } else { F::HeroB }, &mtxt, mx + sr, 118.0, lsize, 0.04, if od { AMBER } else { alpha(acc, 0.95) }, Align::Right);
+            // ---- score (top-right), per-digit bump
+            let sr = (1.0 - hk) * 480.0;
+            let digits = format!("{:07}", self.shown_score as u64);
+            let size = 64.0 * sk.digit_scale;
+            let total_w = draw::measure(g, sk.digits, &digits, size, 0.02);
+            let mut x = vw - 44.0 - total_w + sr + hud_shake.x;
+            let leading = digits.chars().take_while(|c| *c == '0').count().min(6);
+            for (i, ch) in digits.chars().enumerate() {
+                let s = ch.to_string();
+                let b = self.digit_bump.get(i).map(|s| s.x).unwrap_or(0.0) * 0.6;
+                let dim = if i < leading { 0.28 } else { 1.0 };
+                let (top, bottom, shade) = if skinned { (sk.top, sk.bottom, sk.shade) } else { (WHITE, mix(acc, WHITE, 0.5), scale_rgb(acc, 0.25)) };
+                draw::text_fancy(g, sk.digits, &s, x, 70.0 - b + hud_shake.y, size, 0.0, alpha(top, dim), alpha(bottom, dim), alpha(shade, dim), 0.0, Align::Left);
+                x += draw::measure(g, sk.digits, &s, size, 0.0) + size * 0.02;
+            }
+            let lsize = if skinned { 15.0 } else { 22.0 };
+            draw::text_t(g, sk.label, &format!("{:.2}%", self.accuracy() * 100.0), vw - 48.0 + sr, 118.0, lsize, 0.08, TEXT, Align::Right);
+            let mult = 1 + (self.combo / 20).min(3);
+            let od = self.overdrive(tj);
+            let mtxt = if od { format!("x{}  OVERDRIVE", mult * 2) } else { format!("x{mult}") };
+            let mx = if skinned { vw - 230.0 } else { vw - 190.0 };
+            draw::text_t(g, if skinned { sk.label } else { F::HeroB }, &mtxt, mx + sr, 118.0, lsize, 0.04, if od { AMBER } else { alpha(acc, 0.95) }, Align::Right);
 
-        // ---- streak (left): always on screen, the number over a line, STREAK under it.
-        {
-            let bump = 1.0 + self.combo_bump.x * 0.012;
-            let csize = 96.0 * bump * sk.digit_scale;
-            let ctext = self.combo.to_string();
-            let cx = 60.0 + sl + hud_shake.x;
-            let live = if self.combo > 0 { 1.0 } else { 0.45 };
-            let (top, bottom, shade) = if skinned { (sk.top, sk.bottom, sk.shade) } else { (WHITE, mix(acc, WHITE, 0.3), scale_rgb(acc, 0.3)) };
-            draw::text_fancy(g, sk.digits, &ctext, cx, 520.0 + hud_shake.y, csize, 0.0, alpha(top, live), alpha(bottom, live), alpha(shade, live), 0.0, Align::Left);
-            let cw = draw::measure(g, sk.digits, &ctext, csize, 0.0).max(60.0);
-            draw_rectangle(0.0, 584.0, cx + cw + 40.0, 3.0, alpha(if skinned { sk.bottom } else { WHITE }, 0.7));
-            draw::text_t(g, sk.label, sk.streak, cx + 4.0, 606.0, if skinned { 14.0 } else { 18.0 }, if skinned { 0.3 } else { 0.42 }, alpha(WHITE, 0.85), Align::Left);
-        }
+            // ---- streak (left): always on screen, the number over a line, STREAK under it.
+            {
+                let bump = 1.0 + self.combo_bump.x * 0.012;
+                let csize = 96.0 * bump * sk.digit_scale;
+                let ctext = self.combo.to_string();
+                let cx = 60.0 + sl + hud_shake.x;
+                let live = if self.combo > 0 { 1.0 } else { 0.45 };
+                let (top, bottom, shade) = if skinned { (sk.top, sk.bottom, sk.shade) } else { (WHITE, mix(acc, WHITE, 0.3), scale_rgb(acc, 0.3)) };
+                draw::text_fancy(g, sk.digits, &ctext, cx, 520.0 + hud_shake.y, csize, 0.0, alpha(top, live), alpha(bottom, live), alpha(shade, live), 0.0, Align::Left);
+                let cw = draw::measure(g, sk.digits, &ctext, csize, 0.0).max(60.0);
+                draw_rectangle(0.0, 584.0, cx + cw + 40.0, 3.0, alpha(if skinned { sk.bottom } else { WHITE }, 0.7));
+                draw::text_t(g, sk.label, sk.streak, cx + 4.0, 606.0, if skinned { 14.0 } else { 18.0 }, if skinned { 0.3 } else { 0.42 }, alpha(WHITE, 0.85), Align::Left);
+            }
 
-        // ---- hit-error bar (smash timing): early left, late right; above the phone slider
-        let lift = crate::mobile::hud_lift(vw, vh);
-        if ctx.settings.hit_error_bar && !self.mods.auto {
-            self.draw_error_bar(g, vw / 2.0, vh - 92.0 - lift + (1.0 - hk) * 120.0, hk);
+            // ---- hit-error bar (smash timing): early left, late right; above the phone slider
+            let lift = crate::mobile::hud_lift(vw, vh);
+            if ctx.settings.hit_error_bar && !self.mods.auto {
+                self.draw_error_bar(g, vw / 2.0, vh - 92.0 - lift + (1.0 - hk) * 120.0, hk);
+            }
+            // ---- life / drive (bottom)
+            let sb = (1.0 - hk) * 120.0;
+            let hb = Rect::new(vw / 2.0 - 300.0, vh - 52.0 - lift + sb, 600.0, 14.0);
+            let segs = 30;
+            let low = self.shown_health < 0.3;
+            for i in 0..segs {
+                let x = hb.x + i as f32 * hb.w / segs as f32;
+                let filled = (i as f32 + 0.5) / segs as f32 <= self.shown_health;
+                let col = if low { mix(CORAL, WHITE, 0.3 * (ctx.time * 10.0).sin().max(0.0)) } else if skinned { mix(sk.bar, sk.drive_col, i as f32 / segs as f32) } else { brighten(acc, 0.2) };
+                let off = if skinned { sk.bar_off } else { alpha(WHITE, 0.1) };
+                draw::skew(Rect::new(x, hb.y, hb.w / segs as f32 - 4.0, hb.h), if skinned { 0.0 } else { 5.0 }, if filled { col } else { off });
+            }
+            draw::text_t(g, sk.label, sk.life, hb.x - 16.0, hb.y + 7.0, if skinned { 11.0 } else { 14.0 }, 0.3, TEXT_DIM, Align::Right);
+            let ob = Rect::new(hb.x, hb.y + 22.0, hb.w, 5.0);
+            draw_rectangle(ob.x, ob.y, ob.w, ob.h, alpha(WHITE, 0.08));
+            let ofill = if od { ((self.od_until - tj) / (self.beat_len * 16.0)).clamp(0.0, 1.0) as f32 } else { self.od };
+            let dc = if skinned { sk.drive_col } else { AMBER };
+            draw_rectangle(ob.x, ob.y, ob.w * ofill, ob.h, if od { AMBER } else { alpha(dc, 0.6) });
+            draw::text_t(g, sk.label, sk.drive, hb.x - 16.0, ob.y + 3.0, if skinned { 9.0 } else { 12.0 }, 0.3, alpha(dc, 0.8), Align::Right);
+
         }
-        // ---- life / drive (bottom)
-        let sb = (1.0 - hk) * 120.0;
-        let hb = Rect::new(vw / 2.0 - 300.0, vh - 52.0 - lift + sb, 600.0, 14.0);
-        let segs = 30;
-        let low = self.shown_health < 0.3;
-        for i in 0..segs {
-            let x = hb.x + i as f32 * hb.w / segs as f32;
-            let filled = (i as f32 + 0.5) / segs as f32 <= self.shown_health;
-            let col = if low { mix(CORAL, WHITE, 0.3 * (ctx.time * 10.0).sin().max(0.0)) } else if skinned { mix(sk.bar, sk.drive_col, i as f32 / segs as f32) } else { brighten(acc, 0.2) };
-            let off = if skinned { sk.bar_off } else { alpha(WHITE, 0.1) };
-            draw::skew(Rect::new(x, hb.y, hb.w / segs as f32 - 4.0, hb.h), if skinned { 0.0 } else { 5.0 }, if filled { col } else { off });
-        }
-        draw::text_t(g, sk.label, sk.life, hb.x - 16.0, hb.y + 7.0, if skinned { 11.0 } else { 14.0 }, 0.3, TEXT_DIM, Align::Right);
-        let ob = Rect::new(hb.x, hb.y + 22.0, hb.w, 5.0);
-        draw_rectangle(ob.x, ob.y, ob.w, ob.h, alpha(WHITE, 0.08));
-        let ofill = if od { ((self.od_until - tj) / (self.beat_len * 16.0)).clamp(0.0, 1.0) as f32 } else { self.od };
-        let dc = if skinned { sk.drive_col } else { AMBER };
-        draw_rectangle(ob.x, ob.y, ob.w * ofill, ob.h, if od { AMBER } else { alpha(dc, 0.6) });
-        draw::text_t(g, sk.label, sk.drive, hb.x - 16.0, ob.y + 3.0, if skinned { 9.0 } else { 12.0 }, 0.3, alpha(dc, 0.8), Align::Right);
 
         // ---- judgement stamps (anchored to the hit point)
         for p in self.popups.iter().filter(|_| !self.hud_hidden) {
@@ -3768,6 +3828,16 @@ impl Scene for Game {
                         ctx.ui.sounds.push(Sfx::UiSelect);
                     }
                     let sel = self.pause_sel == i;
+                    if phone {
+                        // Cards: RESUME filled, the rest outlined.
+                        let fill = i == 0;
+                        draw::chamfer(r, 22.0, if fill { acc } else { alpha(BG1, 0.92) });
+                        if !fill {
+                            draw::chamfer_line(r, 22.0, 2.0, alpha(mix(LINE, acc, 0.5), 1.0));
+                        }
+                        draw::text_t(g, F::Hero, it, vw / 2.0, y + 2.0, fs, 0.02, if fill { BG0 } else { TEXT }, Align::Center);
+                        continue;
+                    }
                     if sel {
                         draw::skew_grad(r, 18.0, acc, alpha(acc, 0.1));
                     } else {

@@ -70,6 +70,9 @@ pub struct Friends {
     esc_eaten: bool,
     /// An action from the profile is on its way: reload the profile once the store settles.
     profile_dirty: bool,
+    /// Phones: FRIENDS (0) or ACTIVITY (1) when upright, and the scroll.
+    m_tab: usize,
+    m_scroll: super::mui::Scroll,
 }
 
 const ADD_KEY: &str = "friends_add";
@@ -99,6 +102,8 @@ impl Friends {
             copied: 0.0,
             esc_eaten: false,
             profile_dirty: false,
+            m_tab: 0,
+            m_scroll: Default::default(),
         };
         f.reload(ctx);
         f
@@ -183,6 +188,9 @@ impl Friends {
 }
 
 impl Scene for Friends {
+    fn mobile_ui(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "friends"
     }
@@ -383,6 +391,9 @@ impl Scene for Friends {
     }
 
     fn draw(&mut self, ctx: &mut Ctx) {
+        if ctx.gfx.mobile_ui {
+            return self.draw_mobile(ctx);
+        }
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         let acc = ctx.stage.accent;
         let real_mouse = ctx.ui.mouse;
@@ -848,5 +859,310 @@ mod tests {
         assert!(!looks_like_code("vexa"));
         assert!(!looks_like_code("ABCD1234"));
         assert!(!looks_like_code("AB-CD-123"));
+    }
+}
+
+// ---------------------------------------------------------------- phones
+
+impl Friends {
+    /// Phones: your code and ADD on top, then the friends list and what they played (upright
+    /// a FRIENDS / ACTIVITY switch, sideways side by side). A profile opens as a card.
+    fn draw_mobile(&mut self, ctx: &mut Ctx) {
+        use super::mui;
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let port = vh > vw;
+        let pad = mui::PAD;
+        let real = ctx.ui.mouse;
+        if self.report.is_some() || self.profile.is_some() {
+            ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+        }
+        if ctx.account.status != Status::Online {
+            if mui::top_bar(ctx, "FRIENDS", "PLAY TOGETHER ON TOKIGAME.COM") {
+                self.back = true;
+            }
+            let (head, sub) = match ctx.account.status {
+                Status::Offline => ("YOU'RE OFFLINE", "Friends live on tokigame.com. Toki keeps trying to reconnect."),
+                _ => ("NOT LOGGED IN", "Log in to add friends and see what they play."),
+            };
+            let r = Rect::new(pad, 180.0, vw - 2.0 * pad, 320.0);
+            mui::card(r);
+            draw::text_t(&ctx.gfx, F::Hero, head, r.x + 30.0, r.y + 64.0, 48.0, 0.0, WHITE, Align::Left);
+            for (i, l) in ui::wrap_text(&ctx.gfx, F::Ui, sub, 22.0, 0.02, r.w - 60.0).iter().enumerate() {
+                draw::text_t(&ctx.gfx, F::Ui, l, r.x + 30.0, r.y + 120.0 + i as f32 * 32.0, 22.0, 0.02, TEXT_DIM, Align::Left);
+            }
+            let br = Rect::new(r.x + 30.0, r.y + r.h - 120.0, r.w - 60.0, 96.0);
+            if ctx.account.status == Status::Offline {
+                if mui::button(ctx, "m_retry", br, if ctx.account.checking() { "CHECKING…" } else { "RECONNECT" }, true) {
+                    self.clicks.push(Click::Retry);
+                }
+            } else if mui::button(ctx, "m_login", br, "LOG IN", true) {
+                self.clicks.push(Click::Login);
+            }
+            ctx.ui.mouse = real;
+            return;
+        }
+
+        // Columns: upright one (switch between the two lists), sideways two.
+        let top = if port { 132.0 + 86.0 + 196.0 } else { 132.0 + 196.0 };
+        let (lx, lw) = if port { (pad, vw - 2.0 * pad) } else { (pad, vw * 0.5 - pad * 1.5) };
+        let (fx, fw) = if port { (pad, vw - 2.0 * pad) } else { (vw * 0.5 + pad * 0.5, vw * 0.5 - pad * 1.5) };
+        let show_friends = !port || self.m_tab == 0;
+        let show_feed = !port || self.m_tab == 1;
+        let area = Rect::new(lx, top, if port { lw } else { vw - 2.0 * pad }, vh - top - 16.0);
+        let mut end = top;
+        let y0 = top - self.m_scroll.y;
+        if show_friends {
+            end = end.max(self.draw_mobile_friends(ctx, lx, lw, y0, top));
+        }
+        if show_feed {
+            let fy0 = if port { y0 } else { top - self.m_scroll.y };
+            end = end.max(self.draw_mobile_feed(ctx, fx, fw, fy0, top));
+        }
+        self.m_scroll.update(ctx, area, end - y0 + 40.0);
+
+        // Header: back + title, the switch (upright), your code, add a friend.
+        mui::mask(ctx, Rect::new(0.0, 0.0, vw, top - 6.0));
+        if mui::top_bar(ctx, "FRIENDS", "PLAY TOGETHER ON TOKIGAME.COM") && self.profile.is_none() {
+            self.back = true;
+        }
+        let mut y = 132.0;
+        if port {
+            if let Some(i) = mui::segmented(ctx, "m_ftab", Rect::new(pad, y, vw - 2.0 * pad, 70.0), &["FRIENDS", "ACTIVITY"], self.m_tab) {
+                self.m_tab = i;
+                self.m_scroll = Default::default();
+            }
+            y += 86.0;
+        }
+        let w = vw - 2.0 * pad;
+        let code = ctx.account.user.as_ref().and_then(|u| u.friend_code.clone()).unwrap_or_default();
+        if !code.is_empty() {
+            draw::text_t(&ctx.gfx, F::UiBold, "YOUR CODE", pad + 4.0, y + 30.0, 18.0, 0.28, TEXT_DIM, Align::Left);
+            draw::text_t(&ctx.gfx, F::Mono, &code, pad + 150.0, y + 30.0, 34.0, 0.1, WHITE, Align::Left);
+            let label = if self.copied > 0.0 { "COPIED" } else { "COPY" };
+            if mui::button(ctx, "m_copy", Rect::new(pad + w - 180.0, y, 180.0, 64.0), label, false) {
+                self.clicks.push(Click::CopyCode);
+            }
+        }
+        y += 84.0;
+        let busy = ctx.online.social.adding();
+        let fr = Rect::new(pad, y, w - 200.0, 86.0);
+        ctx.ui.text_field_ex(&ctx.gfx, ADD_KEY, fr, "", &mut self.add_text, &FieldOpts { max_chars: 40, placeholder: "name or ABCD-1234", enabled: !busy, ..FieldOpts::default() });
+        if mui::button(ctx, "m_add", Rect::new(pad + w - 184.0, y, 184.0, 86.0), if busy { "…" } else { "ADD" }, true) && !busy {
+            self.clicks.push(Click::Add);
+        }
+        if ctx.ui.focus == ui::id(ADD_KEY) && ctx.ui.pressed && !fr.contains(ctx.ui.mouse) {
+            ctx.ui.focus = 0;
+        }
+        if let Some((m, c, t)) = &self.msg {
+            mui::label(ctx, F::UiBold, m, pad + 4.0, y + 108.0, 18.0, w, alpha(*c, clamp01(*t / 0.4)), Align::Left);
+        }
+        ctx.ui.mouse = real;
+        if self.profile.is_some() {
+            self.draw_mobile_profile(ctx);
+        }
+        if let Some(r) = &mut self.report {
+            r.draw(ctx);
+        }
+    }
+
+    /// Requests, search results and friends from `y`; returns where the list ends.
+    fn draw_mobile_friends(&mut self, ctx: &mut Ctx, x: f32, w: f32, mut y: f32, top: f32) -> f32 {
+        use super::mui;
+        let acc = ctx.stage.accent;
+        let vh = ctx.gfx.vh;
+        let visible = move |y: f32, h: f32| y + h > top && y < vh;
+        // Matches for what's typed in ADD.
+        let results = self.search.clone();
+        if !results.is_empty() && !looks_like_code(&self.add_text) {
+            mui::caption(ctx, "PLAYERS", x + 4.0, y + 16.0);
+            y += 36.0;
+            for p in &results {
+                let r = Rect::new(x, y, w, 96.0);
+                if visible(y, r.h) {
+                    if mui::tap(ctx, &format!("m_sr{}", p.username), r) {
+                        self.clicks.push(Click::Open(p.username.clone()));
+                    }
+                    let tex = Self::img(ctx, &p.image);
+                    mui::card(r);
+                    avatar(&ctx.gfx, tex.as_ref(), &p.username, r.x + 16.0, r.y + 16.0, 64.0, acc);
+                    mui::label(ctx, F::Hero, &p.username, r.x + 100.0, r.center().y, 32.0, w - 120.0, WHITE, Align::Left);
+                }
+                y += 106.0;
+            }
+            y += 12.0;
+        }
+        let Some(data) = ctx.online.social.friends.clone() else {
+            let m = match &ctx.online.social.friends_err {
+                Some(e) => e.message().to_uppercase(),
+                None => "LOADING FRIENDS…".into(),
+            };
+            mui::label(ctx, F::UiBold, &m, x + 4.0, y + 30.0, 20.0, w, TEXT_DIM, Align::Left);
+            return y + 60.0;
+        };
+        if !data.incoming.is_empty() || !data.outgoing.is_empty() {
+            mui::caption(ctx, "REQUESTS", x + 4.0, y + 16.0);
+            y += 36.0;
+            for r in &data.incoming {
+                let rr = Rect::new(x, y, w, 120.0);
+                if visible(y, rr.h) {
+                    let tex = Self::img(ctx, &r.from.image);
+                    mui::card(rr);
+                    avatar(&ctx.gfx, tex.as_ref(), &r.from.username, rr.x + 16.0, rr.y + 16.0, 64.0, acc);
+                    mui::label(ctx, F::Hero, &r.from.username, rr.x + 100.0, rr.y + 40.0, 30.0, w - 360.0, WHITE, Align::Left);
+                    draw::text_t(&ctx.gfx, F::Ui, "wants to be friends", rr.x + 100.0, rr.y + 82.0, 19.0, 0.0, TEXT_DIM, Align::Left);
+                    if mui::button(ctx, &format!("m_acc{}", r.id), Rect::new(rr.x + w - 250.0, rr.y + 22.0, 120.0, 76.0), "YES", true) {
+                        self.clicks.push(Click::Accept(r.id.clone()));
+                    }
+                    if mui::button(ctx, &format!("m_dec{}", r.id), Rect::new(rr.x + w - 120.0, rr.y + 22.0, 104.0, 76.0), "NO", false) {
+                        self.clicks.push(Click::Decline(r.id.clone()));
+                    }
+                }
+                y += 130.0;
+            }
+            for r in &data.outgoing {
+                let rr = Rect::new(x, y, w, 100.0);
+                if visible(y, rr.h) {
+                    let tex = Self::img(ctx, &r.to.image);
+                    mui::card(rr);
+                    avatar(&ctx.gfx, tex.as_ref(), &r.to.username, rr.x + 16.0, rr.y + 18.0, 64.0, acc);
+                    mui::label(ctx, F::Hero, &r.to.username, rr.x + 100.0, rr.y + 36.0, 28.0, w - 300.0, TEXT, Align::Left);
+                    draw::text_t(&ctx.gfx, F::Ui, "request sent", rr.x + 100.0, rr.y + 72.0, 19.0, 0.0, TEXT_DIM, Align::Left);
+                    if mui::button(ctx, &format!("m_can{}", r.id), Rect::new(rr.x + w - 170.0, rr.y + 18.0, 154.0, 64.0), "CANCEL", false) {
+                        self.clicks.push(Click::Cancel(r.id.clone()));
+                    }
+                }
+                y += 110.0;
+            }
+            y += 12.0;
+        }
+        mui::caption(ctx, &format!("FRIENDS  {}", data.friends.len()), x + 4.0, y + 16.0);
+        y += 36.0;
+        if data.friends.is_empty() {
+            for l in ui::wrap_text(&ctx.gfx, F::Ui, "No friends yet. Share your code or add someone by name.", 22.0, 0.02, w) {
+                draw::text_t(&ctx.gfx, F::Ui, &l, x + 4.0, y + 20.0, 22.0, 0.02, TEXT_DIM, Align::Left);
+                y += 32.0;
+            }
+            return y + 20.0;
+        }
+        for f in &data.friends {
+            let r = Rect::new(x, y, w, 112.0);
+            if visible(y, r.h) {
+                if mui::tap(ctx, &format!("m_fr{}", f.username), r) {
+                    self.clicks.push(Click::Open(f.username.clone()));
+                }
+                let tex = Self::img(ctx, &f.image);
+                mui::card(r);
+                avatar(&ctx.gfx, tex.as_ref(), &f.username, r.x + 16.0, r.y + 16.0, 80.0, acc);
+                mui::label(ctx, F::Hero, &f.username, r.x + 116.0, r.y + 40.0, 32.0, w - 140.0, WHITE, Align::Left);
+                let last = match &f.last_played {
+                    Some(l) => format!("played {} · {} · {}", l.song.title, thousands(l.score), ago(&l.at, now_unix())),
+                    None => "hasn't played yet".into(),
+                };
+                mui::label(ctx, F::Ui, &last, r.x + 116.0, r.y + 80.0, 19.0, w - 140.0, TEXT_DIM, Align::Left);
+            }
+            y += 122.0;
+        }
+        y
+    }
+
+    /// What friends played, from `y`; returns where it ends.
+    fn draw_mobile_feed(&mut self, ctx: &mut Ctx, x: f32, w: f32, mut y: f32, top: f32) -> f32 {
+        use super::mui;
+        let acc = ctx.stage.accent;
+        mui::caption(ctx, "WHAT YOUR FRIENDS PLAYED", x + 4.0, y + 16.0);
+        y += 36.0;
+        let Some(feed) = ctx.online.social.feed.clone() else {
+            let m = match &ctx.online.social.feed_err {
+                Some(e) => e.message().to_uppercase(),
+                None => "LOADING…".into(),
+            };
+            mui::label(ctx, F::UiBold, &m, x + 4.0, y + 30.0, 20.0, w, TEXT_DIM, Align::Left);
+            return y + 60.0;
+        };
+        if feed.is_empty() {
+            for l in ui::wrap_text(&ctx.gfx, F::Ui, "Nothing yet. Scores your friends set show up here.", 22.0, 0.02, w) {
+                draw::text_t(&ctx.gfx, F::Ui, &l, x + 4.0, y + 20.0, 22.0, 0.02, TEXT_DIM, Align::Left);
+                y += 32.0;
+            }
+            return y + 20.0;
+        }
+        for it in &feed {
+            let r = Rect::new(x, y, w, 124.0);
+            if y + r.h > top && y < ctx.gfx.vh {
+                if mui::tap(ctx, &format!("m_feed{}{}", it.user.username, it.created_at), r) {
+                    self.clicks.push(Click::Open(it.user.username.clone()));
+                }
+                let tex = Self::img(ctx, &it.user.image);
+                mui::card(r);
+                avatar(&ctx.gfx, tex.as_ref(), &it.user.username, r.x + 16.0, r.y + 22.0, 80.0, acc);
+                let head = format!("{} · {}", it.user.username, thousands(it.score));
+                mui::label(ctx, F::Hero, &head, r.x + 116.0, r.y + 36.0, 28.0, w - 220.0, WHITE, Align::Left);
+                mui::label(ctx, F::UiSemi, &it.song.title, r.x + 116.0, r.y + 72.0, 21.0, w - 220.0, TEXT, Align::Left);
+                let mut sub = format!("{} · {}", it.difficulty.to_uppercase(), ago(&it.created_at, now_unix()));
+                if it.full_combo {
+                    sub += " · FULL COMBO";
+                }
+                mui::label(ctx, F::Ui, &sub, r.x + 116.0, r.y + 102.0, 17.0, w - 220.0, TEXT_DIM, Align::Left);
+                draw::grade(&ctx.gfx, &it.grade, vec2(r.x + w - 60.0, r.center().y), 36.0, 1.0);
+            }
+            y += 134.0;
+        }
+        y
+    }
+
+    /// A player's profile as a card: name, numbers, and what you can do.
+    fn draw_mobile_profile(&mut self, ctx: &mut Ctx) {
+        use super::mui;
+        let Some(pv) = &self.profile else { return };
+        let name = pv.name.clone();
+        let data = pv.data.clone();
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.82));
+        let w = (vw - 2.0 * mui::PAD).min(680.0);
+        let r = Rect::new((vw - w) / 2.0, (vh - 620.0).max(20.0) / 2.0, w, 620.0f32.min(vh - 40.0));
+        mui::card(r);
+        let acc = ctx.stage.accent;
+        let x = r.x + 30.0;
+        let mut y = r.y + 30.0;
+        let tex = data.as_ref().and_then(|d| d.as_ref().ok()).and_then(|d| Self::img(ctx, &d.player.image));
+        avatar(&ctx.gfx, tex.as_ref(), &name, x, y, 110.0, acc);
+        mui::label(ctx, F::Hero, &name, x + 136.0, y + 44.0, 40.0, w - 200.0, WHITE, Align::Left);
+        let state = data.as_ref().and_then(|d| d.as_ref().ok()).and_then(|d| d.relationship.clone());
+        let st = state.as_ref().map(|s| s.state.clone()).unwrap_or_default();
+        let fid = state.as_ref().and_then(|s| s.friendship_id.clone()).unwrap_or_default();
+        let sub = match st.as_str() {
+            "self" => "THAT'S YOU",
+            "friends" => "FRIENDS",
+            _ => "",
+        };
+        draw::text_t(&ctx.gfx, F::UiBold, sub, x + 138.0, y + 88.0, 18.0, 0.28, acc, Align::Left);
+        y += 140.0;
+        match &data {
+            None => mui::label(ctx, F::UiBold, "LOADING…", x, y + 20.0, 20.0, w - 60.0, TEXT_DIM, Align::Left),
+            Some(Err(e)) => mui::label(ctx, F::UiBold, &e.message().to_uppercase(), x, y + 20.0, 20.0, w - 60.0, CORAL, Align::Left),
+            Some(Ok(d)) => {
+                if let Some(bio) = d.player.bio.as_ref().filter(|b| !b.is_empty()) {
+                    for l in ui::wrap_text(&ctx.gfx, F::Ui, bio, 21.0, 0.02, w - 60.0).iter().take(3) {
+                        draw::text_t(&ctx.gfx, F::Ui, l, x, y + 14.0, 21.0, 0.02, TEXT, Align::Left);
+                        y += 30.0;
+                    }
+                }
+            }
+        }
+        let bw = w - 60.0;
+        let mut by = r.y + r.h - 30.0 - 96.0;
+        if mui::button(ctx, "m_pclose", Rect::new(x, by, bw, 96.0), "CLOSE", true) {
+            self.clicks.push(Click::ProfileClose);
+        }
+        by -= 108.0;
+        if mui::button(ctx, "m_pweb", Rect::new(x, by, bw, 92.0), "OPEN ON TOKIGAME.COM", false) {
+            self.clicks.push(Click::ProfileWeb(name.clone()));
+        }
+        if st == "friends" && !fid.is_empty() {
+            by -= 104.0;
+            if mui::button_col(ctx, "m_premove", Rect::new(x, by, bw, 88.0), "REMOVE FRIEND", false, CORAL) {
+                self.clicks.push(Click::Remove(fid));
+            }
+        }
     }
 }
