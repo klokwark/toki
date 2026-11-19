@@ -224,6 +224,14 @@ impl Scene for Title {
     fn name(&self) -> &'static str {
         "title"
     }
+    fn portrait_split(&self) -> Option<(f32, f32)> {
+        // The tutorial offer is a full-width band: upright layout while it shows.
+        if self.tut.is_some() {
+            None
+        } else {
+            crate::mobile::split_for("title")
+        }
+    }
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.intro = (self.intro + ctx.dt * 1.2).min(1.0);

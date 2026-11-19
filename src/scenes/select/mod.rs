@@ -1083,6 +1083,14 @@ impl Scene for Select {
     fn name(&self) -> &'static str {
         "select"
     }
+    fn portrait_split(&self) -> Option<(f32, f32)> {
+        // Dialogs sit across the middle: upright layout while one is open.
+        if self.dialog.is_some() || self.report.is_some() || self.ultra_warn.is_some() {
+            None
+        } else {
+            crate::mobile::split_for("select")
+        }
+    }
 
     fn draw_bg(&mut self, ctx: &mut Ctx) {
         let cur = self.current().filter(|e| !is_stand_in(e)).cloned();

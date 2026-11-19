@@ -11,6 +11,8 @@ use macroquad::prelude::*;
 
 /// Virtual height: all layout is done in a 1080-tall coordinate space.
 pub const VH: f32 = 1080.0;
+/// Width of the 16:9 landscape frame (phones' stacked-column menus draw into one).
+const VW_LAND: f32 = 1920.0;
 
 pub struct Fonts {
     /// Kanit Black Italic: logo, judgements, big numbers, buttons.
@@ -209,6 +211,11 @@ pub struct Gfx {
     pub logo: crate::logo::LogoArt,
     /// Video export: everything renders into this fixed-size target instead of the window.
     pub capture: Option<RenderTarget>,
+    /// Phones held upright on a menu: the landscape frame is drawn into `capture` and shown as
+    /// two stacked columns, x 0…`.0` on top and `.0`…`.1` below, as fractions of the width
+    /// (`set_split`, `present_split`, mobile::split_for).
+    pub split: Option<(f32, f32)>,
+    split_rt: Option<RenderTarget>,
     /// Portrait (9:16) capture: virtual space 1080 wide and taller.
     pub portrait: bool,
 }
@@ -454,6 +461,8 @@ impl Gfx {
             tex_spec: png_texture(TEXTURE_FILES[2].1),
             logo: crate::logo::LogoArt::upload(logo_art.join().expect("logo art")),
             capture: None,
+            split: None,
+            split_rt: None,
             portrait: false,
         };
         g.update_dims();
@@ -495,7 +504,70 @@ impl Gfx {
     /// Convert window (logical) mouse coordinates to virtual coordinates.
     pub fn mouse(&self) -> Vec2 {
         let (mx, my) = mouse_position();
+        if let Some(sp) = self.split {
+            // Stacked columns: back to the landscape frame's coordinates.
+            let m = vec2(mx, my);
+            for (dst, x0, k) in self.split_dest(sp) {
+                if dst.contains(m) {
+                    return (m - dst.point()) / k + vec2(x0 * self.vw, 0.0);
+                }
+            }
+            return vec2(-1.0e5, -1.0e5);
+        }
         vec2(mx / screen_width() * self.vw, my / screen_height() * self.vh)
+    }
+
+    /// Phones: show this frame as two stacked columns (`Some(split fraction)`) or not. Call
+    /// before `begin_scene`. The frame is drawn landscape (16:9) into an offscreen target sized
+    /// so the columns show at about one screen pixel per pixel.
+    pub fn set_split(&mut self, sp: Option<(f32, f32)>) {
+        let Some((f, end)) = sp else {
+            if self.split.take().is_some() {
+                self.capture = None;
+            }
+            return;
+        };
+        // Resolution: about one window pixel per frame pixel at the columns' scale.
+        let dpi = screen_dpi_scale();
+        let (sw, sh) = (screen_width() * dpi, screen_height() * dpi);
+        let wide = f.max(end - f).max(0.1) * VW_LAND;
+        let k = (sw / wide).min(sh / (2.0 * VH)).clamp(0.3, 2.5);
+        let (tw, th) = ((VW_LAND * k).round() as u32, (VH * k).round() as u32);
+        if self.split_rt.as_ref().map(|t| (t.texture.width() as u32, t.texture.height() as u32)) != Some((tw, th)) {
+            let rt = render_target(tw.max(16), th.max(9));
+            rt.texture.set_filter(FilterMode::Linear);
+            self.split_rt = Some(rt);
+        }
+        self.capture = self.split_rt.clone();
+        self.split = Some((f, end));
+        self.portrait = false;
+    }
+
+    /// The two columns: where each goes in the window (logical pixels), where it starts in the
+    /// frame (fraction of the width) and its scale. One scale for both (the wider column fills
+    /// the window's width), so text is the same size top and bottom.
+    fn split_dest(&self, (f, end): (f32, f32)) -> [(Rect, f32, f32); 2] {
+        let (sw, sh) = (screen_width(), screen_height());
+        let (wa, wb) = (f * self.vw, (end - f) * self.vw);
+        let k = (sw / wa.max(wb)).min(sh / (2.0 * self.vh));
+        let y0 = (sh - 2.0 * self.vh * k) / 2.0;
+        [
+            (Rect::new((sw - wa * k) / 2.0, y0, wa * k, self.vh * k), 0.0, k),
+            (Rect::new((sw - wb * k) / 2.0, y0 + self.vh * k, wb * k, self.vh * k), f, k),
+        ]
+    }
+
+    /// Draw the frame from `capture` to the window as the two stacked columns.
+    pub fn present_split(&self) {
+        let (Some(sp), Some(cap)) = (self.split, &self.capture) else { return };
+        set_default_camera();
+        clear_background(BLACK);
+        let (tw, th) = (cap.texture.width(), cap.texture.height());
+        let ends = [sp.0, sp.1];
+        for (i, (dst, x0, _)) in self.split_dest(sp).into_iter().enumerate() {
+            let src = Rect::new(x0 * tw, 0.0, (ends[i] - x0) * tw, th);
+            draw_texture_ex(&cap.texture, dst.x, dst.y, WHITE, DrawTextureParams { dest_size: Some(dst.size()), source: Some(src), ..Default::default() });
+        }
     }
 
     fn scene_cam(&self) -> Camera2D {
@@ -541,6 +613,10 @@ impl Gfx {
         let (w, h) = Self::world_size(pw, ph, self.world_cap);
         if w != self.targets.w || h != self.targets.h || self.msaa != self.targets.msaa {
             self.targets = Targets::new(w, h, self.msaa);
+        }
+        // Phones turn: portrait gets the 9:16 layout (the same one the Shorts capture uses).
+        if crate::mobile::active() && self.capture.is_none() {
+            self.portrait = ph > pw;
         }
         self.update_dims();
         self.ui_pass = false;

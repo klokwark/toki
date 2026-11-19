@@ -391,7 +391,7 @@ impl Scene for EditorHub {
             ctx.preview(&e);
         }
         if std::mem::take(&mut self.import) {
-            let picked = rfd::FileDialog::new().add_filter("Audio", &["mp3", "ogg", "wav", "flac"]).set_title("Import a song into Toki").pick_file();
+            let picked = crate::mobile::pick_file("Import a song into Toki", "Audio", &["mp3", "ogg", "wav", "flac"]);
             if let Some(p) = picked {
                 match ctx.lib.import_external(&p) {
                     Ok(()) => self.msg = Some(("IMPORTING… IT WILL APPEAR IN THE LIST".into(), 3.0)),
@@ -401,7 +401,7 @@ impl Scene for EditorHub {
         }
         if std::mem::take(&mut self.video_pick) {
             if let Some(e) = ctx.lib.songs.get(self.sel).cloned().filter(|e| !e.protected()) {
-                let picked = rfd::FileDialog::new().add_filter("Video (H.264 MP4)", &crate::video::EXTS).set_title("Background video for this song").pick_file();
+                let picked = crate::mobile::pick_file("Background video for this song", "Video (H.264 MP4)", &crate::video::EXTS);
                 if let Some(p) = picked {
                     self.msg = Some(match crate::video::probe(&p) {
                         Ok((w, h, _)) => {

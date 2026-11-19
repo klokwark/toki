@@ -63,6 +63,10 @@ pub struct Ui {
     knav_count: usize,
     /// How many focusable widgets the previous frame drew.
     pub knav_last: usize,
+    /// Phones: the finger as menu input (tap, scroll, drag), see mobile.rs.
+    touch: crate::mobile::TouchMenu,
+    /// Phones: is the on-screen keyboard up (a text field has focus)?
+    keyboard_up: bool,
 }
 
 /// This frame's navigation keys for focused widgets.
@@ -132,6 +136,8 @@ impl Ui {
             bs_t: 0.0,
             knav_focus: None,
             knav: KNav::default(),
+            touch: Default::default(),
+            keyboard_up: false,
             knav_count: 0,
             knav_last: 0,
         }
@@ -208,6 +214,20 @@ impl Ui {
         self.rpressed = is_mouse_button_pressed(MouseButton::Right);
         let (_, wy) = mouse_wheel();
         self.wheel = wy;
+        if crate::mobile::active() {
+            // A tap clicks, a vertical drag scrolls, a sideways drag moves sliders.
+            let p = self.touch.filter(self.mouse, self.down, self.pressed, self.released);
+            self.down = p.down;
+            self.pressed = p.pressed;
+            self.released = p.released;
+            self.wheel += p.wheel;
+            // The on-screen keyboard follows text field focus.
+            if self.typing() != self.keyboard_up {
+                self.keyboard_up = self.typing();
+                #[cfg(target_os = "android")]
+                macroquad::miniquad::window::show_keyboard(self.keyboard_up);
+            }
+        }
         self.chars.clear();
         while let Some(c) = get_char_pressed() {
             self.chars.push(c);
@@ -822,6 +842,9 @@ pub fn hint_bar_fit(g: &Gfx, x_right: f32, y: f32, max_w: f32, hints: &[(&str, &
 
 /// Row of key hints along the bottom: [(keys, label)].
 pub fn hint_bar(g: &Gfx, x_right: f32, y: f32, hints: &[(&str, &str)]) {
+    if crate::mobile::active() {
+        return; // no keys on a phone
+    }
     // With a controller in hand the keys become its buttons; hints it can't do are left out.
     let pad = crate::prompts::active();
     let mut x = x_right;

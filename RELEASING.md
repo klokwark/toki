@@ -12,6 +12,9 @@ Nothing runs on GitHub by itself while you develop.
   Versions with `-test` (`0.3.7-test.1`) are test builds for testers: built with the `testbuild`
   feature (no unlicensed songs, a watermark, no capture, pre-release updates only, no dev
   console; see `src/testbuild.rs`).
+- **Android test build (APK):** `scripts/build_apk.sh` on a Linux machine with the Android
+  NDK + SDK (see the script's header; no CI minutes). Writes `dist/Toki.apk` (arm64, Android 8+,
+  debug-signed). Phone-only code: `src/mobile.rs`, `src/android.rs`, `scripts/android/`.
 - **Release + test build together:** Actions → **release-all** → Run workflow (version, e.g.
   `0.3.8`, and the test build number). Publishes `v0.3.8` (latest) and `v0.3.8-test.1`
   (pre-release) from the same commit, each with notes from its `CHANGELOG.md` section.

@@ -342,7 +342,12 @@ pub(crate) fn parse_ping(status: u16, body: &str) -> Result<(), ApiError> {
 /// TLS checked against the OS trust store (works behind corporate / antivirus TLS proxies).
 pub(crate) fn tls() -> ureq::tls::TlsConfig {
     use ureq::tls::{RootCerts, TlsConfig};
-    TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build()
+    // Android: Mozilla's root list bundled with the game (the OS verifier needs extra Java).
+    #[cfg(target_os = "android")]
+    let roots = RootCerts::WebPki;
+    #[cfg(not(target_os = "android"))]
+    let roots = RootCerts::PlatformVerifier;
+    TlsConfig::builder().root_certs(roots).build()
 }
 
 fn agent() -> ureq::Agent {

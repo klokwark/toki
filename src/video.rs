@@ -3,6 +3,8 @@
 //!
 //! Playback follows an external clock (the song), loops when the video is
 //! shorter than the song, and seeks when the clock jumps.
+// Phones have no decoder (worker): the MP4 reading is unused there.
+#![cfg_attr(target_os = "android", allow(dead_code))]
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -16,6 +18,9 @@ pub const EXTS: [&str; 3] = ["mp4", "m4v", "mov"];
 
 /// The video that belongs to a song folder (`video.mp4`, or the first video file found).
 pub fn find_in(dir: &Path) -> Option<PathBuf> {
+    if cfg!(target_os = "android") {
+        return None;
+    }
     for e in EXTS {
         let p = dir.join(format!("video.{e}"));
         if p.is_file() {
@@ -596,6 +601,7 @@ impl Source {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn copy_plane(src: &[u8], stride: usize, w: usize, h: usize) -> Vec<u8> {
     let mut v = Vec::with_capacity(w * h);
     for row in 0..h {
@@ -605,6 +611,15 @@ fn copy_plane(src: &[u8], stride: usize, w: usize, h: usize) -> Vec<u8> {
     v
 }
 
+/// Phones: no H.264 decoder in the build (OpenH264 is desktop only), so no background videos.
+#[cfg(target_os = "android")]
+fn worker(_path: &Path, _start: f64, _tx: &std::sync::mpsc::SyncSender<Frame>, _cmd: &Receiver<Cmd>, info: &Sender<Result<(), String>>) -> Result<(), String> {
+    let e = "background videos aren't supported on phones yet".to_string();
+    let _ = info.send(Err(e.clone()));
+    Err(e)
+}
+
+#[cfg(not(target_os = "android"))]
 fn worker(path: &Path, start: f64, tx: &std::sync::mpsc::SyncSender<Frame>, cmd: &Receiver<Cmd>, info: &Sender<Result<(), String>>) -> Result<(), String> {
     use openh264::decoder::{Decoder, DecoderConfig, Flush};
     use openh264::formats::YUVSource;

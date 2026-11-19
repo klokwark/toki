@@ -8,6 +8,8 @@
 #[macro_use]
 mod log;
 mod analysis;
+#[cfg(target_os = "android")]
+mod android;
 mod app;
 mod audio;
 mod chart;
@@ -27,6 +29,7 @@ mod gfx;
 mod icon;
 mod logo;
 mod menu_loop;
+mod mobile;
 mod online;
 mod playtest;
 mod testbuild;
@@ -66,7 +69,8 @@ fn window_conf() -> Conf {
         window_width: ww,
         window_height: wh,
         high_dpi: true,
-        fullscreen: s.fullscreen,
+        // Phones: the activity goes full screen itself (scripts/android/).
+        fullscreen: s.fullscreen && !cfg!(target_os = "android"),
         window_resizable: true,
         // Multisampled window: the crisp UI layer gets smooth edges too.
         sample_count: settings::ui_msaa(&s),
@@ -161,6 +165,8 @@ fn write_wav(path: &str, pcm: &[f32], rate: u32) {
 }
 
 fn main() {
+    #[cfg(target_os = "android")]
+    android::init();
     log::install_panic_hook();
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--import") {
@@ -635,6 +641,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             ctx.gfx.post.grain = 0.0; // film grain only costs bitrate in a video
         }
 
+        // Phones held upright: menus show their landscape layout as two stacked columns.
+        if mobile::active() {
+            ctx.gfx.set_split(if mobile::portrait() { scene.portrait_split() } else { None });
+        }
         ctx.gfx.begin_scene(ctx.time);
         scene.draw_bg(&mut ctx);
         ctx.gfx.end_scene();
@@ -672,7 +682,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             ctx.draw_cursor();
         }
 
-        if let Some(cap) = &ctx.gfx.capture {
+        if ctx.gfx.split.is_some() {
+            ctx.gfx.present_split();
+        } else if let Some(cap) = &ctx.gfx.capture {
             // Preview of the offscreen frame in the window.
             set_default_camera();
             clear_background(BLACK);

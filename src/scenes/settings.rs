@@ -254,7 +254,7 @@ impl Scene for SettingsScene {
             self.say("THE TUTORIAL SONG ISN'T DOWNLOADED YET · TRY AGAIN IN A MOMENT", AMBER);
         }
         if std::mem::take(&mut self.pick_video) {
-            let picked = rfd::FileDialog::new().add_filter("Video (H.264 MP4)", &crate::video::EXTS).set_title("Choose a background video").pick_file();
+            let picked = crate::mobile::pick_file("Choose a background video", "Video (H.264 MP4)", &crate::video::EXTS);
             if let Some(p) = picked {
                 match crate::video::probe(&p) {
                     Ok((w, h, d)) => {

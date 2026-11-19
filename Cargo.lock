@@ -2489,6 +2489,7 @@ dependencies = [
  "image",
  "keyring",
  "macroquad",
+ "ndk-context",
  "openh264",
  "rfd",
  "rustfft",

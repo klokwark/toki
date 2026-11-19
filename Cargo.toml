@@ -27,14 +27,11 @@ rustfft = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "5"
-rfd = "0.15"
-# Background videos: H.264 decoding (OpenH264, built from source); MP4 demuxing is in src/video.rs.
-openh264 = "0.9"
 # Arabic lyrics: contextual letter forms (the font renderer has no shaping engine).
 ar-reshaper = "1.5"
 # tokigame.com account + song downloads: blocking HTTPS on worker threads, rustls with the
-# OS trust store (Keychain / Windows cert store).
-ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "win-system-proxy"] }
+# OS trust store (Keychain / Windows cert store; Android: the bundled Mozilla roots).
+ureq = { version = "3", default-features = false, features = ["rustls", "win-system-proxy"] }
 # REGISTER on the login screen opens the website in the default browser.
 webbrowser = "1"
 # Online covers / avatars (PNG, JPEG, WebP), decoded on worker threads.
@@ -51,6 +48,18 @@ toki-level = { path = "crates/toki-level" }
 # Session token storage: macOS Keychain / Windows Credential Manager (falls back to a 0600 file).
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
+
+# Desktop only: native file dialogs, background videos (OpenH264, C++ built from source; MP4
+# demuxing is in src/video.rs), the OS certificate store for HTTPS.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd = "0.15"
+openh264 = "0.9"
+ureq = { version = "3", default-features = false, features = ["platform-verifier"] }
+
+# Android (the phone test build, scripts/build_apk.sh): the app's JavaVM / activity for the
+# audio backend (cpal on AAudio) and for opening links.
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"
 
 [build-dependencies]
 # Windows: icon + version info in Toki.exe (no-op for other targets).

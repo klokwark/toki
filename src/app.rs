@@ -34,6 +34,11 @@ pub trait Scene {
         true
     }
     fn name(&self) -> &'static str;
+    /// Phones held upright: where this screen's landscape layout splits into the two stacked
+    /// columns (a fraction of the width), or None to use the upright layout (see mobile.rs).
+    fn portrait_split(&self) -> Option<(f32, f32)> {
+        crate::mobile::split_for(self.name())
+    }
     /// Current song time, for scenes that play one (QA screenshots at exact moments).
     fn song_time(&self) -> Option<f64> {
         None
@@ -247,6 +252,15 @@ impl Ctx {
         self.ui.accent = self.stage.accent;
         if self.lib.update() {
             // New songs imported: their covers will be generated on demand.
+        }
+        if crate::mobile::active() {
+            crate::mobile::scan_folder(self.dt);
+            // Once per start: where the level folder is.
+            if self.frame == 90 {
+                if let Some(f) = crate::mobile::folder_label() {
+                    self.online.toast(format!("Put .toki levels in {f}"), true);
+                }
+            }
         }
         self.take_dropped_levels();
         self.update_music();
@@ -612,6 +626,9 @@ impl Ctx {
     /// system cursor's size on screen (whatever the window size or display scale) and dips a
     /// little while the button is held.
     pub fn draw_cursor(&self) {
+        if cfg!(target_os = "android") {
+            return;
+        }
         let g = &self.gfx;
         let t = &g.tex_cursor;
         let m = self.ui.mouse;

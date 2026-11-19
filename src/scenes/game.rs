@@ -83,7 +83,7 @@ const CLEAR_HOLD: f32 = 2.7;
 
 /// The HIDE UI button on the start screen (bottom right).
 fn hide_ui_btn(vw: f32, vh: f32) -> Rect {
-    Rect::new(vw - 230.0, vh - 84.0, 190.0, 44.0)
+    Rect::new(vw - 230.0, vh - 84.0 - crate::mobile::hud_lift(vw, vh), 190.0, 44.0)
 }
 
 /// Where the court floor ends toward the camera: just in front of the eye, so its near edge
@@ -446,6 +446,8 @@ pub struct Game {
     scorches: Vec<(f32, f32)>,
     /// Background video (the song's own, or the default from settings).
     video: Option<crate::video::Video>,
+    /// Phones: the paddle slider, tap-to-smash and the pause button (mobile.rs).
+    touch: crate::mobile::Controls,
     /// Visualizer theme (songs marked "visualizer"): B&W level, visualizer sky, karaoke lyrics.
     viz: Option<super::visualizer::Viz>,
     /// Comet colours: glow, core, trail head, trail end (themes may cool the fire down).
@@ -749,6 +751,7 @@ impl Game {
             dark: 0.0,
             scorches: Vec::new(),
             video,
+            touch: Default::default(),
             comet: viz.as_ref().and_then(|v| v.comet_cols()).unwrap_or(CLASSIC_COMET),
             skin: viz.as_ref().and_then(|v| v.skin()).unwrap_or_else(classic_skin),
             viz,
@@ -1585,6 +1588,12 @@ impl Game {
                 self.stick = true;
                 self.paddle = (x * limit).clamp(-limit, limit);
                 self.paddle_v = 0.0;
+            } else if crate::mobile::active() {
+                // Phone: the slider is the paddle position, like a stick; finger off, it stays.
+                if let Some(x) = self.touch.paddle {
+                    self.paddle = (x * limit).clamp(-limit, limit);
+                }
+                self.stick = true;
             } else if self.using_mouse {
                 // Map mouse x onto the paddle line through the camera.
                 let near_l = ctx.gfx.world_to_ui(self.project(ctx, vec3(-1.0, 0.0, 0.0)));
@@ -1702,7 +1711,9 @@ impl Game {
                 }
             }
         }
-        let pressed = crate::keybinds::pressed(&ctx.settings, Action::Smash) || (is_mouse_button_pressed(MouseButton::Left) && !self.mods.auto);
+        // Phones: a tap above the slider (the finger on the slider never smashes).
+        let click = if crate::mobile::active() { self.touch.smash } else { is_mouse_button_pressed(MouseButton::Left) };
+        let pressed = crate::keybinds::pressed(&ctx.settings, Action::Smash) || (click && !self.mods.auto);
         if pressed && !self.mods.auto {
             let mut best: Option<(usize, f64)> = None;
             for (i, n) in self.notes.iter().enumerate().skip(self.first) {
@@ -2255,6 +2266,11 @@ impl Scene for Game {
     fn name(&self) -> &'static str {
         "game"
     }
+    fn portrait_split(&self) -> Option<(f32, f32)> {
+        // Upright phone: the song is upright, but Settings from the pause menu is a landscape
+        // two-column screen.
+        (self.phase == Phase::Paused && self.settings.is_some()).then_some((0.29, 0.86))
+    }
 
     fn song_time(&self) -> Option<f64> {
         Some(self.t)
@@ -2439,8 +2455,11 @@ impl Scene for Game {
         }
         self.hud_in = if self.hud_hidden { (self.hud_in - dt * 3.0).max(0.0) } else { (self.hud_in + dt * 2.2).min(1.0) };
 
-        // Esc always pauses, whatever the bindings say.
-        if is_key_pressed(KeyCode::Escape) || crate::keybinds::pressed(&ctx.settings, Action::Pause) {
+        if crate::mobile::active() {
+            self.touch.update(&ctx.gfx, dt);
+        }
+        // Esc always pauses, whatever the bindings say (phones: back, or the pause button).
+        if is_key_pressed(KeyCode::Escape) || crate::keybinds::pressed(&ctx.settings, Action::Pause) || self.touch.pause {
             self.phase = Phase::Paused;
             self.pause_sel = 0;
             if self.started {
@@ -3454,13 +3473,14 @@ impl Scene for Game {
             draw::text_t(g, sk.label, sk.streak, cx + 4.0, 606.0, if skinned { 14.0 } else { 18.0 }, if skinned { 0.3 } else { 0.42 }, alpha(WHITE, 0.85), Align::Left);
         }
 
-        // ---- hit-error bar (smash timing): early left, late right
+        // ---- hit-error bar (smash timing): early left, late right; above the phone slider
+        let lift = crate::mobile::hud_lift(vw, vh);
         if ctx.settings.hit_error_bar && !self.mods.auto {
-            self.draw_error_bar(g, vw / 2.0, vh - 92.0 + (1.0 - hk) * 120.0, hk);
+            self.draw_error_bar(g, vw / 2.0, vh - 92.0 - lift + (1.0 - hk) * 120.0, hk);
         }
         // ---- life / drive (bottom)
         let sb = (1.0 - hk) * 120.0;
-        let hb = Rect::new(vw / 2.0 - 300.0, vh - 52.0 + sb, 600.0, 14.0);
+        let hb = Rect::new(vw / 2.0 - 300.0, vh - 52.0 - lift + sb, 600.0, 14.0);
         let segs = 30;
         let low = self.shown_health < 0.3;
         for i in 0..segs {
@@ -3634,6 +3654,9 @@ impl Scene for Game {
         }
 
         // ---- phase overlays
+        if crate::mobile::active() && matches!(self.phase, Phase::Playing | Phase::Ready(_)) {
+            self.touch.draw(g, self.paddle, acc, 0.4 + 0.6 * hk);
+        }
         match self.phase {
             Phase::Ready(rt) => {
                 let k = ease_out_expo(clamp01(rt / 0.45));
@@ -3672,20 +3695,30 @@ impl Scene for Game {
                 let py = vh * 0.82;
                 let bump = 1.0 + beat.pulse * 0.06;
                 let pad = crate::prompts::active();
-                let kw = if pad { crate::prompts::width(crate::prompts::Glyph::A, 20.0 * bump) } else { draw::measure(g, F::UiBold, "SPACE", 20.0 * bump, 0.04) + 22.0 * bump };
-                let total = kw + 16.0 + draw::measure(g, F::Hero, "TO START", 40.0 * bump, 0.02);
-                let x0 = cx - total / 2.0;
-                if pad {
-                    crate::prompts::draw(g, crate::prompts::Glyph::A, x0, py, 20.0 * bump, pk);
+                let phone = crate::mobile::active() && !pad;
+                let py = if phone { vh * 0.62 } else { py };
+                if phone {
+                    draw::text_t(g, F::Hero, "TAP TO START", cx, py, 44.0 * bump, 0.02, alpha(WHITE, pk), Align::Center);
                 } else {
-                    draw::keycap(g, x0, py, "SPACE", 20.0 * bump, alpha(WHITE, pk));
+                    let kw = if pad { crate::prompts::width(crate::prompts::Glyph::A, 20.0 * bump) } else { draw::measure(g, F::UiBold, "SPACE", 20.0 * bump, 0.04) + 22.0 * bump };
+                    let total = kw + 16.0 + draw::measure(g, F::Hero, "TO START", 40.0 * bump, 0.02);
+                    let x0 = cx - total / 2.0;
+                    if pad {
+                        crate::prompts::draw(g, crate::prompts::Glyph::A, x0, py, 20.0 * bump, pk);
+                    } else {
+                        draw::keycap(g, x0, py, "SPACE", 20.0 * bump, alpha(WHITE, pk));
+                    }
+                    draw::text_t(g, F::Hero, "TO START", x0 + kw + 16.0, py, 40.0 * bump, 0.02, alpha(WHITE, pk), Align::Left);
                 }
-                draw::text_t(g, F::Hero, "TO START", x0 + kw + 16.0, py, 40.0 * bump, 0.02, alpha(WHITE, pk), Align::Left);
-                let help = match (pad, self.mods.practice > 0) {
+                let help = if phone {
+                    "SLIDE TO MOVE      TAP ABOVE THE SLIDER TO SMASH      BACK TO PAUSE"
+                } else {
+                    match (pad, self.mods.practice > 0) {
                     (true, true) => "LEFT STICK  PADDLE      A  SMASH      VIEW  LOOP A–B      MENU  PAUSE",
                     (false, true) => "MOUSE / ← →  MOVE      SPACE  SMASH      L  LOOP A–B (PRESS AGAIN TO SET B, AGAIN TO CLEAR)      ESC  BACK",
                     (true, false) => "LEFT STICK  PADDLE      A  BOUNCE / SMASH      MENU  PAUSE      B  BACK",
                     (false, false) => "MOUSE / ← →  MOVE      SPACE  SMASH      SHIFT  DASH      ESC  BACK",
+                    }
                 };
                 draw::text_t(g, F::UiSemi, help, cx, py + 54.0, 16.0, 0.14, alpha(TEXT_DIM, pk), Align::Center);
                 // HIDE UI toggle (remembered; H while playing).
