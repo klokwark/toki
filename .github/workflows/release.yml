@@ -9,6 +9,7 @@
 # pre-releases (beta channel). Versions with "-test" (0.3.7-test.1) are test builds for testers:
 # built with the `testbuild` feature (no unlicensed songs, watermark, no capture, pre-release
 # updates only; src/testbuild.rs). Apple / Windows certificates are optional: RELEASING.md.
+# release-all.yml calls this twice to ship a release and its test build in one go.
 name: release
 
 on:
@@ -20,12 +21,18 @@ on:
         description: "Version to release, e.g. 0.1.3 (empty = the version in Cargo.toml)"
         required: false
         default: ""
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to release, e.g. 0.3.8 or 0.3.8-test.1"
+        type: string
+        required: true
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.version || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -43,10 +50,11 @@ jobs:
       - name: Pick the version
         id: v
         env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           CARGO=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          # Run by hand or called by release-all.yml (a version given); else a pushed tag.
+          if [ -n "$INPUT_VERSION" ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             VER="${INPUT_VERSION#v}"
             VER="${VER:-$CARGO}"
             TAG="v$VER"
@@ -87,7 +95,7 @@ jobs:
           cat notes.md
       - uses: actions/upload-artifact@v4
         with:
-          name: notes
+          name: notes-${{ steps.v.outputs.version }}
           path: notes.md
 
   macos:
@@ -118,7 +126,7 @@ jobs:
         run: scripts/sign_macos.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: macos
+          name: macos-${{ needs.meta.outputs.version }}
           path: |
             dist/release/Toki.dmg
             dist/release/macos-signed.txt
@@ -186,7 +194,7 @@ jobs:
           else { Write-Output "::warning::No Windows signing secrets - Toki.exe is UNSIGNED (SmartScreen will warn)"; "0" | Out-File -NoNewline dist/release/windows-signed.txt }
       - uses: actions/upload-artifact@v4
         with:
-          name: windows
+          name: windows-${{ needs.meta.outputs.version }}
           path: |
             dist/release/Toki.exe
             dist/release/windows-signed.txt
@@ -200,6 +208,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          # Only this version's files (release-all.yml runs two versions in one workflow run).
+          pattern: "*-${{ needs.meta.outputs.version }}"
           merge-multiple: true
       - name: Summary
         id: s

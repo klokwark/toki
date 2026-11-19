@@ -12,6 +12,9 @@ Nothing runs on GitHub by itself while you develop.
   Versions with `-test` (`0.3.7-test.1`) are test builds for testers: built with the `testbuild`
   feature (no unlicensed songs, a watermark, no capture, pre-release updates only, no dev
   console; see `src/testbuild.rs`).
+- **Release + test build together:** Actions → **release-all** → Run workflow (version, e.g.
+  `0.3.8`, and the test build number). Publishes `v0.3.8` (latest) and `v0.3.8-test.1`
+  (pre-release) from the same commit, each with notes from its `CHANGELOG.md` section.
 
 Release notes: the annotated tag message, else a `## 0.1.3` section in `CHANGELOG.md`.
 
