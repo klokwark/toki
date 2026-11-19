@@ -27,6 +27,7 @@ mod logo;
 mod menu_loop;
 mod online;
 mod playtest;
+mod testbuild;
 mod scenes;
 mod settings;
 mod share;
@@ -312,6 +313,15 @@ fn main() {
         diff: args.get(i + 2).and_then(|s| s.parse().ok()).unwrap_or(1),
         out: args.get(i + 3).cloned().unwrap_or_else(|| "toki-recording".into()),
     });
+    // Test builds: no recordings or screenshots from the game itself.
+    let (shot, rec) = if testbuild::capture_allowed() {
+        (shot, rec)
+    } else {
+        if shot.is_some() || rec.is_some() {
+            elog!("[test build] --shot and --record are off in test builds");
+        }
+        (None, None)
+    };
     macroquad::Window::from_config(window_conf(), amain(shot, rec, play));
 }
 
@@ -480,6 +490,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
     let mut shot_i = 0;
 
     let mut rec_frame: u64 = 0;
+    let mut window_protected = false;
     // Window in the background: the music fades to muffled + quieter until it's back.
     let mut focus = focus::Focus::new();
     loop {
@@ -647,6 +658,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             scenes::draw_toasts(&ctx);
         }
         ctx.draw_transition();
+        testbuild::draw_watermark(&ctx);
         dev::DevConsole::draw(&mut ctx);
         mouse_seen |= ctx.ui.mouse_moved;
         if mouse_seen && scene.show_cursor() && !ctx.recording && !prompts::active() {
@@ -691,6 +703,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         if ctx.quit {
             break;
         }
+        testbuild::protect_window(&mut window_protected);
         next_frame().await;
     }
     if let (Some(r), Some(rc)) = (recorder, &rec) {

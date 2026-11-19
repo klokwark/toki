@@ -211,7 +211,10 @@ impl Scene for Results {
             Upload::Done(Outcome::Uploaded(r)) => Some(r),
             _ => None,
         };
-        self.share.update(ctx, &self.d, matches!(self.upload, Upload::Sending), online);
+        // Test builds don't make shareable images.
+        if !crate::testbuild::ACTIVE {
+            self.share.update(ctx, &self.d, matches!(self.upload, Upload::Sending), online);
+        }
         let k = ease_out_cubic(clamp01((self.t - 0.45) / 1.5)) as f64;
         self.shown = self.d.score as f64 * k;
         // Recorded whooshes: panels sweeping in, then a heavy one whose peak is the grade stamp.
@@ -478,7 +481,9 @@ impl Scene for Results {
             self.next_clicked = true;
         }
         let sx = if self.d.tutorial { vw - 530.0 } else { vw - 744.0 };
-        self.share.draw(ctx, Rect::new(sx, vh - 82.0, 250.0, 52.0));
+        if !crate::testbuild::ACTIVE {
+            self.share.draw(ctx, Rect::new(sx, vh - 82.0, 250.0, 52.0));
+        }
         let g = &ctx.gfx;
         if !self.d.tutorial {
             let rr = Rect::new(vw - 470.0, vh - 82.0, 190.0, 52.0);

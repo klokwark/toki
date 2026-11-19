@@ -202,6 +202,9 @@ impl SongEntry {
         let s = std::fs::read_to_string(dir.join("song.json")).ok()?;
         let meta: SongMeta = serde_json::from_str(&s).ok()?;
         let id = dir.file_name()?.to_string_lossy().to_string();
+        if crate::testbuild::excluded(&id) {
+            return None;
+        }
         let added = std::fs::metadata(dir.join("song.json"))
             .and_then(|m| m.created().or_else(|_| m.modified()))
             .ok()
@@ -226,6 +229,9 @@ impl SongEntry {
             }
         };
         let id = u.header().id.clone();
+        if crate::testbuild::excluded(&id) {
+            return None;
+        }
         let meta: SongMeta = match u.read_string("song.json").map_err(|e| e.to_string()).and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string())) {
             Ok(m) => m,
             Err(e) => {
@@ -254,6 +260,9 @@ impl SongEntry {
     /// and colour from the package header; no files). None when it isn't a level at all.
     pub fn locked_package(path: &Path) -> Option<SongEntry> {
         let (lock, id, info) = crate::level::diagnose(path)?;
+        if crate::testbuild::excluded(&id) {
+            return None;
+        }
         let mut charts = [None; 5];
         for d in Difficulty::WITH_ULTRA {
             if info.difficulties.iter().any(|n| n.eq_ignore_ascii_case(d.name())) {
@@ -1117,7 +1126,7 @@ fn plan(man: &serde_json::Value, dest: &Path, levels_dir: &Path, can_open: &dyn 
     let mut level_ids = std::collections::HashSet::new();
     for l in man["levels"].as_array().cloned().unwrap_or_default() {
         let (Some(id), Some(file), Some(size), Some(package), Some(kid)) = (l["id"].as_str(), l["file"].as_str(), l["size"].as_u64(), l["package"].as_str(), l["kid"].as_str()) else { continue };
-        if !toki_level::valid_id(id) || !safe_name(file) || !file.to_lowercase().ends_with(".toki") || !can_open(kid) {
+        if !toki_level::valid_id(id) || !safe_name(file) || !file.to_lowercase().ends_with(".toki") || !can_open(kid) || crate::testbuild::excluded(id) {
             continue;
         }
         level_ids.insert(id.to_string());
@@ -1135,7 +1144,7 @@ fn plan(man: &serde_json::Value, dest: &Path, levels_dir: &Path, can_open: &dyn 
     let mut out = Vec::new();
     for song in man["songs"].as_array().cloned().unwrap_or_default() {
         let Some(id) = song["id"].as_str().filter(|id| safe_name(id)) else { continue };
-        if level_ids.contains(id) {
+        if level_ids.contains(id) || crate::testbuild::excluded(id) {
             continue;
         }
         let mut files = Vec::new();

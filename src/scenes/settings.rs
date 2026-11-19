@@ -815,13 +815,23 @@ impl SettingsScene {
         let s = &mut ctx.settings;
         changed |= ctx.ui.toggle(&ctx.gfx, "upd_auto", Rect::new(px, ry, pw, 64.0), "CHECK AUTOMATICALLY", &mut s.update_auto_check);
         ry += 80.0;
-        changed |= ctx.ui.toggle(&ctx.gfx, "upd_beta", Rect::new(px, ry, pw, 64.0), "BETA UPDATES", &mut s.update_beta);
+        if crate::testbuild::ACTIVE {
+            // Test builds stay on the pre-release channel: shown, not changeable.
+            let g = &ctx.gfx;
+            let r = Rect::new(px, ry, pw, 64.0);
+            draw::chamfer(r, 12.0, alpha(BG2, 0.6));
+            draw::text_t(g, F::UiBold, "PRE-RELEASE UPDATES", r.x + 24.0, r.y + r.h / 2.0, 18.0, 0.12, TEXT, Align::Left);
+            draw::text_t(g, F::UiBold, "LOCKED  ·  TEST BUILD", r.x + r.w - 24.0, r.y + r.h / 2.0, 15.0, 0.16, AMBER, Align::Right);
+        } else {
+            changed |= ctx.ui.toggle(&ctx.gfx, "upd_beta", Rect::new(px, ry, pw, 64.0), "BETA UPDATES", &mut s.update_beta);
+        }
         ry += 92.0;
         let g = &ctx.gfx;
-        let lines = [
-            "Updates come from tokigame.com and are checked before installing",
-            "(size and SHA-256 checksum). Betas may be unstable.",
-        ];
+        let lines = if crate::testbuild::ACTIVE {
+            ["Updates come from tokigame.com and are checked before installing", "(size and SHA-256 checksum). This test build only gets test builds."]
+        } else {
+            ["Updates come from tokigame.com and are checked before installing", "(size and SHA-256 checksum). Betas may be unstable."]
+        };
         for (i, l) in lines.iter().enumerate() {
             draw::text_t(g, F::Ui, l, px + 4.0, ry + i as f32 * 24.0, 15.0, 0.02, TEXT_DIM, Align::Left);
         }

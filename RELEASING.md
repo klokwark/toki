@@ -9,6 +9,9 @@ Nothing runs on GitHub by itself while you develop.
   building (so the game knows its own version), builds both platforms and publishes a GitHub
   Release `vX.Y.Z` with two assets: `Toki.dmg` and `Toki.exe`. Pushing a tag `vX.Y.Z` does the same.
   Versions with a `-` (`0.2.0-beta.1`) become pre-releases (the game's beta channel).
+  Versions with `-test` (`0.3.7-test.1`) are test builds for testers: built with the `testbuild`
+  feature (no unlicensed songs, a watermark, no capture, pre-release updates only, no dev
+  console; see `src/testbuild.rs`).
 
 Release notes: the annotated tag message, else a `## 0.1.3` section in `CHANGELOG.md`.
 

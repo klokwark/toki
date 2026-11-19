@@ -420,6 +420,9 @@ impl Select {
             Tab::Playlists => {
                 if let Some(d) = self.open_pl.as_ref().and_then(|id| ctx.online.playlists.opened.get(id)) {
                     for r in &d.songs {
+                        if [r.folder(), r.id.clone(), r.slug.clone()].iter().any(|i| crate::testbuild::excluded(i)) {
+                            continue;
+                        }
                         let local = ctx.lib.find(&r.folder()).or_else(|| ctx.lib.find(&r.id)).or_else(|| ctx.lib.find(&r.slug));
                         let e = match local {
                             Some(e) => e.clone(),

@@ -16,6 +16,8 @@ members = [".", "crates/toki-level"]
 # Playtest builds (the "build" workflow): songs that aren't on the song server yet ship inside
 # the binary (see playtest/README.md). Never enabled for releases.
 playtest = []
+# Test builds for testers (GitHub pre-releases like 0.3.7-test.1): see src/testbuild.rs.
+testbuild = []
 
 [dependencies]
 macroquad = { version = "0.4", default-features = false }

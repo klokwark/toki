@@ -222,6 +222,10 @@ pub fn pick(a: &Answer, current: &Version, skip: Option<&str>) -> Option<Release
     if v <= *current || skip == Some(v.to_string().as_str()) {
         return None;
     }
+    // A test build only moves to other pre-releases, never to a stable release.
+    if crate::testbuild::ACTIVE && v.pre.is_empty() {
+        return None;
+    }
     if d.url.is_empty() || d.size == 0 || d.sha256.len() != 64 || !d.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;
     }
@@ -517,7 +521,9 @@ impl Updater {
         if manual {
             self.state = State::Checking;
         }
-        let (beta, skip) = (s.update_beta, if manual { None } else { s.update_skip.clone() });
+        // Test builds: the pre-release channel, always.
+        let beta = s.update_beta || crate::testbuild::ACTIVE;
+        let skip = if manual { None } else { s.update_skip.clone() };
         self.check_job = Some(spawn(move || check(beta, skip)));
     }
 

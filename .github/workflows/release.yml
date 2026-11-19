@@ -6,7 +6,9 @@
 # Start it: Actions -> release -> Run workflow (optionally type a version; empty = the one in
 # Cargo.toml), or push a tag vX.Y.Z. Either way Cargo.toml is set to that version before
 # building, so the game knows its own version. Versions with "-" (0.2.0-beta.1) become
-# pre-releases (beta channel). Apple / Windows certificates are optional: RELEASING.md.
+# pre-releases (beta channel). Versions with "-test" (0.3.7-test.1) are test builds for testers:
+# built with the `testbuild` feature (no unlicensed songs, watermark, no capture, pre-release
+# updates only; src/testbuild.rs). Apple / Windows certificates are optional: RELEASING.md.
 name: release
 
 on:
@@ -33,6 +35,7 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
+      features: ${{ steps.v.outputs.features }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,6 +65,9 @@ jobs:
           echo "Releasing $TAG (Cargo.toml says $CARGO; the builds use $VER)"
           PRE=false
           case "$VER" in *-*) PRE=true ;; esac
+          FEATURES=""
+          case "$VER" in *-test*) FEATURES=testbuild; echo "Test build: features=$FEATURES" ;; esac
+          echo "features=$FEATURES" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
@@ -105,6 +111,8 @@ jobs:
       - name: Set Cargo.toml version to ${{ needs.meta.outputs.version }}
         run: perl -0pi -e 's/^version = "[^"]*"/version = "${{ needs.meta.outputs.version }}"/m' Cargo.toml && grep -m1 '^version' Cargo.toml
       - name: Build universal Toki.app (arm64 + x86_64, macOS 10.15+)
+        env:
+          TOKI_FEATURES: ${{ needs.meta.outputs.features }}
         run: scripts/bundle_macos.sh
       - name: Sign, notarize, staple -> Toki.dmg
         run: scripts/sign_macos.sh
@@ -132,8 +140,11 @@ jobs:
         run: perl -0pi -e 's/^version = "[^"]*"/version = "${{ needs.meta.outputs.version }}"/m' Cargo.toml && grep -m1 '^version' Cargo.toml
       - name: Build Toki.exe (icon + version info from build.rs)
         shell: pwsh
+        env:
+          TOKI_FEATURES: ${{ needs.meta.outputs.features }}
         run: |
-          cargo build --profile dist
+          if ($env:TOKI_FEATURES) { cargo build --profile dist --features $env:TOKI_FEATURES } else { cargo build --profile dist }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           New-Item -ItemType Directory -Force -Path dist/windows, dist/release | Out-Null
           Copy-Item target/dist/toki.exe dist/windows/Toki.exe
 

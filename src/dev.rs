@@ -36,7 +36,8 @@ pub struct DevConsole {
 
 /// Debug build, `TOKI_DEV=1`, or `<data dir>/dev-console` exists.
 pub fn dev_machine() -> bool {
-    cfg!(debug_assertions) || std::env::var("TOKI_DEV").is_ok_and(|v| v == "1") || crate::song::data_dir().join("dev-console").exists()
+    // Test builds: no dev console (it can record and unlock dev-only songs).
+    cfg!(debug_assertions) || (!crate::testbuild::ACTIVE && (std::env::var("TOKI_DEV").is_ok_and(|v| v == "1") || crate::song::data_dir().join("dev-console").exists()))
 }
 
 impl DevConsole {
