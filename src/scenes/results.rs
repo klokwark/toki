@@ -177,6 +177,9 @@ impl Results {
 const STAMP_T: f32 = 2.1;
 
 impl Scene for Results {
+    fn mobile_ui(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "results"
     }
@@ -211,8 +214,8 @@ impl Scene for Results {
             Upload::Done(Outcome::Uploaded(r)) => Some(r),
             _ => None,
         };
-        // Test builds don't make shareable images.
-        if !crate::testbuild::ACTIVE {
+        // Test builds don't make shareable images; phones don't either (no SAVE CARD there).
+        if !crate::testbuild::ACTIVE && !ctx.gfx.mobile_ui {
             self.share.update(ctx, &self.d, matches!(self.upload, Upload::Sending), online);
         }
         let k = ease_out_cubic(clamp01((self.t - 0.45) / 1.5)) as f64;
@@ -298,6 +301,9 @@ impl Scene for Results {
     }
 
     fn draw(&mut self, ctx: &mut Ctx) {
+        if ctx.gfx.mobile_ui {
+            return self.draw_mobile(ctx);
+        }
         let cover = ctx.cover(&self.d.entry);
         let g = &ctx.gfx;
         let (vw, vh) = (g.vw, g.vh);
@@ -566,5 +572,110 @@ mod tests {
         let mut left = false;
         let games = (0..30).filter(|_| crate::scenes::game::claim_end(&mut left)).count();
         assert_eq!(games, 1);
+    }
+}
+
+// ---------------------------------------------------------------- phones
+
+impl Results {
+    /// What happened to the score online, in a line.
+    fn upload_line(&self) -> Option<(String, Color)> {
+        match &self.upload {
+            Upload::Skipped(Some(why)) => Some((why.to_string(), TEXT_DIM)),
+            Upload::Skipped(None) => None,
+            Upload::LocalSong => Some(("A SONG ON THIS PHONE ONLY · NOT UPLOADED".into(), TEXT_DIM)),
+            Upload::Sending => Some(("UPLOADING…".into(), TEXT_DIM)),
+            Upload::Done(crate::online::scores::Outcome::Uploaded(r)) => Some((
+                match r.rank {
+                    Some(n) => format!("#{} WORLDWIDE{}", crate::online::types::thousands(n), if r.new_best { " · NEW BEST" } else { "" }),
+                    None => "SCORE SAVED ONLINE".into(),
+                },
+                AMBER,
+            )),
+            Upload::Done(crate::online::scores::Outcome::Queued(m)) => Some((m.to_uppercase(), TEXT_DIM)),
+            Upload::Done(crate::online::scores::Outcome::NeedsLogin) => Some(("LOG IN AGAIN TO UPLOAD THIS SCORE".into(), CORAL)),
+            Upload::Done(crate::online::scores::Outcome::Dropped(m)) => Some((m.to_uppercase(), CORAL)),
+        }
+    }
+
+    /// Phones: the song, the grade, the score, the four judgements, RETRY and NEXT. Upright
+    /// in one column; sideways the song and grade left, the numbers and buttons right.
+    fn draw_mobile(&mut self, ctx: &mut Ctx) {
+        use super::mui;
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let port = vh > vw;
+        let pad = mui::PAD;
+        let d = &self.d;
+        let acc = d.entry.accent();
+        let k = ease_out_expo(clamp01(self.t / 0.6));
+        let (lx, lw, rx, rw) = if port { (pad, vw - 2.0 * pad, pad, vw - 2.0 * pad) } else { (pad, vw * 0.45 - pad, vw * 0.45 + pad * 0.5, vw * 0.55 - pad * 1.5) };
+
+        // Song card.
+        let sc = Rect::new(lx, 28.0, lw, 150.0);
+        mui::card(sc);
+        let cs = sc.h - 28.0;
+        if let Some(t) = ctx.cover(&d.entry) {
+            draw_texture_ex(&t, sc.x + 14.0, sc.y + 14.0, WHITE, DrawTextureParams { dest_size: Some(vec2(cs, cs)), ..Default::default() });
+        }
+        let tx = sc.x + cs + 30.0;
+        let tw = sc.w - cs - 50.0;
+        mui::label(ctx, F::Hero, &d.entry.meta.title.to_uppercase(), tx, sc.y + 48.0, 40.0, tw, WHITE, Align::Left);
+        mui::label(ctx, F::UiBold, &d.entry.meta.artist.to_uppercase(), tx, sc.y + 88.0, 20.0, tw, TEXT, Align::Left);
+        let dl = if d.tutorial { "TUTORIAL" } else { d.diff.name() };
+        let dw = draw::measure(&ctx.gfx, F::Hero, dl, 20.0, 0.04) + 30.0;
+        draw::skew(Rect::new(tx, sc.y + 108.0, dw, 30.0), 8.0, d.diff.color());
+        draw::text_t(&ctx.gfx, F::Hero, dl, tx + dw / 2.0 + 2.0, sc.y + 123.0, 20.0, 0.04, BG0, Align::Center);
+
+        // Grade.
+        let gy = if port { 400.0 } else { 440.0 };
+        let gc = vec2(lx + lw / 2.0, gy);
+        let head = if d.failed { "FAILED" } else if d.full_combo { "FULL COMBO" } else { "TRACK CLEAR" };
+        draw::text_t(&ctx.gfx, F::Hero, head, gc.x, gc.y - 170.0, 34.0, 0.04, if d.failed { CORAL } else { acc }, Align::Center);
+        ctx.gfx.additive(true);
+        draw::glow_ellipse_raw(&ctx.gfx, gc, 300.0, 300.0, alpha(acc, 0.25 * k));
+        ctx.gfx.additive(false);
+        draw::grade(&ctx.gfx, &d.grade, gc, 220.0 * (0.85 + 0.15 * k), k);
+
+        // Score, accuracy, combo.
+        let mut y = if port { 640.0 } else { 70.0 };
+        draw::text_t(&ctx.gfx, F::UiBold, "SCORE", rx + rw / 2.0, y, 18.0, 0.3, TEXT_DIM, Align::Center);
+        let shown = (d.score as f64 * ease_out_cubic(clamp01((self.t - 0.2) / 1.2)) as f64) as u64;
+        draw::text_t(&ctx.gfx, F::Hero, &crate::online::types::thousands(shown), rx + rw / 2.0, y + 62.0, 88.0, 0.0, WHITE, Align::Center);
+        if d.new_best && !d.failed {
+            let r = Rect::new(rx + rw / 2.0 - 100.0, y + 116.0, 200.0, 40.0);
+            draw::skew(r, 10.0, FUCHSIA);
+            draw::text_t(&ctx.gfx, F::Hero, "NEW BEST!", r.center().x + 2.0, r.center().y + 1.0, 22.0, 0.04, WHITE, Align::Center);
+        }
+        y += 186.0;
+        let line = format!("{:.2}%  ·  COMBO {}", d.accuracy * 100.0, d.max_combo);
+        draw::text_t(&ctx.gfx, F::Hero, &line, rx + rw / 2.0, y, 32.0, 0.02, TEXT, Align::Center);
+        y += 44.0;
+
+        // PERFECT / GREAT / GOOD / MISS.
+        let names = [("PERFECT", hex(0xff8fe6)), ("GREAT", hex(0x5fd3ff)), ("GOOD", hex(0x7dff9b)), ("MISS", CORAL)];
+        let tw4 = (rw - 30.0) / 4.0;
+        for (i, (n, c)) in names.iter().enumerate() {
+            let r = Rect::new(rx + i as f32 * (tw4 + 10.0), y, tw4, 104.0);
+            mui::card(r);
+            draw_rectangle(r.x + 12.0, r.y, r.w - 24.0, 4.0, *c);
+            draw::text_t(&ctx.gfx, F::Hero, n, r.center().x, r.y + 32.0, 20.0, 0.04, *c, Align::Center);
+            draw::text_t(&ctx.gfx, F::Hero, &d.counts[i].to_string(), r.center().x, r.y + 72.0, 38.0, 0.0, WHITE, Align::Center);
+        }
+        y += 128.0;
+        if let Some((m, c)) = self.upload_line() {
+            mui::label(ctx, F::UiBold, &m, rx + rw / 2.0, y, 20.0, rw, c, Align::Center);
+        }
+
+        // RETRY / NEXT at the bottom.
+        let bh = 120.0;
+        let by = vh - bh - 32.0;
+        let bw = (rw - 16.0) / 2.0;
+        if !self.d.tutorial && mui::button(ctx, "m_retry", Rect::new(rx, by, bw, bh), "RETRY", false) {
+            self.retry = true;
+        }
+        let nr = if self.d.tutorial { Rect::new(rx, by, rw, bh) } else { Rect::new(rx + bw + 16.0, by, bw, bh) };
+        if mui::button(ctx, "m_next", nr, "NEXT", true) {
+            self.next_clicked = true;
+        }
     }
 }

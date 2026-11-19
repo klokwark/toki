@@ -51,6 +51,9 @@ pub struct Settings {
     pub offset_runs: Vec<(f32, u32)>,
     /// Softer flashes, no strobes or white impact frames (photosensitivity).
     pub reduce_flashing: bool,
+    /// Phones held sideways: the paddle slider on the right half (BOUNCE button left) instead
+    /// of the left half (mobile.rs).
+    pub slider_right: bool,
     /// Controller rumble (Windows / Linux; macOS has no force feedback for gamepads).
     pub rumble: bool,
     /// Controller stick: centre dead zone, and how far the stick must go to reach the edge.
@@ -114,6 +117,7 @@ impl Default for Settings {
             hit_error_bar: true,
             offset_runs: Vec::new(),
             reduce_flashing: false,
+            slider_right: false,
             rumble: true,
             pad_deadzone: 0.10,
             pad_reach: 0.98,

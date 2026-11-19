@@ -83,6 +83,10 @@ const CLEAR_HOLD: f32 = 2.7;
 
 /// The HIDE UI button on the start screen (bottom right).
 fn hide_ui_btn(vw: f32, vh: f32) -> Rect {
+    if crate::mobile::active() && vw > vh {
+        // Sideways phone: the bottom belongs to the slider and BOUNCE.
+        return Rect::new(40.0, 150.0, 190.0, 44.0);
+    }
     Rect::new(vw - 230.0, vh - 84.0 - crate::mobile::hud_lift(vw, vh), 190.0, 44.0)
 }
 
@@ -2266,10 +2270,9 @@ impl Scene for Game {
     fn name(&self) -> &'static str {
         "game"
     }
-    fn portrait_split(&self) -> Option<(f32, f32)> {
-        // Upright phone: the song is upright, but Settings from the pause menu is a landscape
-        // two-column screen.
-        (self.phase == Phase::Paused && self.settings.is_some()).then_some((0.29, 0.86))
+    fn mobile_ui(&self) -> bool {
+        // Phones: Settings from the pause menu uses its touch layout.
+        self.phase == Phase::Paused && self.settings.is_some()
     }
 
     fn song_time(&self) -> Option<f64> {
@@ -2456,7 +2459,7 @@ impl Scene for Game {
         self.hud_in = if self.hud_hidden { (self.hud_in - dt * 3.0).max(0.0) } else { (self.hud_in + dt * 2.2).min(1.0) };
 
         if crate::mobile::active() {
-            self.touch.update(&ctx.gfx, dt);
+            self.touch.update(&ctx.gfx, dt, ctx.settings.slider_right);
         }
         // Esc always pauses, whatever the bindings say (phones: back, or the pause button).
         if is_key_pressed(KeyCode::Escape) || crate::keybinds::pressed(&ctx.settings, Action::Pause) || self.touch.pause {
@@ -3655,7 +3658,7 @@ impl Scene for Game {
 
         // ---- phase overlays
         if crate::mobile::active() && matches!(self.phase, Phase::Playing | Phase::Ready(_)) {
-            self.touch.draw(g, self.paddle, acc, 0.4 + 0.6 * hk);
+            self.touch.draw(g, self.paddle, acc, 0.4 + 0.6 * hk, ctx.settings.slider_right);
         }
         match self.phase {
             Phase::Ready(rt) => {
@@ -3710,8 +3713,10 @@ impl Scene for Game {
                     }
                     draw::text_t(g, F::Hero, "TO START", x0 + kw + 16.0, py, 40.0 * bump, 0.02, alpha(WHITE, pk), Align::Left);
                 }
-                let help = if phone {
+                let help = if phone && vh > vw {
                     "SLIDE TO MOVE      TAP ABOVE THE SLIDER TO SMASH      BACK TO PAUSE"
+                } else if phone {
+                    "SLIDER: MOVE      BOUNCE: BOUNCE AND SMASH      BACK: PAUSE"
                 } else {
                     match (pad, self.mods.practice > 0) {
                     (true, true) => "LEFT STICK  PADDLE      A  SMASH      VIEW  LOOP A–B      MENU  PAUSE",
@@ -3739,13 +3744,16 @@ impl Scene for Game {
                     return;
                 }
                 draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.72));
-                let top = vh / 2.0 - 260.0;
+                // Phones: bigger buttons for thumbs.
+                let phone = crate::mobile::active();
+                let (ih, step, iw, fs) = if phone { (112.0, 136.0, (vw - 120.0).min(720.0), 52.0) } else { (68.0, 90.0, 520.0, 38.0) };
+                let top = vh / 2.0 - (190.0 + step * 3.0) / 2.0;
                 draw::text_fancy(g, F::Hero, "PAUSED", vw / 2.0, top, 110.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
                 let items: [&str; PAUSE_ITEMS] = ["RESUME", "RESTART", "SETTINGS", if self.return_to.is_some() { "BACK TO BUILDER" } else { "QUIT" }];
                 let mut open_settings = false;
                 for (i, it) in items.iter().enumerate() {
-                    let y = top + 190.0 + i as f32 * 90.0;
-                    let r = Rect::new(vw / 2.0 - 260.0, y - 34.0, 520.0, 68.0);
+                    let y = top + 190.0 + i as f32 * step;
+                    let r = Rect::new(vw / 2.0 - iw / 2.0, y - ih / 2.0, iw, ih);
                     let over = r.contains(ctx.ui.mouse);
                     if over && ctx.ui.mouse_moved {
                         self.pause_sel = i;
@@ -3765,7 +3773,7 @@ impl Scene for Game {
                     } else {
                         draw::skew_line(r, 18.0, 1.5, alpha(WHITE, 0.25));
                     }
-                    draw::text_t(g, F::Hero, it, vw / 2.0 + 8.0, y, 38.0, 0.02, if sel { WHITE } else { TEXT_DIM }, Align::Center);
+                    draw::text_t(g, F::Hero, it, vw / 2.0 + 8.0, y, fs, 0.02, if sel { WHITE } else { TEXT_DIM }, Align::Center);
                 }
                 crate::ui::hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("↑ ↓", "MOVE"), ("ENTER", "SELECT"), ("ESC", "RESUME")]);
                 if open_settings {

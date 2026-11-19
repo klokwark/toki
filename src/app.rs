@@ -39,6 +39,11 @@ pub trait Scene {
     fn portrait_split(&self) -> Option<(f32, f32)> {
         crate::mobile::split_for(self.name())
     }
+    /// Phones: this screen has its own touch layout (drawn on the phone canvas, Gfx::mobile_ui;
+    /// building blocks in scenes/mui.rs).
+    fn mobile_ui(&self) -> bool {
+        false
+    }
     /// Current song time, for scenes that play one (QA screenshots at exact moments).
     fn song_time(&self) -> Option<f64> {
         None

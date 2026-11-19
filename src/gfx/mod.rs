@@ -216,6 +216,9 @@ pub struct Gfx {
     /// (`set_split`, `present_split`, mobile::split_for).
     pub split: Option<(f32, f32)>,
     split_rt: Option<RenderTarget>,
+    /// Phones: this frame's screen has a touch layout; the virtual screen is then sized like a
+    /// phone (short side `mui::SHORT` units) instead of a 1080-tall desktop screen.
+    pub mobile_ui: bool,
     /// Portrait (9:16) capture: virtual space 1080 wide and taller.
     pub portrait: bool,
 }
@@ -463,6 +466,7 @@ impl Gfx {
             capture: None,
             split: None,
             split_rt: None,
+            mobile_ui: false,
             portrait: false,
         };
         g.update_dims();
@@ -481,7 +485,16 @@ impl Gfx {
 
     fn update_dims(&mut self) {
         let (w, h) = (self.fb_w, self.fb_h);
-        if self.portrait {
+        if self.mobile_ui {
+            let short = crate::scenes::mui::SHORT;
+            if h > w {
+                self.vw = short;
+                self.vh = short * h / w;
+            } else {
+                self.vh = short;
+                self.vw = short * w / h;
+            }
+        } else if self.portrait {
             // 9:16 capture: 1080 wide, taller virtual screen
             self.vw = VH;
             self.vh = VH * h / w;
@@ -616,7 +629,7 @@ impl Gfx {
         }
         // Phones turn: portrait gets the 9:16 layout (the same one the Shorts capture uses).
         if crate::mobile::active() && self.capture.is_none() {
-            self.portrait = ph > pw;
+            self.portrait = ph > pw && !self.mobile_ui;
         }
         self.update_dims();
         self.ui_pass = false;

@@ -225,17 +225,33 @@ pub struct Controls {
     pub pause: bool,
     /// 0 … 1, how lit the slider is (finger on it).
     lit: f32,
+    /// 0 … 1, the BOUNCE button's flash after a tap.
+    flash: f32,
 }
 
-/// Slider geometry for this screen: (track rect, touch zone top).
-pub fn slider_rect(vw: f32, vh: f32) -> (Rect, f32) {
-    let portrait = vh > vw;
-    let h = if portrait { 132.0 } else { 108.0 };
-    let margin_x = if portrait { 60.0 } else { vw * 0.16 };
-    let bottom = if portrait { 70.0 } else { 34.0 };
-    let r = Rect::new(margin_x, vh - bottom - h, vw - 2.0 * margin_x, h);
-    // Fingers that land a little above the track still count as the slider.
-    (r, r.y - if portrait { 120.0 } else { 70.0 })
+/// Slider geometry: (track, the area where a finger takes the slider). Upright: along the
+/// bottom, the full width (a tap above it smashes). Sideways: the left or right half of the
+/// screen (`right`, Settings → CONTROLS), the other half is the BOUNCE button.
+pub fn slider_rect(vw: f32, vh: f32, right: bool) -> (Rect, Rect) {
+    if vh > vw {
+        let h = 132.0;
+        let r = Rect::new(60.0, vh - 70.0 - h, vw - 120.0, h);
+        // Fingers that land a little above the track still count as the slider.
+        let top = r.y - 120.0;
+        return (r, Rect::new(0.0, top, vw, vh - top));
+    }
+    let half = vw / 2.0;
+    let x0 = if right { half } else { 0.0 };
+    let h = 112.0;
+    let r = Rect::new(x0 + 60.0, vh - 40.0 - h, half - 120.0, h);
+    (r, Rect::new(x0, 0.0, half, vh))
+}
+
+/// Sideways: the BOUNCE button, centred in the half without the slider.
+pub fn bounce_button(vw: f32, vh: f32, right: bool) -> (Vec2, f32) {
+    let half = vw / 2.0;
+    let x0 = if right { 0.0 } else { half };
+    (vec2(x0 + half / 2.0, vh - 230.0), 150.0)
 }
 
 /// Pause button (top centre: the corners hold the song and the score).
@@ -243,22 +259,26 @@ pub fn pause_rect(vw: f32) -> Rect {
     Rect::new(vw / 2.0 - 44.0, 22.0, 88.0, 88.0)
 }
 
-/// How far the bottom HUD (timing bar, life, drive, buttons) moves up to clear the slider.
+/// How far the bottom HUD (timing bar, life, drive) moves up: upright just above the slider,
+/// sideways (slider and BOUNCE take the bottom) to the top, under the pause button.
 pub fn hud_lift(vw: f32, vh: f32) -> f32 {
     if !active() {
         return 0.0;
     }
-    let (track, _) = slider_rect(vw, vh);
+    if vw > vh {
+        return vh - 232.0;
+    }
+    let (track, _) = slider_rect(vw, vh, false);
     vh - track.y + 6.0
 }
 
 impl Controls {
     /// Per frame while a song runs. `paddle` is where the paddle is now (for a finger that
     /// lands on the slider: it starts there, then follows the finger 1:1).
-    pub fn update(&mut self, g: &crate::gfx::Gfx, dt: f32) {
+    pub fn update(&mut self, g: &crate::gfx::Gfx, dt: f32, right: bool) {
         self.smash = false;
         self.pause = false;
-        let (track, zone_top) = slider_rect(g.vw, g.vh);
+        let (track, zone) = slider_rect(g.vw, g.vh, right);
         let to_paddle = |x: f32| ((x - track.x) / track.w * 2.0 - 1.0).clamp(-1.0, 1.0);
         let mut still_on = false;
         for f in fingers(g) {
@@ -266,12 +286,16 @@ impl Controls {
                 TouchPhase::Started => {
                     if pause_rect(g.vw).contains(f.pos) {
                         self.pause = true;
-                    } else if f.pos.y >= zone_top && self.slider_finger.is_none() {
-                        self.slider_finger = Some(f.id);
-                        self.paddle = Some(to_paddle(f.pos.x));
-                        still_on = true;
+                    } else if zone.contains(f.pos) {
+                        // A second finger on the slider's side doesn't smash.
+                        if self.slider_finger.is_none() {
+                            self.slider_finger = Some(f.id);
+                            self.paddle = Some(to_paddle(f.pos.x));
+                            still_on = true;
+                        }
                     } else {
                         self.smash = true;
+                        self.flash = 1.0;
                     }
                 }
                 TouchPhase::Moved | TouchPhase::Stationary if self.slider_finger == Some(f.id) => {
@@ -288,13 +312,25 @@ impl Controls {
             self.paddle = None;
         }
         self.lit = damp(self.lit, if self.slider_finger.is_some() { 1.0 } else { 0.0 }, 14.0, dt);
+        self.flash = (self.flash - dt * 5.0).max(0.0);
     }
 
     /// The slider and the pause button. `paddle`: where the paddle is.
-    pub fn draw(&self, g: &crate::gfx::Gfx, paddle: f32, acc: Color, k: f32) {
-        use crate::gfx::draw;
+    pub fn draw(&self, g: &crate::gfx::Gfx, paddle: f32, acc: Color, k: f32, right: bool) {
+        use crate::gfx::draw::{self, Align, F};
         use crate::ui::theme::*;
-        let (track, _) = slider_rect(g.vw, g.vh);
+        let (track, _) = slider_rect(g.vw, g.vh, right);
+        if g.vw > g.vh {
+            // BOUNCE: the other half is the button; this is where to put the thumb.
+            let (c, rad) = bounce_button(g.vw, g.vh, right);
+            let f = self.flash;
+            g.additive(true);
+            draw::glow_ellipse_raw(g, c, rad * 2.2, rad * 2.2, alpha(acc, (0.12 + 0.35 * f) * k));
+            g.additive(false);
+            draw_circle(c.x, c.y, rad * (1.0 - 0.05 * f), alpha(mix(BG0, acc, 0.15 + 0.5 * f), 0.55 * k));
+            draw_circle_lines(c.x, c.y, rad, 4.0, alpha(mix(acc, WHITE, 0.3 * f), (0.7 + 0.3 * f) * k));
+            draw::text_t(g, F::Hero, "BOUNCE", c.x, c.y + 4.0, 44.0, 0.02, alpha(WHITE, (0.75 + 0.25 * f) * k), Align::Center);
+        }
         let cy = track.y + track.h / 2.0;
         // Track: a rail with end caps.
         draw::chamfer(track, 18.0, alpha(BG0, (0.45 + 0.2 * self.lit) * k));

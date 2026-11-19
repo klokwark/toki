@@ -224,6 +224,9 @@ impl Scene for Title {
     fn name(&self) -> &'static str {
         "title"
     }
+    fn mobile_ui(&self) -> bool {
+        true
+    }
     fn portrait_split(&self) -> Option<(f32, f32)> {
         // The tutorial offer is a full-width band: upright layout while it shows.
         if self.tut.is_some() {
@@ -301,9 +304,9 @@ impl Scene for Title {
         if (self.sel, self.focus) != before {
             ctx.play(Sfx::UiScroll);
         }
-        // ---- mouse: hover picks, click opens.
+        // ---- mouse: hover picks, click opens (phones: the touch layout sets next_clicked).
         let mut choose = false;
-        for i in 0..6 {
+        for i in (0..6).filter(|_| !ctx.gfx.mobile_ui) {
             if Self::row_rect(i).contains(ctx.ui.mouse) {
                 if ctx.ui.mouse_moved && (self.sel != i || self.focus != Focus::List) {
                     self.sel = i;
@@ -318,7 +321,7 @@ impl Scene for Title {
                 }
             }
         }
-        if self.last.is_some() && Self::card_rect(ctx.gfx.vw).contains(ctx.ui.mouse) && ctx.ui.mouse_moved && self.focus != Focus::Card {
+        if self.last.is_some() && !ctx.gfx.mobile_ui && Self::card_rect(ctx.gfx.vw).contains(ctx.ui.mouse) && ctx.ui.mouse_moved && self.focus != Focus::Card {
             self.focus = Focus::Card;
             ctx.play(Sfx::UiHover);
         }
@@ -368,6 +371,9 @@ impl Scene for Title {
     }
 
     fn draw(&mut self, ctx: &mut Ctx) {
+        if ctx.gfx.mobile_ui {
+            return self.draw_mobile(ctx);
+        }
         let beat = ctx.beat();
         let acc = ctx.stage.accent;
         let acc2 = ctx.stage.accent2;
@@ -882,6 +888,131 @@ pub fn draw_icon(kind: &str, c: Vec2, s: f32, col: Color, acc: Color) {
         _ => {
             draw::sparkle(c, s * 0.6, 0.0, col);
             draw::sparkle(c + vec2(s * 0.55, -s * 0.45), s * 0.22, 0.0, alpha(acc, col.a));
+        }
+    }
+}
+
+// ---------------------------------------------------------------- phones
+
+/// Modes on a phone: (index in MODES, label). No Song Builder (it needs files and a mouse).
+const PHONE_MODES: [(usize, &str); 4] = [(1, "TUTORIAL"), (2, "FRIENDS"), (4, "SETTINGS"), (5, "CREDITS")];
+
+impl Title {
+    /// Phones: the logo, JUMP BACK IN, your numbers, and the modes as big buttons (PLAY first,
+    /// near the thumb). Upright: one column; sideways: logo and your stuff left, buttons right.
+    fn draw_mobile(&mut self, ctx: &mut Ctx) {
+        use super::mui;
+        let beat = ctx.beat();
+        let (acc, acc2) = (ctx.stage.accent, ctx.stage.accent2);
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let port = vh > vw;
+        let pad = mui::PAD;
+        let real = ctx.ui.mouse;
+        if self.quit_confirm || self.tut.is_some() {
+            ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+        }
+        let (lx, lw, rx, rw) = if port { (pad, vw - 2.0 * pad, pad, vw - 2.0 * pad) } else { (pad * 1.5, vw * 0.5 - pad * 2.5, vw * 0.5 + pad * 0.5, vw * 0.5 - pad * 2.0) };
+        let lk = ease_out_expo(self.intro);
+        let logo_c = if port { vec2(vw / 2.0, 150.0) } else { vec2(lx + lw / 2.0, 118.0) };
+        crate::logo::draw_logo(&ctx.gfx, 0, logo_c - vec2(0.0, (1.0 - lk) * 40.0), 0.34, 1.0, ctx.time, beat.pulse, acc, acc2);
+        let mut y = if port { 290.0 } else { 230.0 };
+        if let Some(u) = &ctx.account.user {
+            let hi = format!("HI, @{}", u.username.to_uppercase());
+            mui::label(ctx, F::UiBold, &hi, lx + lw / 2.0, y - 34.0, 22.0, lw, TEXT_DIM, Align::Center);
+        }
+
+        // JUMP BACK IN: the last song, one tap to play it again.
+        if let Some(l) = &self.last {
+            let r = Rect::new(lx, y, lw, 150.0);
+            if mui::tap(ctx, "m_jump", r) {
+                self.card_clicked = true;
+                ctx.ui.sounds.push(Sfx::UiSelect);
+            }
+            mui::card(r);
+            let cs = r.h - 28.0;
+            if let Some(t) = ctx.cover(&l.entry) {
+                draw_texture_ex(&t, r.x + 14.0, r.y + 14.0, WHITE, DrawTextureParams { dest_size: Some(vec2(cs, cs)), ..Default::default() });
+            }
+            let tx = r.x + cs + 34.0;
+            let tw = r.w - cs - 60.0;
+            draw::text_t(&ctx.gfx, F::UiBold, "JUMP BACK IN", tx, r.y + 30.0, 17.0, 0.3, acc, Align::Left);
+            mui::label(ctx, F::Hero, &l.entry.meta.title.to_uppercase(), tx, r.y + 70.0, 38.0, tw, WHITE, Align::Left);
+            let sub = match &l.best {
+                Some(b) => format!("{}  ·  BEST {} {:.1}%", l.diff.name(), b.grade, b.accuracy * 100.0),
+                None => l.diff.name().to_string(),
+            };
+            mui::label(ctx, F::UiBold, &sub, tx, r.y + 112.0, 20.0, tw, mix(l.diff.color(), WHITE, 0.3), Align::Left);
+            y += 170.0;
+        }
+        // Your numbers.
+        let tiles = [("CLEARED", self.cleared.to_string()), ("S-RANKS", self.s_ranks.to_string()), ("FULL COMBOS", self.full_combos.to_string())];
+        let tw = (lw - 24.0) / 3.0;
+        for (i, (name, v)) in tiles.iter().enumerate() {
+            let r = Rect::new(lx + i as f32 * (tw + 12.0), y, tw, 92.0);
+            mui::card(r);
+            draw::text_t(&ctx.gfx, F::Hero, v, r.center().x, r.y + 40.0, 38.0, 0.0, WHITE, Align::Center);
+            draw::text_t(&ctx.gfx, F::UiBold, name, r.center().x, r.y + 74.0, 15.0, 0.22, TEXT_DIM, Align::Center);
+        }
+
+        // Buttons: PLAY big, then the other modes two by two (upright: anchored to the bottom).
+        let (tile_h, play_h, gap) = (112.0, 150.0, 16.0);
+        let block = play_h + gap + 2.0 * tile_h + gap;
+        let by = if port { vh - 56.0 - block } else { (vh - block) / 2.0 };
+        if mui::button(ctx, "m_play", Rect::new(rx, by, rw, play_h), "PLAY", true) {
+            self.sel = 0;
+            self.focus = Focus::List;
+            self.next_clicked = true;
+        }
+        let hw = (rw - gap) / 2.0;
+        for (k, (idx, name)) in PHONE_MODES.iter().enumerate() {
+            let r = Rect::new(rx + (k % 2) as f32 * (hw + gap), by + play_h + gap + (k / 2) as f32 * (tile_h + gap), hw, tile_h);
+            if mui::button(ctx, &format!("m_mode{idx}"), r, name, false) {
+                self.sel = *idx;
+                self.focus = Focus::List;
+                self.next_clicked = true;
+            }
+        }
+        if let Some((m, t)) = &self.flash {
+            let fy = by - 34.0;
+            mui::label(ctx, F::UiBold, m, rx + rw / 2.0, fy, 18.0, rw, alpha(AMBER, clamp01(*t / 0.4)), Align::Center);
+        }
+        ctx.ui.mouse = real;
+        if self.quit_confirm {
+            self.draw_mobile_dialog(ctx, "QUIT TOKI?", "See you on the next drop.", "QUIT", "STAY", false);
+        } else if self.tut.is_some() {
+            self.draw_mobile_dialog(ctx, "FIRST TIME HERE?", "Learn the moves in a short tutorial (under 2 minutes).", "PLAY TUTORIAL", "NOT NOW", true);
+        }
+    }
+
+    /// Centred yes / no card over a dimmed screen (quit, the tutorial offer).
+    fn draw_mobile_dialog(&mut self, ctx: &mut Ctx, title: &str, text: &str, yes: &str, no: &str, tutorial: bool) {
+        use super::mui;
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.8));
+        let w = (vw - 2.0 * mui::PAD).min(640.0);
+        let r = Rect::new((vw - w) / 2.0, vh / 2.0 - 190.0, w, 380.0);
+        mui::card(r);
+        draw::text_t(&ctx.gfx, F::Hero, title, r.center().x, r.y + 70.0, 52.0, 0.02, WHITE, Align::Center);
+        let waiting = tutorial && self.tut.as_ref().is_some_and(|t| t.waiting);
+        let line = if waiting { format!("{}  ·  {}", ctx.lib.download.headline(), ctx.lib.download.bytes_line()) } else { text.to_string() };
+        for (i, l) in crate::ui::wrap_text(&ctx.gfx, F::Ui, &line, 22.0, 0.02, w - 60.0).iter().enumerate().take(3) {
+            draw::text_t(&ctx.gfx, F::Ui, l, r.center().x, r.y + 140.0 + i as f32 * 32.0, 22.0, 0.02, TEXT, Align::Center);
+        }
+        let bw = (w - 60.0 - 16.0) / 2.0;
+        let yes_hit = mui::button(ctx, "m_dlg_yes", Rect::new(r.x + 30.0, r.y + r.h - 130.0, bw, 100.0), yes, true);
+        let no_hit = mui::button(ctx, "m_dlg_no", Rect::new(r.x + 30.0 + bw + 16.0, r.y + r.h - 130.0, bw, 100.0), no, false);
+        if tutorial {
+            if let Some(t) = self.tut.as_mut() {
+                if yes_hit && !t.waiting {
+                    t.click = Some(true);
+                } else if no_hit {
+                    t.click = Some(false);
+                }
+            }
+        } else if yes_hit {
+            self.quit_now = true;
+        } else if no_hit {
+            self.quit_cancel = true;
         }
     }
 }

@@ -13,6 +13,7 @@ pub mod splitgl;
 pub mod splitscreen;
 pub mod login;
 pub mod results;
+pub mod mui;
 pub mod select;
 pub mod settings;
 pub mod title;

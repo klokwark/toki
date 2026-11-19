@@ -36,6 +36,8 @@ pub struct SettingsScene {
     msg: Option<(String, Color, f32)>,
     /// Hit-sound pack preview throttle.
     preview_t: f32,
+    /// Phones: the rows' scroll.
+    m_scroll: super::mui::Scroll,
     pad_tutorial: bool,
     apply_offset: bool,
     /// Key capture ended this frame (its Esc must not also leave Settings).
@@ -71,6 +73,7 @@ impl SettingsScene {
             capture: None,
             msg: None,
             preview_t: 0.0,
+            m_scroll: Default::default(),
             pad_tutorial: false,
             apply_offset: false,
             capture_ended: false,
@@ -183,6 +186,9 @@ impl SettingsScene {
 }
 
 impl Scene for SettingsScene {
+    fn mobile_ui(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "settings"
     }
@@ -310,6 +316,9 @@ impl Scene for SettingsScene {
     }
 
     fn draw(&mut self, ctx: &mut Ctx) {
+        if ctx.gfx.mobile_ui {
+            return self.draw_mobile(ctx);
+        }
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         let acc = ctx.stage.accent;
         let real_mouse = ctx.ui.mouse;
@@ -340,10 +349,44 @@ impl Scene for SettingsScene {
         // Panel.
         let px = 600.0;
         let pw = (vw - px - 120.0).min(1000.0);
-        let mut y = 290.0;
+        let y = 290.0;
         let row_h = 62.0;
         let gap = 14.0;
         draw::chamfer(Rect::new(px - 30.0, y - 30.0, pw + 60.0, 700.0), 24.0, alpha(hex(0x0d0a1e), 0.82));
+        let (changed, _) = self.draw_tab(ctx, px, pw, y, row_h, gap);
+        if changed {
+            ctx.apply_settings();
+        }
+        if let Some((m, c, t)) = &self.msg {
+            let g = &ctx.gfx;
+            draw::text_t(g, F::UiBold, m, px + 4.0, 290.0 + 700.0 - 54.0, 16.0, 0.1, alpha(*c, clamp01(*t / 0.4)), Align::Left);
+        }
+
+        ctx.ui.mouse = real_mouse;
+        if let Some(r) = &mut self.report {
+            return r.draw(ctx);
+        }
+        if self.capture.is_none() && !self.capture_ended && ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
+            self.back = true;
+        }
+        let report_key = if crate::prompts::active() { "P" } else { "R" };
+        let hints: &[(&str, &str)] = if self.capture.is_some() {
+            &[("ESC", "CANCEL"), ("BACKSPACE", "REMOVE KEY")]
+        } else if self.tab == TAB_ACCOUNT {
+            &[("Q E", "TAB"), ("↑ ↓", "MOVE"), ("ENTER", "SELECT"), (report_key, "REPORT A BUG"), ("ESC", "SAVE & BACK")]
+        } else {
+            &[("Q E", "TAB"), ("↑ ↓", "MOVE"), ("← →", "CHANGE"), ("ENTER", "SELECT"), ("ESC", "SAVE & BACK")]
+        };
+        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, hints);
+    }
+}
+
+impl SettingsScene {
+    /// The current tab's rows from `y` down, `pw` wide (desktop panel or the phone column).
+    /// Returns (something changed, where the rows end).
+    fn draw_tab(&mut self, ctx: &mut Ctx, px: f32, pw: f32, mut y: f32, row_h: f32, gap: f32) -> (bool, f32) {
+        let acc = ctx.stage.accent;
+        let phone = crate::mobile::active();
         let mut changed = false;
         let row = |y: &mut f32| {
             let r = Rect::new(px, *y, pw, row_h);
@@ -375,10 +418,12 @@ impl Scene for SettingsScene {
                 }
                 changed |= ui_.slider(g, "offset", row(&mut y), "AUDIO OFFSET", &mut s.audio_offset_ms, -200.0, 200.0, 1.0, &|v| format!("{:+.0} ms", v));
                 let r = row(&mut y);
-                if ui_.button(g, "calib", Rect::new(r.x, r.y + 4.0, 420.0, r.h - 8.0), "CALIBRATE LATENCY", true) {
+                if ui_.button(g, "calib", Rect::new(r.x, r.y + 4.0, if phone { pw } else { 420.0 }, r.h - 8.0), "CALIBRATE LATENCY", true) {
                     self.calibrate = true;
                 }
-                draw::text_t(g, F::Ui, "Tap along to a metronome; Toki measures your setup's delay.", r.x + 450.0, r.y + r.h / 2.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+                if !phone {
+                    draw::text_t(g, F::Ui, "Tap along to a metronome; Toki measures your setup's delay.", r.x + 450.0, r.y + r.h / 2.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+                }
             }
             1 => {
                 let s = &mut ctx.settings;
@@ -440,6 +485,11 @@ impl Scene for SettingsScene {
                     draw::text_t(g, F::UiBold, m, px + 4.0, y + 120.0, 16.0, 0.1, acc, Align::Left);
                 }
             }
+            TAB_CONTROLS if phone => {
+                let (c, end) = self.draw_touch_controls(ctx, px, pw, y);
+                changed |= c;
+                y = end;
+            }
             TAB_CONTROLS => changed |= self.draw_controls(ctx, px, pw, y),
             TAB_STYLE => changed |= self.draw_style(ctx, px, pw, y),
             TAB_ACCOUNT => self.draw_account(ctx, px, pw, y),
@@ -449,7 +499,7 @@ impl Scene for SettingsScene {
                 let ui_ = &mut ctx.ui;
                 let g = &ctx.gfx;
                 let mut fs = s.fullscreen;
-                if ui_.toggle(g, "fullscreen", row(&mut y), "FULLSCREEN", &mut fs) {
+                if !phone && ui_.toggle(g, "fullscreen", row(&mut y), "FULLSCREEN", &mut fs) {
                     s.fullscreen = fs;
                     set_fullscreen(fs);
                     changed = true;
@@ -472,34 +522,9 @@ impl Scene for SettingsScene {
                 changed |= ui_.toggle(g, "fps", row(&mut y), "SHOW FPS", &mut s.show_fps);
             }
         }
-        if changed {
-            ctx.apply_settings();
-        }
-        if let Some((m, c, t)) = &self.msg {
-            let g = &ctx.gfx;
-            draw::text_t(g, F::UiBold, m, px + 4.0, 290.0 + 700.0 - 54.0, 16.0, 0.1, alpha(*c, clamp01(*t / 0.4)), Align::Left);
-        }
-
-        ctx.ui.mouse = real_mouse;
-        if let Some(r) = &mut self.report {
-            return r.draw(ctx);
-        }
-        if self.capture.is_none() && !self.capture_ended && ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
-            self.back = true;
-        }
-        let report_key = if crate::prompts::active() { "P" } else { "R" };
-        let hints: &[(&str, &str)] = if self.capture.is_some() {
-            &[("ESC", "CANCEL"), ("BACKSPACE", "REMOVE KEY")]
-        } else if self.tab == TAB_ACCOUNT {
-            &[("Q E", "TAB"), ("↑ ↓", "MOVE"), ("ENTER", "SELECT"), (report_key, "REPORT A BUG"), ("ESC", "SAVE & BACK")]
-        } else {
-            &[("Q E", "TAB"), ("↑ ↓", "MOVE"), ("← →", "CHANGE"), ("ENTER", "SELECT"), ("ESC", "SAVE & BACK")]
-        };
-        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, hints);
+        (changed, y)
     }
-}
 
-impl SettingsScene {
     /// CONTROLS tab: keyboard bindings (left) and the controller (right).
     fn draw_controls(&mut self, ctx: &mut Ctx, px: f32, pw: f32, y: f32) -> bool {
         let acc = ctx.stage.accent;
@@ -839,5 +864,107 @@ impl SettingsScene {
             ctx.settings.save();
         }
         changed
+    }
+}
+
+// ---------------------------------------------------------------- phones
+
+/// Tabs on a phone: no BACKDROP (no background videos) and no UPDATES (no self-updater);
+/// CONTROLS is the touch controls.
+const PHONE_TABS: [usize; 6] = [0, 1, 2, TAB_CONTROLS, TAB_STYLE, TAB_ACCOUNT];
+
+impl SettingsScene {
+    /// Phones: tabs as big chips (upright: a 3 × 2 grid under the title; sideways: a column on
+    /// the left) and the rows in one scrolling column.
+    fn draw_mobile(&mut self, ctx: &mut Ctx) {
+        use super::mui;
+        if !PHONE_TABS.contains(&self.tab) {
+            self.tab = 0;
+        }
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let port = vh > vw;
+        let pad = mui::PAD;
+        let acc = ctx.stage.accent;
+        let real = ctx.ui.mouse;
+        if self.report.is_some() {
+            ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+        }
+        let (tab_w, tab_h) = if port { ((vw - 2.0 * pad - 20.0) / 3.0, 70.0) } else { (300.0, 78.0) };
+        let top = if port { 132.0 + 2.0 * (tab_h + 10.0) + 14.0 } else { 132.0 };
+        let (cx, cw) = if port { (pad, vw - 2.0 * pad) } else { (pad + tab_w + 28.0, vw - (pad + tab_w + 28.0) - pad) };
+        let area = Rect::new(cx, top, cw, vh - top - 20.0);
+
+        // Rows (scroll under the header).
+        let y0 = area.y + 12.0 - self.m_scroll.y;
+        let (changed, end) = self.draw_tab(ctx, cx, cw, y0, 84.0, 16.0);
+        self.m_scroll.update(ctx, area, end - y0 + 60.0);
+        if changed {
+            ctx.apply_settings();
+        }
+
+        // Header: back + title, the tabs.
+        mui::mask(ctx, Rect::new(0.0, 0.0, vw, top - 4.0));
+        if !port {
+            mui::mask(ctx, Rect::new(0.0, 0.0, cx - 8.0, vh));
+        }
+        if mui::top_bar(ctx, "SETTINGS", "TUNE YOUR SET") && self.capture.is_none() {
+            self.back = true;
+        }
+        for (k, &t) in PHONE_TABS.iter().enumerate() {
+            let r = if port {
+                Rect::new(pad + (k % 3) as f32 * (tab_w + 10.0), 132.0 + (k / 3) as f32 * (tab_h + 10.0), tab_w, tab_h)
+            } else {
+                Rect::new(pad, 132.0 + k as f32 * (tab_h + 10.0), tab_w, tab_h)
+            };
+            if mui::tap(ctx, &format!("m_tab{t}"), r) && self.tab != t {
+                self.tab = t;
+                self.m_scroll = Default::default();
+                ctx.ui.sounds.push(Sfx::UiToggle);
+            }
+            let on = self.tab == t;
+            let name = if t == TAB_CONTROLS { "CONTROLS" } else { TABS[t] };
+            draw::chamfer(r, 14.0, if on { acc } else { alpha(BG1, 0.88) });
+            if !on {
+                draw::chamfer_line(r, 14.0, 1.5, alpha(LINE, 1.0));
+            }
+            mui::label(ctx, F::Hero, name, r.center().x, r.center().y + 2.0, 26.0, r.w - 16.0, if on { BG0 } else { TEXT_DIM }, Align::Center);
+        }
+        if let Some((m, c, t)) = &self.msg {
+            mui::label(ctx, F::UiBold, m, vw / 2.0, vh - 30.0, 18.0, vw - 2.0 * pad, alpha(*c, clamp01(*t / 0.4)), Align::Center);
+        }
+        ctx.ui.mouse = real;
+        if let Some(r) = &mut self.report {
+            r.draw(ctx);
+        }
+    }
+
+    /// CONTROLS on a phone: which half holds the paddle slider when the phone is sideways.
+    fn draw_touch_controls(&mut self, ctx: &mut Ctx, px: f32, pw: f32, mut y: f32) -> (bool, f32) {
+        use super::mui;
+        let mut changed = false;
+        mui::caption(ctx, "SIDEWAYS: SLIDER ON THE", px + 4.0, y + 14.0);
+        y += 34.0;
+        let sel = ctx.settings.slider_right as usize;
+        if let Some(i) = mui::segmented(ctx, "m_side", Rect::new(px, y, pw, 84.0), &["LEFT HALF", "RIGHT HALF"], sel) {
+            ctx.settings.slider_right = i == 1;
+            changed = true;
+        }
+        y += 104.0;
+        let side = if ctx.settings.slider_right { "left" } else { "right" };
+        let lines = [
+            format!("The BOUNCE button fills the {side} half: tap it to bounce and smash."),
+            "Upright: the slider runs along the bottom, tap anywhere above it to smash.".to_string(),
+            "The slider works like a stick: where your thumb is, the paddle is.".to_string(),
+        ];
+        for l in &lines {
+            for w in crate::ui::wrap_text(&ctx.gfx, F::Ui, l, 22.0, 0.02, pw - 8.0) {
+                draw::text_t(&ctx.gfx, F::Ui, &w, px + 4.0, y, 22.0, 0.02, TEXT_DIM, Align::Left);
+                y += 32.0;
+            }
+            y += 10.0;
+        }
+        changed |= ctx.ui.slider(&ctx.gfx, "m_shake", Rect::new(px, y, pw, 84.0), "SCREEN SHAKE", &mut ctx.settings.screen_shake, 0.0, 1.5, 0.05, &|v| format!("{:.0}%", v * 100.0));
+        y += 100.0;
+        (changed, y)
     }
 }

@@ -6,6 +6,7 @@
 
 mod backdrop;
 mod drawer;
+mod phone;
 mod playlists;
 pub mod view;
 
@@ -163,6 +164,10 @@ pub struct Select {
     new_ids: HashSet<String>,
     acts: Vec<Act>,
     wheel_acc: f32,
+    /// Phones: the song list's scroll (mobile.rs).
+    m_scroll: super::mui::Scroll,
+    /// Phones: the selection the list last scrolled to (follows taps and keys).
+    m_seen: usize,
     wheel_cool: f32,
     /// Global board of the selected song (the BEST card shows your rank on it).
     board_key: Option<BoardKey>,
@@ -343,6 +348,8 @@ impl Select {
             new_ids: take_new_songs(ctx),
             acts: Vec::new(),
             wheel_acc: 0.0,
+            m_scroll: Default::default(),
+            m_seen: usize::MAX,
             wheel_cool: 0.0,
             board_key: None,
             board_t: 0.0,
@@ -1079,7 +1086,27 @@ impl Select {
     }
 }
 
+impl Select {
+    /// What the PLAY button says for the selection.
+    fn play_label(&self, ctx: &Ctx) -> String {
+        match self.current() {
+            Some(e) if e.locked.is_some() => "LOCKED".to_string(),
+            Some(e) if is_stand_in(e) => match ctx.lib.player_dl.get(&e.id) {
+                Some(d) if d.active() => format!("{:.0}%", d.fraction() * 100.0),
+                Some(d) if d.error.is_some() => "RETRY".to_string(),
+                _ if self.remote.get(&e.id).map(|r| r.kind == "studio").unwrap_or(false) => "WAIT".to_string(),
+                _ => "GET MAP".to_string(),
+            },
+            None if self.tab == Tab::Playlists && self.open_pl.is_none() => "OPEN".to_string(),
+            _ => "PLAY".to_string(),
+        }
+    }
+}
+
 impl Scene for Select {
+    fn mobile_ui(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "select"
     }
@@ -1311,6 +1338,9 @@ impl Scene for Select {
     }
 
     fn draw(&mut self, ctx: &mut Ctx) {
+        if ctx.gfx.mobile_ui {
+            return self.draw_mobile(ctx);
+        }
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         let acc = ctx.stage.accent;
         let target = self.scroll_target_for(ctx);
@@ -1358,17 +1388,7 @@ impl Scene for Select {
                 self.acts.push(Act::Back);
             }
         }
-        let play_label = match self.current() {
-            Some(e) if e.locked.is_some() => "LOCKED".to_string(),
-            Some(e) if is_stand_in(e) => match ctx.lib.player_dl.get(&e.id) {
-                Some(d) if d.active() => format!("{:.0}%", d.fraction() * 100.0),
-                Some(d) if d.error.is_some() => "RETRY".to_string(),
-                _ if self.remote.get(&e.id).map(|r| r.kind == "studio").unwrap_or(false) => "WAIT".to_string(),
-                _ => "GET MAP".to_string(),
-            },
-            None if self.tab == Tab::Playlists && self.open_pl.is_none() => "OPEN".to_string(),
-            _ => "PLAY".to_string(),
-        };
+        let play_label = self.play_label(ctx);
         let enter_ok = self.dialog.is_none() && self.pop.is_none() && !self.drawer.open && ctx.ui.focus == 0 && !self.keys_eaten;
         let saved_focus = ctx.ui.focus;
         if !enter_ok && saved_focus == 0 {

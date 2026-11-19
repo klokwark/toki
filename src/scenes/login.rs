@@ -119,6 +119,9 @@ impl Scene for Login {
     fn name(&self) -> &'static str {
         "login"
     }
+    fn mobile_ui(&self) -> bool {
+        true
+    }
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.t += ctx.dt;
@@ -243,6 +246,9 @@ impl Scene for Login {
     }
 
     fn draw(&mut self, ctx: &mut Ctx) {
+        if ctx.gfx.mobile_ui {
+            return self.draw_mobile(ctx);
+        }
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         let acc = ctx.stage.accent;
         let acc2 = ctx.stage.accent2;
@@ -415,5 +421,94 @@ impl Scene for Login {
             let label = if self.muted { "MUSIC OFF" } else { "MUSIC ON" };
             draw::text_t(g, F::UiBold, label, r.x + 58.0, r.y + r.h / 2.0, 15.0, 0.2, col, Align::Left);
         }
+    }
+}
+
+// ---------------------------------------------------------------- phones
+
+impl Login {
+    /// Phones: logo, the two fields, LOG IN and REGISTER, big enough for thumbs. Upright in one
+    /// column (the logo steps aside while the keyboard is up); sideways the logo and the words
+    /// on the left, the form on the right.
+    fn draw_mobile(&mut self, ctx: &mut Ctx) {
+        use super::mui;
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let port = vh > vw;
+        let pad = mui::PAD;
+        let (acc, acc2) = (ctx.stage.accent, ctx.stage.accent2);
+        let beat = ctx.beat();
+        let busy = self.busy();
+        // Upright with the keyboard up the screen gets short: no logo then.
+        let compact = port && vh < 1150.0;
+        let (lx, lw, fx, fw) = if port { (pad, vw - 2.0 * pad, pad, vw - 2.0 * pad) } else { (pad * 1.5, vw * 0.42, vw * 0.47, vw * 0.53 - pad * 1.5) };
+        let mut y = if port { 60.0 } else { 70.0 };
+        if !compact {
+            let c = if port { vec2(vw / 2.0, 170.0) } else { vec2(lx + lw / 2.0, 170.0) };
+            crate::logo::draw_logo(&ctx.gfx, 0, c, 0.36, 1.0, ctx.time, beat.pulse, acc, acc2);
+            y = if port { 330.0 } else { 330.0 };
+        }
+        let (tx, tw) = if port { (lx, lw) } else { (lx, lw) };
+        draw::text_t(&ctx.gfx, F::Hero, "LOG IN", tx, y, 56.0, 0.02, WHITE, Align::Left);
+        draw::text_t(&ctx.gfx, F::UiBold, "YOUR TOKIGAME.COM ACCOUNT", tx + 2.0, y + 44.0, 18.0, 0.26, acc, Align::Left);
+        if !compact {
+            let words = "Toki plays with a free tokigame.com account. Log in with your email or player name.";
+            for (i, l) in crate::ui::wrap_text(&ctx.gfx, F::Ui, words, 22.0, 0.02, tw).iter().enumerate().take(3) {
+                draw::text_t(&ctx.gfx, F::Ui, l, tx, y + 92.0 + i as f32 * 32.0, 22.0, 0.02, TEXT_DIM, Align::Left);
+            }
+        }
+        let mut fy = if port { y + if compact { 90.0 } else { 200.0 } } else { 60.0 };
+
+        // The fields.
+        mui::caption(ctx, "EMAIL OR PLAYER NAME", fx + 4.0, fy);
+        let user_r = Rect::new(fx, fy + 16.0, fw, 92.0);
+        ctx.ui.text_field_ex(&ctx.gfx, USER_KEY, user_r, "", &mut self.login, &FieldOpts { max_chars: api::LOGIN_MAX, enabled: !busy, scene_keys: true, ..FieldOpts::default() });
+        fy += 136.0;
+        mui::caption(ctx, "PASSWORD", fx + 4.0, fy);
+        let pass_r = Rect::new(fx, fy + 16.0, fw, 92.0);
+        ctx.ui.text_field_ex(&ctx.gfx, PASS_KEY, pass_r, "", &mut self.password, &FieldOpts { masked: true, max_chars: api::PASSWORD_MAX, enabled: !busy, scene_keys: true, ..FieldOpts::default() });
+        if let Some(f) = self.tab_to.take() {
+            ctx.ui.focus = f;
+        }
+        // Tapping outside the fields closes the keyboard.
+        if ctx.ui.pressed && !user_r.contains(ctx.ui.mouse) && !pass_r.contains(ctx.ui.mouse) {
+            ctx.ui.focus = 0;
+        }
+        fy += 124.0;
+        let fr = Rect::new(fx + fw - 300.0, fy - 6.0, 300.0, 52.0);
+        if mui::tap(ctx, "m_forgot", fr) {
+            self.click = Some(Click::Forgot);
+        }
+        draw::text_t(&ctx.gfx, F::UiBold, "FORGOT PASSWORD?", fr.x + fr.w, fr.center().y, 18.0, 0.2, TEXT_DIM, Align::Right);
+
+        // Message (+ RETRY when it makes sense).
+        if let Some(m) = &self.msg {
+            let k = clamp01(self.msg_t / 0.25);
+            let retry = m.retry != Retry::None;
+            let mw = if retry { fw - 200.0 } else { fw };
+            for (i, l) in crate::ui::wrap_text(&ctx.gfx, F::UiBold, &m.text, 20.0, 0.04, mw).iter().enumerate().take(2) {
+                draw::text_t(&ctx.gfx, F::UiBold, l, fx, fy + 60.0 + i as f32 * 28.0, 20.0, 0.04, alpha(m.color, k), Align::Left);
+            }
+            if retry && mui::button(ctx, "m_retry", Rect::new(fx + fw - 180.0, fy + 40.0, 180.0, 72.0), "RETRY", false) {
+                self.click = Some(Click::Retry);
+            }
+        }
+        fy += if port { 130.0 } else { 100.0 };
+
+        // LOG IN, REGISTER.
+        let label = if busy { "LOGGING IN…" } else { "LOG IN" };
+        let (lh, rh) = if port { (120.0, 96.0) } else { (96.0, 80.0) };
+        if mui::button(ctx, "m_login", Rect::new(fx, fy, fw, lh), label, true) && !busy {
+            self.click = Some(Click::LogIn);
+        }
+        fy += lh + 16.0;
+        if mui::button(ctx, "m_register", Rect::new(fx, fy, fw, rh), "REGISTER (OPENS THE WEBSITE)", false) {
+            self.click = Some(Click::Register);
+        }
+        fy += rh + 24.0;
+        let tr = Rect::new(fx, fy - 10.0, fw, 50.0);
+        if mui::tap(ctx, "m_terms", tr) {
+            self.click = Some(Click::Terms);
+        }
+        mui::label(ctx, F::Ui, "By logging in you agree to the terms (tap to read).", fx + fw / 2.0, fy + 14.0, 18.0, fw, TEXT_FAINT, Align::Center);
     }
 }
