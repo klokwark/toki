@@ -62,6 +62,31 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.music-games</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>© 2026 Liliya · klokwark.com</string>
+  <!-- .toki level packages open with Toki (double-click, Open With, drop on the Dock icon);
+       the game takes them in src/macos_open.rs. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Toki level</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>CFBundleTypeIconFile</key><string>Toki</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>LSItemContentTypes</key><array><string>com.klokwark.toki.level</string></array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.klokwark.toki.level</string>
+      <key>UTTypeDescription</key><string>Toki level</string>
+      <key>UTTypeIconFile</key><string>Toki</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>toki</string></array>
+      </dict>
+    </dict>
+  </array>
 </dict>
 </plist>
 PLIST

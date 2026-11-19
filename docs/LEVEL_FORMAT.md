@@ -29,11 +29,14 @@ of the repository and masked inside the binary, so it takes real effort, not a t
 ## Players
 
 * **Downloaded levels** arrive with the song sync (`<data>/levels/<id>.toki`).
-* **Shared levels:** drop a `.toki` file onto the game window, open it with Toki
-  (`toki path/to/level.toki`), or put it in a songs folder. It's copied to `<data>/levels/` and
-  shows up in song select.
-* A level made with a newer key than the game knows says *"this version of Toki can't open the
-  level, update the game"*.
+* **Shared levels:** double-click a `.toki` file (the macOS app declares the file type in its
+  Info.plist; on Windows the game registers it for the current user at start), drop it onto the
+  game window, open it with Toki (`toki path/to/level.toki`), or put it in a songs folder. It's
+  copied to `<data>/levels/` and shows up in song select.
+* A package the game can't play still goes into the library, greyed out with the reason
+  (`level::Lock`): *update Toki* (a newer format, or a key id the game doesn't carry), *invalid
+  signature* (it names one of our key ids but doesn't open with it: forged, or sealed by someone
+  else), or *damaged*. It never replaces a copy of the same level that plays.
 
 What the game never does with a package: write the decrypted audio anywhere. Recording mode
 (`--record`) refuses packages, the Song Builder can't open, edit, retag or publish them, and the

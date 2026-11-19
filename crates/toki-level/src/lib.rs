@@ -62,7 +62,10 @@ pub enum Error {
     BadHeader(String),
     /// None of the level keys this build has fits the package (`kid`).
     NoKey(String),
-    /// Authentication failed: wrong key, or the file is damaged / was modified.
+    /// The level key with the package's id doesn't unseal it: the package wasn't sealed with
+    /// that key (a forged or foreign package), or its key block was modified (`kid`).
+    WrongKey(String),
+    /// Authentication failed: the file is damaged / was modified.
     Damaged(String),
     NoEntry(String),
     Invalid(String),
@@ -76,6 +79,7 @@ impl std::fmt::Display for Error {
             Error::NewerFormat(v) => write!(f, "made for a newer version of Toki (format {v}), update the game"),
             Error::BadHeader(s) => write!(f, "damaged level package ({s})"),
             Error::NoKey(kid) => write!(f, "this version of Toki can't open the level (key {kid}), update the game"),
+            Error::WrongKey(kid) => write!(f, "invalid signature: the level wasn't sealed with Toki's key {kid}"),
             Error::Damaged(s) => write!(f, "damaged level package ({s})"),
             Error::NoEntry(s) => write!(f, "the level has no {s}"),
             Error::Invalid(s) => write!(f, "{s}"),
@@ -386,7 +390,7 @@ impl Package {
         let aad = key_aad(&self.header.package);
         let raw = aead(&kek.key.0)
             .decrypt(XNonce::from_slice(&nonce), Payload { msg: &wrapped, aad: &aad })
-            .map_err(|_| Error::Damaged("the key doesn't fit".into()))?;
+            .map_err(|_| Error::WrongKey(k.kid.clone()))?;
         let key: [u8; 32] = raw.try_into().map_err(|_| Error::Damaged("bad content key".into()))?;
         Ok(Unlocked { pkg: self.clone(), key: Secret(key) })
     }
@@ -733,7 +737,7 @@ mod tests {
         let p = tmp("tamper");
         sample().write(&p, &key, 1).unwrap();
         let other = LevelKey::new("k1", [7u8; 32]).unwrap();
-        assert!(matches!(Package::open(&p).unwrap().unlock(&Keyring(vec![other])), Err(Error::Damaged(_))));
+        assert!(matches!(Package::open(&p).unwrap().unlock(&Keyring(vec![other])), Err(Error::WrongKey(_))));
         assert!(matches!(Package::open(&p).unwrap().unlock(&Keyring(vec![LevelKey::generate("k2").unwrap()])), Err(Error::NoKey(_))));
 
         // Flip one byte of the audio ciphertext.

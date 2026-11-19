@@ -294,21 +294,39 @@ impl Ctx {
         None
     }
 
-    /// Level packages (`.toki`) dropped on the window go into the library.
+    /// Level packages (`.toki`) dropped on the window or opened from Finder / Explorer go into
+    /// the library. One the game can't play still goes in, greyed out with the reason.
     fn take_dropped_levels(&mut self) {
+        let mut results = Vec::new();
         for f in get_dropped_files() {
-            let r = match (&f.path, &f.bytes) {
+            results.push(match (&f.path, &f.bytes) {
                 (Some(p), _) if crate::level::is_package_path(p) => crate::level::import_file(p),
                 (p, Some(b)) if toki_level::is_package_bytes(b) => {
                     let name = p.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "the file".into());
                     crate::level::import_bytes(&name, b)
                 }
                 _ => continue,
-            };
+            });
+        }
+        #[allow(unused_mut)]
+        let mut opened = crate::level::take_opened();
+        #[cfg(target_os = "macos")]
+        opened.extend(crate::macos_open::take());
+        for p in opened {
+            results.push(if crate::level::is_package_path(&p) {
+                crate::level::import_file(&p)
+            } else {
+                Err(format!("{} is not a Toki level", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
+            });
+        }
+        for r in results {
             match r {
-                Ok(label) => {
+                Ok(i) => {
                     self.lib.rescan();
-                    self.online.toast(format!("Level added: {label}"), true);
+                    match i.lock {
+                        None => self.online.toast(format!("Level added: {}", i.label), true),
+                        Some(l) => self.online.toast(format!("{} can't be played: {}", i.label, l.message().to_lowercase()), false),
+                    }
                 }
                 Err(e) => self.online.toast(format!("Couldn't add the level: {e}"), false),
             }

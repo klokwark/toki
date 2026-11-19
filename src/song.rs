@@ -110,10 +110,18 @@ impl SongEntry {
     pub fn chart_path(&self, d: Difficulty) -> PathBuf {
         self.dir.join(d.file())
     }
+    /// The song's colour (song select tints the whole screen with it). A level that can't be
+    /// played is grey.
     pub fn accent(&self) -> Color {
+        if self.locked.is_some() {
+            return Color::new(0.6, 0.6, 0.64, 1.0);
+        }
         hsv(self.meta.hue, 0.72, 1.0)
     }
     pub fn accent2(&self) -> Color {
+        if self.locked.is_some() {
+            return Color::new(0.4, 0.4, 0.45, 1.0);
+        }
         hsv(self.meta.hue + 0.12, 0.8, 1.0)
     }
     pub fn load_chart(&self, d: Difficulty) -> Option<Chart> {

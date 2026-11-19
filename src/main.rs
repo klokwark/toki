@@ -19,6 +19,8 @@ mod icons;
 mod input;
 mod keybinds;
 mod level;
+#[cfg(target_os = "macos")]
+mod macos_open;
 mod prompts;
 mod fx;
 mod gfx;
@@ -38,6 +40,8 @@ mod synth;
 mod ui;
 mod update;
 mod util;
+#[cfg(windows)]
+mod winassoc;
 mod video;
 
 use macroquad::prelude::*;
@@ -288,16 +292,19 @@ fn main() {
         println!("Toki - one-paddle rhythm game\n\n  toki            start the game\n  toki --import   import/analyze new songs in songs/ and generate charts, then exit\n  toki --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)\n  toki <level.toki>   add a level someone shared to the library\n  toki --play <song folder | level.toki> [--diff 0-4] [--at seconds]   play it straight away (practice: nothing saved)");
         return;
     }
-    // "Open with Toki" / a level passed on the command line: add it to the library.
-    for a in args.iter().skip(1).filter(|a| a.to_lowercase().ends_with(".toki")) {
-        if args.iter().any(|x| x == "--play") {
-            break;
-        }
-        match level::import_file(std::path::Path::new(a)) {
-            Ok(label) => elog!("[levels] added {label}"),
-            Err(e) => elog!("[levels] {a}: {e}"),
+    // "Open with Toki" / a level passed on the command line (how Windows opens a double-clicked
+    // .toki): the game adds it to the library on its first frame, with a message.
+    if !args.iter().any(|x| x == "--play") {
+        for a in args.iter().skip(1).filter(|a| a.to_lowercase().ends_with(".toki")) {
+            level::queue_open(a.into());
         }
     }
+    // Double-clicking a .toki opens it with this Toki (macOS: Finder hands it over; Windows:
+    // the per-user file type points at this exe).
+    #[cfg(target_os = "macos")]
+    macos_open::install();
+    #[cfg(windows)]
+    winassoc::register();
     let play = args.iter().position(|a| a == "--play").map(|i| Play {
         path: args.get(i + 1).cloned().unwrap_or_default(),
         diff: args.iter().position(|a| a == "--diff").and_then(|j| args.get(j + 1)).and_then(|s| s.parse().ok()).unwrap_or(3),

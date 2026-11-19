@@ -82,6 +82,18 @@ pub fn is_package_path(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(EXT)) && p.is_file()
 }
 
+/// Files the OS asked the game to open (double-click, "Open with", the command line). The
+/// game imports them on its next frame, with a message (`App::take_dropped_levels`).
+static OPENED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+pub fn queue_open(p: PathBuf) {
+    OPENED.lock().unwrap_or_else(|e| e.into_inner()).push(p);
+}
+
+pub fn take_opened() -> Vec<PathBuf> {
+    std::mem::take(&mut *OPENED.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 static FORBIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Recording mode (`--record`) writes the game's audio to a file, so packages are off limits
@@ -103,6 +115,8 @@ pub fn open(path: &Path) -> Result<Unlocked, Error> {
 pub enum Lock {
     /// Made for a newer Toki: a newer format, or sealed with a level key this build doesn't carry.
     Update,
+    /// Claims one of our level keys but doesn't open with it: forged, or made by someone else.
+    Invalid,
     /// Damaged, modified, or missing parts.
     Damaged,
 }
@@ -111,7 +125,17 @@ impl Lock {
     pub fn message(self) -> &'static str {
         match self {
             Lock::Update => "UPDATE TOKI TO PLAY THIS LEVEL",
+            Lock::Invalid => "INVALID SIGNATURE · NOT AN OFFICIAL TOKI LEVEL",
             Lock::Damaged => "THIS LEVEL FILE IS DAMAGED",
+        }
+    }
+
+    /// Why `unlock` failed, as song select shows it.
+    fn of(e: &Error) -> Lock {
+        match e {
+            Error::NoKey(_) | Error::NewerFormat(_) => Lock::Update,
+            Error::WrongKey(_) => Lock::Invalid,
+            _ => Lock::Damaged,
         }
     }
 }
@@ -125,9 +149,9 @@ pub fn diagnose(path: &Path) -> Option<(Lock, String, toki_level::Info)> {
     match Package::open(path) {
         Ok(p) => {
             let lock = match p.unlock(keyring()) {
-                Err(Error::NoKey(_)) | Err(Error::NewerFormat(_)) => Lock::Update,
+                Err(e) => Lock::of(&e),
                 // Unlocks, but the level inside is incomplete (load_package said why).
-                _ => Lock::Damaged,
+                Ok(_) => Lock::Damaged,
             };
             Some((lock, p.header.id.clone(), p.header.info.clone()))
         }
@@ -145,28 +169,47 @@ pub fn package_id(path: &Path) -> Option<String> {
     Package::open(path).ok().map(|p| p.header.package)
 }
 
-/// A level someone handed over (dropped on the window / opened with the game): check it opens,
-/// then copy it to `<data>/levels/<id>.toki` (replacing an older build of the same level).
-/// Returns "Artist - Title".
-pub fn import_file(src: &Path) -> Result<String, String> {
-    let u = open(src).map_err(|e| e.to_string())?;
-    let h = u.header();
+/// A level someone handed over (dropped on the window, opened with the game, double-clicked).
+pub struct Imported {
+    /// "Artist - Title".
+    pub label: String,
+    /// Set when it went into the library but can't be played (shown greyed out, with why).
+    pub lock: Option<Lock>,
+}
+
+/// Copy a level someone handed over to `<data>/levels/<id>.toki` (replacing an older build of the
+/// same level). A real package this build can't open (newer key, invalid signature, damaged)
+/// still goes in, greyed out with the reason, unless it would replace a copy that plays.
+pub fn import_file(src: &Path) -> Result<Imported, String> {
+    if FORBIDDEN.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("level packages can't be used while recording".into());
+    }
+    let p = Package::open(src).map_err(|e| e.to_string())?;
+    let h = &p.header;
+    if crate::testbuild::excluded(&h.id) {
+        return Err(format!("{} isn't part of this test build", h.info.title));
+    }
+    let lock = p.unlock(keyring()).err().map(|e| Lock::of(&e));
     let label = format!("{} - {}", h.info.artist, h.info.title);
     let dest = levels_dir().join(format!("{}.{EXT}", h.id));
+    if lock.is_some() && dest.is_file() && open(&dest).is_ok() {
+        return Err(format!("{label}: {} (you already have a copy that plays)", lock.map(|l| l.message().to_lowercase()).unwrap_or_default()));
+    }
+    let done = Imported { label, lock };
     if std::fs::canonicalize(src).ok() == std::fs::canonicalize(&dest).ok() {
-        return Ok(label);
+        return Ok(done);
     }
     if package_id(&dest).as_deref() == Some(h.package.as_str()) {
-        return Ok(label);
+        return Ok(done);
     }
     let tmp = dest.with_extension("toki.part");
     std::fs::copy(src, &tmp).map_err(|e| format!("can't copy the level: {e}"))?;
     std::fs::rename(&tmp, &dest).map_err(|e| format!("can't copy the level: {e}"))?;
-    Ok(label)
+    Ok(done)
 }
 
 /// Same for a dropped file that only arrived as bytes (some platforms don't give a path).
-pub fn import_bytes(name: &str, bytes: &[u8]) -> Result<String, String> {
+pub fn import_bytes(name: &str, bytes: &[u8]) -> Result<Imported, String> {
     if !toki_level::is_package_bytes(bytes) {
         return Err(format!("{name} is not a Toki level"));
     }

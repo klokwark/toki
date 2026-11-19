@@ -41,6 +41,14 @@ pub enum Tab {
 
 const TABS: [(Tab, &str); 3] = [(Tab::Songs, "SONGS"), (Tab::Playlists, "PLAYLISTS"), (Tab::Players, "PLAYER MAPS")];
 const SEARCH: &str = "select_search";
+/// PLAY and the option chips for a level that can't be played.
+const LOCKED_BUTTON: Color = Color::new(0.36, 0.36, 0.41, 1.0);
+
+/// `c` without its colour (same brightness): how a level that can't be played looks.
+fn greyed(c: Color) -> Color {
+    let l = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
+    Color::new(l, l, l * 1.04, c.a)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PopKind {
@@ -1359,7 +1367,8 @@ impl Scene for Select {
             // next_button reacts to Enter only when nothing has focus: give it a dummy focus.
             ctx.ui.focus = 1;
         }
-        if ui::next_button(&mut ctx.ui, &ctx.gfx, &play_label, acc) && self.loading.is_none() {
+        let play_col = if self.current().is_some_and(|e| e.locked.is_some()) { LOCKED_BUTTON } else { acc };
+        if ui::next_button(&mut ctx.ui, &ctx.gfx, &play_label, play_col) && self.loading.is_none() {
             if self.tab == Tab::Playlists && self.open_pl.is_none() {
                 self.acts.push(Act::Tile(self.grid_sel));
             } else {
@@ -1488,7 +1497,7 @@ impl Select {
                 draw_texture_ex(tex, cx - s / 2.0, cy - s / 2.0, WHITE, DrawTextureParams { dest_size: Some(vec2(s, s)), ..Default::default() });
             } else if let Some(l) = cur.as_ref().and_then(|e| e.locked) {
                 draw::chamfer(Rect::new(cx - cs / 2.0, cy - cs / 2.0, cs, cs), 20.0, alpha(BG2, 0.9));
-                crate::icons::draw(crate::icons::Icon::Lock, vec2(cx, cy - 34.0), 64.0, alpha(AMBER, 0.9));
+                crate::icons::draw(crate::icons::Icon::Lock, vec2(cx, cy - 34.0), 64.0, Color::new(0.6, 0.6, 0.64, 0.9));
                 for (i, line) in crate::ui::wrap_text(g, F::UiBold, l.message(), 17.0, 0.2, cs - 60.0).iter().enumerate() {
                     draw::text_t(g, F::UiBold, line, cx, cy + 34.0 + i as f32 * 26.0, 17.0, 0.2, TEXT, Align::Center);
                 }
@@ -1564,7 +1573,8 @@ impl Select {
             }
         }
 
-        // Difficulty tiles (names only).
+        // Difficulty tiles (names only); grey for a level that can't be played.
+        let locked = cur.as_ref().is_some_and(|e| e.locked.is_some());
         let g = &ctx.gfx;
         let (tw, th, gap) = (128.0, 92.0, 12.0);
         let n = self.max_diff() + 1;
@@ -1575,7 +1585,7 @@ impl Select {
             let d = Difficulty::from_index(i);
             let a = self.diff_anim[i];
             let info = cur.as_ref().and_then(|e| e.charts[i]);
-            let col = d.color();
+            let col = if locked { greyed(d.color()) } else { d.color() };
             let r0 = Rect::new(x0 + i as f32 * (tw + gap), y0 - a * 10.0, tw, th);
             let over = r0.contains(ctx.ui.mouse);
             if over && info.is_some() {
@@ -1597,7 +1607,7 @@ impl Select {
             // Names only: level numbers are deliberately not shown (see view::SORTS).
             let name_col = if info.is_some() { mix(mix(col, WHITE, 0.15), BG0, a) } else { alpha(TEXT_FAINT, 1.0) };
             draw::text_t(g, F::Hero, d.name(), r0.x + tw / 2.0 + 4.0, r0.y + th / 2.0 + 2.0, 24.0 + 4.0 * a, 0.02, name_col, Align::Center);
-            if a > 0.5 {
+            if a > 0.5 && !locked {
                 draw::sparkle(vec2(r0.x + r0.w - 10.0, r0.y + 6.0), 10.0 + beat.pulse * 4.0, ctx.time, WHITE);
             }
         }
@@ -1798,7 +1808,7 @@ impl Select {
                 if e.charts[d].is_some() {
                     let on = d == self.diff;
                     let p = vec2(dots_x + d as f32 * 20.0, cy);
-                    draw::diamond(p, if on { 7.5 } else { 4.5 }, alpha(Difficulty::from_index(d).color(), fade * if on { 1.0 } else { 0.5 }));
+                    draw::diamond(p, if on { 7.5 } else { 4.5 }, alpha(if locked.is_some() { greyed(Difficulty::from_index(d).color()) } else { Difficulty::from_index(d).color() }, fade * if on { 1.0 } else { 0.5 }));
                 }
             }
             draw::text_t(g, F::Mono, &fmt_time(e.meta.duration), len_x, cy, 16.0, 0.0, alpha(TEXT, 0.8 * fade), Align::Right);
@@ -1840,7 +1850,7 @@ impl Select {
             }
             if let Some(l) = locked {
                 let msg = draw::fit(g, F::UiBold, l.message(), 14.0, 0.12, maxw);
-                draw::text_t(g, F::UiBold, &msg, text_x + 1.0, cy + rh * 0.2, 14.0, 0.12, alpha(AMBER, (0.95 * fade / 0.6).min(1.0)), Align::Left);
+                draw::text_t(g, F::UiBold, &msg, text_x + 1.0, cy + rh * 0.2, 14.0, 0.12, alpha(mix(TEXT_DIM, TEXT, 0.45), (0.95 * fade / 0.6).min(1.0)), Align::Left);
             } else {
                 let artist = draw::fit(g, F::UiSemi, &e.meta.artist, 16.0, 0.04, maxw);
                 draw::text_t(g, F::UiSemi, &artist, text_x + 1.0, cy + rh * 0.2, 16.0, 0.04, alpha(if selected { TEXT } else { TEXT_DIM }, 0.92 * fade), Align::Left);
@@ -1928,12 +1938,17 @@ impl Select {
         let acc = ctx.stage.accent;
         let (lx, _) = Self::geom(ctx);
         let vh = ctx.gfx.vh;
+        let r = Rect::new(lx + 40.0, vh - 226.0, 540.0, 96.0);
+        if e.locked.is_some() {
+            // Can't be played: no best / rank card, the options greyed out and inert.
+            self.draw_mods(ctx, r, true);
+            return;
+        }
         let best = Self::best_of(ctx, &e, self.diff);
         let has_best = best.is_some();
         // Your rank on this board (online).
         let rank = self.board_key.as_ref().filter(|_| Self::online(ctx)).and_then(|k| ctx.online.board_cached(k)).and_then(|s| s.data.as_ref()).and_then(|d| d.as_ref().ok()).and_then(|b| b.me.clone());
         let g = &ctx.gfx;
-        let r = Rect::new(lx + 40.0, vh - 226.0, 540.0, 96.0);
         draw::poly(&[vec2(r.x, r.y), vec2(r.x + r.w, r.y), vec2(r.x + r.w - 26.0, r.y + r.h), vec2(r.x, r.y + r.h)], alpha(hex(0xeeeaf6), 0.94));
         let dark = hex(0x2c2742);
         draw::text_t(g, F::Hero, "BEST", r.x + 24.0, r.y + 30.0, 26.0, 0.0, scale_rgb(acc, 0.6), Align::Left);
@@ -1961,7 +1976,13 @@ impl Select {
         if let Some(c) = &e.authors[self.diff] {
             draw::text_t(g, F::UiSemi, &format!("CHART BY {}", c.to_uppercase()), r.x + r.w + 24.0, r.y + 30.0, 14.0, 0.2, TEXT_DIM, Align::Left);
         }
-        // Mods (PRACTICE cycles its speed). Chips shrink to fit narrow windows.
+        self.draw_mods(ctx, r, false);
+    }
+
+    /// Mods (PRACTICE cycles its speed), right of the best card `r`. Chips shrink to fit narrow
+    /// windows. `off`: grey, and clicks do nothing.
+    fn draw_mods(&mut self, ctx: &mut Ctx, r: Rect, off: bool) {
+        let acc = ctx.stage.accent;
         let practice = match self.mods.practice {
             0 => "PRACTICE".to_string(),
             100 => "PRACTICE".to_string(),
@@ -1976,11 +1997,12 @@ impl Select {
         for (i, (name, on)) in names.iter().enumerate() {
             let mr = Rect::new(mx, r.y + 50.0, widths[i] * k, 40.0);
             mx += widths[i] * k + 8.0;
-            if ctx.ui.chip(&ctx.gfx, &format!("sel_mod{i}"), mr, name, *on, if i == 3 { AMBER } else { acc }) {
+            let col = if off { LOCKED_BUTTON } else if i == 3 { AMBER } else { acc };
+            if ctx.ui.chip(&ctx.gfx, &format!("sel_mod{i}"), mr, name, *on && !off, col) && !off {
                 self.acts.push(Act::Mod(i));
             }
         }
-        if self.mods.practice > 0 {
+        if self.mods.practice > 0 && !off {
             draw::text_t(&ctx.gfx, F::UiBold, "NOTHING SAVED · L LOOPS A SECTION", x0, r.y + 106.0, 12.0, 0.2, AMBER, Align::Left);
         }
     }
