@@ -1,4 +1,3 @@
-#![allow(dead_code)] // the Studio wires these up
 //! The pattern brush: fill a time span with balls in a shape (stream, stairs, zigzag, …).
 //!
 //! A pattern puts balls at `t0`, `t0 + step`, … up to `t1`, every lane within -1..1. `width`

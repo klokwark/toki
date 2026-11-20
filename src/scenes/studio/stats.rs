@@ -1,4 +1,3 @@
-#![allow(dead_code)] // the Studio wires these up
 //! Numbers for the Stats panel: counts per kind, the density over time, spacing, how far the
 //! paddle has to jump, the rated level, and the density of each section.
 

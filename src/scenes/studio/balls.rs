@@ -38,6 +38,11 @@ pub(super) fn commands() -> Vec<Command> {
         })
         .when(has_sel),
         Command::new("thin", "Thin out (keep every 2nd)", Menu::Balls, "", |s, _| s.tf("Thin out", |n, sel, _| tf::thin(n, sel, 2))).sep().when(has_many),
+        Command::new("thin_weak", "Thin out the weakest beats (a third)", Menu::Balls, "", |s, _| {
+            let hits: Vec<(f64, f32)> = s.drum_hits().iter().map(|h| (h.0, h.1)).collect();
+            s.tf("Thin out weak beats", move |n, sel, _| tf::thin_weakest(n, sel, &hits, 0.33))
+        })
+        .when(has_many),
         Command::new("densify", "Double up (a ball between each)", Menu::Balls, "", |s, _| s.tf("Double up", |n, sel, _| tf::densify(n, sel))).when(has_many),
         path_cmd!("path_straight", "Path: straight", PathPreset::Straight),
         path_cmd!("path_arc_l", "Path: arc left", PathPreset::ArcLeft),

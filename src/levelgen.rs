@@ -307,17 +307,17 @@ pub fn design(id: &str, show: &Show, bpm: f64, duration: f64) -> Option<LevelDoc
                 let i = layer(&mut doc, "SUN", LayerKind::Shape(ShapeKind::Ellipse), Space::Backdrop, Blend::Normal);
                 let l = &mut doc.layers[i];
                 let mut a = Anim(&mut l.props);
-                a.set("y", Value::F(-140.0)).set("w", Value::F(520.0)).set("h", Value::F(520.0)).set("color", cb).set("glow", Value::F(1.2)).set("opacity", Value::F(0.85));
+                a.set("y", Value::F(-110.0)).set("w", Value::F(400.0)).set("h", Value::F(400.0)).set("color", dim(cb, 0.8)).set("glow", Value::F(0.45)).set("opacity", Value::F(0.7));
                 a.set("sx", Value::F(1.0)).set("sy", Value::F(1.0)).modulate("sx", "bass", 0.04).modulate("sy", "bass", 0.04);
                 if let Some(fd) = first_drop {
-                    a.key("y", 0.0, Value::F(60.0), Ease::OutCubic).key("y", fd, Value::F(-140.0), Ease::Linear);
+                    a.key("y", 0.0, Value::F(80.0), Ease::OutCubic).key("y", fd, Value::F(-110.0), Ease::Linear);
                 }
                 for k in 0..5 {
                     let j = layer(&mut doc, &format!("SCANLINE {}", k + 1), LayerKind::Shape(ShapeKind::Rect), Space::Backdrop, Blend::Normal);
                     let l = &mut doc.layers[j];
                     let mut a = Anim(&mut l.props);
-                    let y = -60.0 + k as f32 * 34.0;
-                    a.set("y", Value::F(y)).set("w", Value::F(560.0)).set("h", Value::F(6.0 + k as f32 * 3.0)).set("color", rgb(th.top, 1.0));
+                    let y = -40.0 + k as f32 * 26.0;
+                    a.set("y", Value::F(y)).set("w", Value::F(430.0)).set("h", Value::F(6.0 + k as f32 * 3.0)).set("color", rgb(th.top, 1.0));
                     if let Some(fd) = first_drop {
                         a.key("y", 0.0, Value::F(y + 200.0), Ease::OutCubic).key("y", fd, Value::F(y), Ease::Linear);
                     }

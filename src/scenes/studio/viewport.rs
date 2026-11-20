@@ -73,6 +73,8 @@ pub struct View {
     pub landing: bool,
     pub safe: bool,
     pub gizmos: bool,
+    /// The game's HUD (score, streak, life) over the preview.
+    pub hud: bool,
     /// The menu bar's open menu (chrome.rs).
     pub menu_open: Option<usize>,
     /// QA: open this menu on the first frame.
@@ -97,7 +99,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> View {
-        View { mode: Mode::Game, game: None, paths: true, landing: true, safe: false, gizmos: true, menu_open: None, shot_menu: None, autosaved: None, reorder: None, ball_query: String::new(), ball_scroll: 0.0, drag: None, frame: Rect::new(0.0, 0.0, 1.0, 1.0), tex: None, game_diff: None, game_failed: false, last_notes: None, last_doc: None, last_show: None }
+        View { mode: Mode::Game, game: None, paths: true, landing: true, safe: false, gizmos: true, hud: false, menu_open: None, shot_menu: None, autosaved: None, reorder: None, ball_query: String::new(), ball_scroll: 0.0, drag: None, frame: Rect::new(0.0, 0.0, 1.0, 1.0), tex: None, game_diff: None, game_failed: false, last_notes: None, last_doc: None, last_show: None }
     }
 }
 
@@ -110,6 +112,7 @@ pub(super) fn commands() -> Vec<Command> {
         Command::new("ov_landing", "Show landing spots", Menu::View, "", |s, _| s.view.landing = !s.view.landing).check(|s| s.view.landing),
         Command::new("ov_safe", "Show the safe area", Menu::View, "", |s, _| s.view.safe = !s.view.safe).check(|s| s.view.safe),
         Command::new("ov_gizmos", "Show layer gizmos", Menu::View, "", |s, _| s.view.gizmos = !s.view.gizmos).check(|s| s.view.gizmos),
+        Command::new("ov_hud", "Show the game HUD", Menu::View, "", |s, _| s.view.hud = !s.view.hud).check(|s| s.view.hud),
     ]
 }
 
@@ -181,6 +184,7 @@ impl Studio {
             g.studio_set_show(self.p.level.show.clone());
             self.view.last_show = Some(self.p.level.show.clone());
         }
+        g.studio_set_hud(self.view.hud);
         if !playing_game && (g.studio_time() - t).abs() > 1e-4 {
             g.studio_seek(ctx, t);
         }
@@ -219,6 +223,7 @@ impl Studio {
         }
         let mut x = bar.x + bar.w - 6.0;
         for (key, icon, tip, on, id) in [
+            ("vp_hud", Icon::Chart, "Game HUD", self.view.hud, "ov_hud"),
             ("vp_safe", Icon::Fit, "Safe area", self.view.safe, "ov_safe"),
             ("vp_giz", Icon::Shape, "Layer gizmos", self.view.gizmos, "ov_gizmos"),
             ("vp_land", Icon::Marker, "Landing spots", self.view.landing, "ov_landing"),
@@ -300,6 +305,19 @@ impl Studio {
             }
         }
         let marks: Vec<(usize, Vec2, f32)> = balls.iter().map(|b| (b.src, to(b.pos), (b.r * k).max(9.0))).collect();
+        // Draw tool: where a ball placed at the playhead would land, under the pointer.
+        let m = ctx.ui.mouse;
+        if self.tool == Tool::Draw && f.contains(m) && !marks.iter().any(|(_, p, r)| (m - *p).length() < *r) {
+            if let Some(g) = self.view.game.as_ref() {
+                let x = g.studio_lane_at((m - vec2(f.x, f.y)) * (FRAME.x / f.w), 0.0).unwrap_or(0.0).clamp(-1.0, 1.0);
+                let x = (x * 20.0).round() / 20.0;
+                if let Some((p, sc)) = g.studio_project(vec3(x, 0.0, 0.0)) {
+                    let kind = KINDS[self.kind];
+                    draw_ball(&ctx.gfx, kind, to(p) - vec2(0.0, 0.07 * sc * k), (0.14 * sc * k).max(14.0), 0.55);
+                    draw::text_t(&ctx.gfx, F::Mono, &format!("{} {:+.2}", kind_label(kind), x), to(p).x + 16.0, to(p).y - 22.0, 12.0, 0.0, WHITE, Align::Left);
+                }
+            }
+        }
         if self.view.gizmos {
             self.draw_layer_gizmos(ctx, f);
         }
@@ -549,11 +567,12 @@ impl Studio {
         let d = match d {
             VDrag::Handle { idx, h } => {
                 if idx < self.notes().len() {
+                    let len = self.view.game.as_ref().map(|g| g.studio_court_len()).unwrap_or(LEN);
                     let z = match h {
                         Handle::Land | Handle::Arc => 0.0,
-                        Handle::From => LEN,
-                        Handle::Curve => LEN * 0.5,
-                        Handle::Swing => LEN * 0.75,
+                        Handle::From => len,
+                        Handle::Curve => len * 0.5,
+                        Handle::Swing => len * 0.75,
                     };
                     let x = self.lane_x_for(f, m, z);
                     // Curve / swing: the offset from where the ball would be without it.

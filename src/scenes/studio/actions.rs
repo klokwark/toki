@@ -535,12 +535,14 @@ impl Studio {
 
     fn duplicate(&mut self) {
         let sel = self.sel_notes();
-        let notes: Vec<Note> = sel.iter().filter_map(|&i| self.notes().get(i).cloned()).collect();
-        let (Some(a), Some(b)) = (notes.first(), notes.iter().map(|n| n.end()).reduce(f64::max)) else { return };
-        let span = (b - a.t).max(self.p.beat_len());
+        let (Some(&a), Some(end)) = (sel.first(), sel.iter().map(|&i| self.notes()[i].end()).reduce(f64::max)) else { return };
+        let t0 = self.notes()[a].t;
+        let span = (end - t0).max(self.p.beat_len());
         // The copy starts one span later, rounded up to a whole beat.
-        let at = self.p.snap(a.t + span + self.p.beat_len() * 0.49, 1);
-        self.insert_at(&notes, at);
+        let at = self.p.snap(t0 + span + self.p.beat_len() * 0.49, 1);
+        self.p.checkpoint();
+        let new = super::transforms::duplicate_at(self.notes_mut(), &sel, at);
+        self.sel = Sel::Notes(new);
     }
 
     pub(super) fn delete_selection(&mut self) {
@@ -646,16 +648,8 @@ impl Studio {
     fn mirror(&mut self) {
         let sel = self.sel_notes();
         self.p.checkpoint();
-        for j in sel {
-            if let Some(n) = self.notes_mut().get_mut(j) {
-                n.x = -n.x;
-                for v in [&mut n.end_x, &mut n.from, &mut n.curve, &mut n.swing, &mut n.bank] {
-                    if let Some(x) = v.as_mut() {
-                        *x = -*x;
-                    }
-                }
-            }
-        }
+        let new = super::transforms::mirror(self.notes_mut(), &sel);
+        self.sel = Sel::Notes(new);
     }
 
     /// Replace this difficulty's balls with a generated chart (asks once when it has balls).

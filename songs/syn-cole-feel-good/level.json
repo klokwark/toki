@@ -1,0 +1,2688 @@
+{
+  "version": 1,
+  "layers": [
+    {
+      "id": "l1",
+      "name": "TITLE",
+      "kind": "text",
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": 14.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 0.8,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.3,
+              "v": 0.0,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 1.6,
+              "v": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 12.8,
+              "v": 1.0,
+              "ease": "in_cubic"
+            },
+            {
+              "t": 14.0,
+              "v": 0.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "size": {
+          "base": 120.0,
+          "keys": [],
+          "mods": []
+        },
+        "sx": {
+          "base": 0.9,
+          "keys": [
+            {
+              "t": 0.3,
+              "v": 0.9,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 14.0,
+              "v": 1.06,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sy": {
+          "base": 0.9,
+          "keys": [
+            {
+              "t": 0.3,
+              "v": 0.9,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 14.0,
+              "v": 1.06,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "tracking": {
+          "base": 0.06,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -260.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "{title}",
+      "asset": "righteous"
+    },
+    {
+      "id": "l2",
+      "name": "ARTIST",
+      "kind": "text",
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": 14.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            1.0,
+            1.0,
+            0.8
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.8,
+              "v": 0.0,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 2.2,
+              "v": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 12.8,
+              "v": 1.0,
+              "ease": "in_cubic"
+            },
+            {
+              "t": 14.0,
+              "v": 0.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "size": {
+          "base": 36.0,
+          "keys": [],
+          "mods": []
+        },
+        "tracking": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -170.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "{artist}",
+      "asset": "ui-bold"
+    },
+    {
+      "id": "l3",
+      "name": "STAR 1",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 46.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "snare",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 181.96897959183673,
+              "v": 360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 46.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": -760.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -380.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l4",
+      "name": "STAR 2",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.47843137,
+            0.23921569,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 34.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 181.96897959183673,
+              "v": -360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 34.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": 700.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -330.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l5",
+      "name": "STAR 3",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 22.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "snare",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 181.96897959183673,
+              "v": 360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 22.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": -560.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -40.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l6",
+      "name": "STAR 4",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.47843137,
+            0.23921569,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 28.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 181.96897959183673,
+              "v": -360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 28.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": 820.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": 60.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l7",
+      "name": "STAR 5",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 18.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "snare",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 181.96897959183673,
+              "v": 360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 18.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": -860.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": 180.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l8",
+      "name": "STAR 6",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.47843137,
+            0.23921569,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 20.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 181.96897959183673,
+              "v": -360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 20.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": 430.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -440.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l9",
+      "name": "SUN",
+      "kind": {
+        "shape": "ellipse"
+      },
+      "space": "backdrop",
+      "blend": "normal",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            0.8,
+            0.38274512,
+            0.19137256,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 0.45,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 400.0,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.7,
+          "keys": [],
+          "mods": []
+        },
+        "sx": {
+          "base": 1.0,
+          "keys": [],
+          "mods": [
+            {
+              "id": "bass",
+              "amount": 0.04
+            }
+          ]
+        },
+        "sy": {
+          "base": 1.0,
+          "keys": [],
+          "mods": [
+            {
+              "id": "bass",
+              "amount": 0.04
+            }
+          ]
+        },
+        "w": {
+          "base": 400.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -110.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 80.0,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 44.56102903225806,
+              "v": -110.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l10",
+      "name": "SCANLINE 1",
+      "kind": {
+        "shape": "rect"
+      },
+      "space": "backdrop",
+      "blend": "normal",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            0.16470589,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 6.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 430.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -40.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 160.0,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 44.56102903225806,
+              "v": -40.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l11",
+      "name": "SCANLINE 2",
+      "kind": {
+        "shape": "rect"
+      },
+      "space": "backdrop",
+      "blend": "normal",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            0.16470589,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 9.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 430.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -14.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 186.0,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 44.56102903225806,
+              "v": -14.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l12",
+      "name": "SCANLINE 3",
+      "kind": {
+        "shape": "rect"
+      },
+      "space": "backdrop",
+      "blend": "normal",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            0.16470589,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 12.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 430.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": 12.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 212.0,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 44.56102903225806,
+              "v": 12.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l13",
+      "name": "SCANLINE 4",
+      "kind": {
+        "shape": "rect"
+      },
+      "space": "backdrop",
+      "blend": "normal",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            0.16470589,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 15.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 430.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": 38.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 238.0,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 44.56102903225806,
+              "v": 38.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l14",
+      "name": "SCANLINE 5",
+      "kind": {
+        "shape": "rect"
+      },
+      "space": "backdrop",
+      "blend": "normal",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            0.16470589,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 18.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 430.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": 64.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 264.0,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 44.56102903225806,
+              "v": 64.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l15",
+      "name": "RING 1",
+      "kind": {
+        "shape": "ring"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 0.6,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 520.0,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.08,
+          "keys": [
+            {
+              "t": 0.0449,
+              "v": 0.08,
+              "ease": "linear"
+            },
+            {
+              "t": 36.0190935483871,
+              "v": 0.08,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 36.819093548387094,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 44.50102903225806,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 44.56102903225806,
+              "v": 0.55,
+              "ease": "linear"
+            },
+            {
+              "t": 75.86425483870968,
+              "v": 0.55,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 77.46425483870968,
+              "v": 0.08,
+              "ease": "linear"
+            },
+            {
+              "t": 89.01715806451612,
+              "v": 0.08,
+              "ease": "linear"
+            },
+            {
+              "t": 89.07715806451613,
+              "v": 0.55,
+              "ease": "linear"
+            },
+            {
+              "t": 119.2449,
+              "v": 0.55,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 120.0449,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 129.66231935483873,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 129.72231935483873,
+              "v": 0.55,
+              "ease": "linear"
+            },
+            {
+              "t": 176.50941612903227,
+              "v": 0.55,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 178.10941612903227,
+              "v": 0.08,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sx": {
+          "base": 1.0,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.06
+            }
+          ]
+        },
+        "sy": {
+          "base": 1.0,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.06
+            }
+          ]
+        },
+        "thickness": {
+          "base": 5.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 520.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -120.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l16",
+      "name": "RING 2",
+      "kind": {
+        "shape": "ring"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.47843137,
+            0.23921569,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 0.6,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 860.0,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.08,
+          "keys": [
+            {
+              "t": 0.0449,
+              "v": 0.08,
+              "ease": "linear"
+            },
+            {
+              "t": 36.0190935483871,
+              "v": 0.08,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 36.819093548387094,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 44.50102903225806,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 44.56102903225806,
+              "v": 0.43,
+              "ease": "linear"
+            },
+            {
+              "t": 75.86425483870968,
+              "v": 0.43,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 77.46425483870968,
+              "v": 0.08,
+              "ease": "linear"
+            },
+            {
+              "t": 89.01715806451612,
+              "v": 0.08,
+              "ease": "linear"
+            },
+            {
+              "t": 89.07715806451613,
+              "v": 0.43,
+              "ease": "linear"
+            },
+            {
+              "t": 119.2449,
+              "v": 0.43,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 120.0449,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 129.66231935483873,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 129.72231935483873,
+              "v": 0.43,
+              "ease": "linear"
+            },
+            {
+              "t": 176.50941612903227,
+              "v": 0.43,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 178.10941612903227,
+              "v": 0.08,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sx": {
+          "base": 1.0,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.089999996
+            }
+          ]
+        },
+        "sy": {
+          "base": 1.0,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.089999996
+            }
+          ]
+        },
+        "thickness": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 860.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -120.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l17",
+      "name": "RING 3",
+      "kind": {
+        "shape": "ring"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 0.6,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 1240.0,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.08,
+          "keys": [
+            {
+              "t": 0.0449,
+              "v": 0.08,
+              "ease": "linear"
+            },
+            {
+              "t": 36.0190935483871,
+              "v": 0.08,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 36.819093548387094,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 44.50102903225806,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 44.56102903225806,
+              "v": 0.31,
+              "ease": "linear"
+            },
+            {
+              "t": 75.86425483870968,
+              "v": 0.31,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 77.46425483870968,
+              "v": 0.08,
+              "ease": "linear"
+            },
+            {
+              "t": 89.01715806451612,
+              "v": 0.08,
+              "ease": "linear"
+            },
+            {
+              "t": 89.07715806451613,
+              "v": 0.31,
+              "ease": "linear"
+            },
+            {
+              "t": 119.2449,
+              "v": 0.31,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 120.0449,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 129.66231935483873,
+              "v": 0.3,
+              "ease": "linear"
+            },
+            {
+              "t": 129.72231935483873,
+              "v": 0.31,
+              "ease": "linear"
+            },
+            {
+              "t": 176.50941612903227,
+              "v": 0.31,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 178.10941612903227,
+              "v": 0.08,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sx": {
+          "base": 1.0,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.12
+            }
+          ]
+        },
+        "sy": {
+          "base": 1.0,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.12
+            }
+          ]
+        },
+        "thickness": {
+          "base": 3.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 1240.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -120.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    }
+  ],
+  "camera": {
+    "roll": {
+      "base": 0.0,
+      "keys": [
+        {
+          "t": 36.819093548387094,
+          "v": 0.0,
+          "ease": "in_quad"
+        },
+        {
+          "t": 44.53102903225806,
+          "v": 4.0,
+          "ease": "step"
+        },
+        {
+          "t": 44.56102903225806,
+          "v": 3.0,
+          "ease": "out_back"
+        },
+        {
+          "t": 46.496512903225806,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 89.07715806451613,
+          "v": 3.0,
+          "ease": "out_back"
+        },
+        {
+          "t": 91.01264193548387,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 120.0449,
+          "v": 0.0,
+          "ease": "in_quad"
+        },
+        {
+          "t": 129.69231935483873,
+          "v": -4.0,
+          "ease": "step"
+        },
+        {
+          "t": 129.72231935483873,
+          "v": -3.0,
+          "ease": "out_back"
+        },
+        {
+          "t": 131.65780322580648,
+          "v": 0.0,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "yaw": {
+      "base": 0.0,
+      "keys": [
+        {
+          "t": 0.0449,
+          "v": 3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 7.786835483870968,
+          "v": -3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 15.528770967741936,
+          "v": 3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 23.270706451612902,
+          "v": -3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 31.01264193548387,
+          "v": 3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 36.7690935483871,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 77.46425483870968,
+          "v": 3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 85.20619032258065,
+          "v": -3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 89.02715806451613,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 178.10941612903227,
+          "v": 3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 181.93038387096774,
+          "v": 0.0,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "zoom": {
+      "base": 1.0,
+      "keys": [
+        {
+          "t": 36.819093548387094,
+          "v": 1.0,
+          "ease": "in_quad"
+        },
+        {
+          "t": 44.53102903225806,
+          "v": 1.14,
+          "ease": "step"
+        },
+        {
+          "t": 44.56102903225806,
+          "v": 1.108,
+          "ease": "out_expo"
+        },
+        {
+          "t": 45.528770967741934,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 89.07715806451613,
+          "v": 1.108,
+          "ease": "out_expo"
+        },
+        {
+          "t": 90.0449,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 120.0449,
+          "v": 1.0,
+          "ease": "in_quad"
+        },
+        {
+          "t": 129.69231935483873,
+          "v": 1.14,
+          "ease": "step"
+        },
+        {
+          "t": 129.72231935483873,
+          "v": 1.108,
+          "ease": "out_expo"
+        },
+        {
+          "t": 130.6900612903226,
+          "v": 1.0,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    }
+  },
+  "lane": {
+    "color": {
+      "base": [
+        0.85,
+        0.85,
+        0.95,
+        1.0
+      ],
+      "keys": [
+        {
+          "t": 0.0449,
+          "v": [
+            0.85,
+            0.85,
+            0.95,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 36.0190935483871,
+          "v": [
+            0.85,
+            0.85,
+            0.95,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 36.819093548387094,
+          "v": [
+            1.0,
+            0.47843137,
+            0.23921569,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 44.50102903225806,
+          "v": [
+            1.0,
+            0.47843137,
+            0.23921569,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 44.56102903225806,
+          "v": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 75.86425483870968,
+          "v": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 77.46425483870968,
+          "v": [
+            0.85,
+            0.85,
+            0.95,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 89.01715806451612,
+          "v": [
+            0.85,
+            0.85,
+            0.95,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 89.07715806451613,
+          "v": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 119.2449,
+          "v": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 120.0449,
+          "v": [
+            1.0,
+            0.47843137,
+            0.23921569,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 129.66231935483873,
+          "v": [
+            1.0,
+            0.47843137,
+            0.23921569,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 129.72231935483873,
+          "v": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 176.50941612903227,
+          "v": [
+            1.0,
+            0.8235294,
+            0.23921569,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.10941612903227,
+          "v": [
+            0.85,
+            0.85,
+            0.95,
+            1.0
+          ],
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "glow": {
+      "base": 0.9,
+      "keys": [
+        {
+          "t": 0.0449,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 44.50102903225806,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 44.56102903225806,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 75.86425483870968,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 77.46425483870968,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 89.01715806451612,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 89.07715806451613,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 119.2449,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 120.0449,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 129.66231935483873,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 129.72231935483873,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 176.50941612903227,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.10941612903227,
+          "v": 0.9,
+          "ease": "linear"
+        }
+      ],
+      "mods": [
+        {
+          "id": "kick",
+          "amount": 0.6
+        }
+      ]
+    }
+  },
+  "stage": {
+    "accent": {
+      "base": [
+        1.0,
+        0.8235294,
+        0.23921569,
+        1.0
+      ],
+      "keys": [],
+      "mods": []
+    },
+    "beams": {
+      "base": 0.4,
+      "keys": [
+        {
+          "t": 0.0449,
+          "v": 0.4,
+          "ease": "linear"
+        },
+        {
+          "t": 36.0190935483871,
+          "v": 0.4,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 36.819093548387094,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 44.50102903225806,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 44.56102903225806,
+          "v": 1.6,
+          "ease": "linear"
+        },
+        {
+          "t": 75.86425483870968,
+          "v": 1.6,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 77.46425483870968,
+          "v": 0.4,
+          "ease": "linear"
+        },
+        {
+          "t": 89.01715806451612,
+          "v": 0.4,
+          "ease": "linear"
+        },
+        {
+          "t": 89.07715806451613,
+          "v": 1.6,
+          "ease": "linear"
+        },
+        {
+          "t": 119.2449,
+          "v": 1.6,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 120.0449,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 129.66231935483873,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 129.72231935483873,
+          "v": 1.6,
+          "ease": "linear"
+        },
+        {
+          "t": 176.50941612903227,
+          "v": 1.6,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.10941612903227,
+          "v": 0.4,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "bottom": {
+      "base": [
+        0.024509804,
+        0.009803922,
+        0.004901961,
+        1.0
+      ],
+      "keys": [
+        {
+          "t": 0.0449,
+          "v": [
+            0.024509804,
+            0.009803922,
+            0.004901961,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 36.0190935483871,
+          "v": [
+            0.024509804,
+            0.009803922,
+            0.004901961,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 36.819093548387094,
+          "v": [
+            0.03137255,
+            0.01254902,
+            0.00627451,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 44.50102903225806,
+          "v": [
+            0.03137255,
+            0.01254902,
+            0.00627451,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 44.56102903225806,
+          "v": [
+            0.039215688,
+            0.015686275,
+            0.007843138,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 75.86425483870968,
+          "v": [
+            0.039215688,
+            0.015686275,
+            0.007843138,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 77.46425483870968,
+          "v": [
+            0.025490196,
+            0.010196079,
+            0.0050980393,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 89.01715806451612,
+          "v": [
+            0.025490196,
+            0.010196079,
+            0.0050980393,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 89.07715806451613,
+          "v": [
+            0.03529412,
+            0.014117648,
+            0.007058824,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 119.2449,
+          "v": [
+            0.03529412,
+            0.014117648,
+            0.007058824,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 120.0449,
+          "v": [
+            0.03137255,
+            0.01254902,
+            0.00627451,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 129.66231935483873,
+          "v": [
+            0.03137255,
+            0.01254902,
+            0.00627451,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 129.72231935483873,
+          "v": [
+            0.039215688,
+            0.015686275,
+            0.007843138,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 176.50941612903227,
+          "v": [
+            0.039215688,
+            0.015686275,
+            0.007843138,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.10941612903227,
+          "v": [
+            0.023529414,
+            0.009411765,
+            0.0047058826,
+            1.0
+          ],
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "dust": {
+      "base": 1.4,
+      "keys": [
+        {
+          "t": 0.0449,
+          "v": 1.4,
+          "ease": "linear"
+        },
+        {
+          "t": 36.0190935483871,
+          "v": 1.4,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 36.819093548387094,
+          "v": 0.8,
+          "ease": "linear"
+        },
+        {
+          "t": 75.86425483870968,
+          "v": 0.8,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 77.46425483870968,
+          "v": 1.4,
+          "ease": "linear"
+        },
+        {
+          "t": 89.01715806451612,
+          "v": 1.4,
+          "ease": "linear"
+        },
+        {
+          "t": 89.07715806451613,
+          "v": 0.8,
+          "ease": "linear"
+        },
+        {
+          "t": 176.50941612903227,
+          "v": 0.8,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.10941612903227,
+          "v": 1.4,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "top": {
+      "base": [
+        0.08441176,
+        0.0522549,
+        0.012058823,
+        1.0
+      ],
+      "keys": [
+        {
+          "t": 0.0449,
+          "v": [
+            0.08441176,
+            0.0522549,
+            0.012058823,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 36.0190935483871,
+          "v": [
+            0.08441176,
+            0.0522549,
+            0.012058823,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 36.819093548387094,
+          "v": [
+            0.12188236,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 44.50102903225806,
+          "v": [
+            0.12188236,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 44.56102903225806,
+          "v": [
+            0.16470589,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 75.86425483870968,
+          "v": [
+            0.16470589,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 77.46425483870968,
+          "v": [
+            0.089764714,
+            0.05556863,
+            0.0128235305,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 89.01715806451612,
+          "v": [
+            0.089764714,
+            0.05556863,
+            0.0128235305,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 89.07715806451613,
+          "v": [
+            0.14329413,
+            0.08870588,
+            0.02047059,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 119.2449,
+          "v": [
+            0.14329413,
+            0.08870588,
+            0.02047059,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 120.0449,
+          "v": [
+            0.12188236,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 129.66231935483873,
+          "v": [
+            0.12188236,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 129.72231935483873,
+          "v": [
+            0.16470589,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 176.50941612903227,
+          "v": [
+            0.16470589,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.10941612903227,
+          "v": [
+            0.079058826,
+            0.048941176,
+            0.011294117,
+            1.0
+          ],
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    }
+  },
+  "post": {
+    "bloom": {
+      "base": 1.0,
+      "keys": [
+        {
+          "t": 0.0449,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 44.50102903225806,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 44.56102903225806,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 75.86425483870968,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 77.46425483870968,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 89.01715806451612,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 89.07715806451613,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 119.2449,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 120.0449,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 129.66231935483873,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 129.72231935483873,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 176.50941612903227,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.10941612903227,
+          "v": 1.0,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "desat": {
+      "base": 0.0,
+      "keys": [
+        {
+          "t": 0.0449,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 75.86425483870968,
+          "v": 0.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 77.46425483870968,
+          "v": 0.35,
+          "ease": "linear"
+        },
+        {
+          "t": 89.01715806451612,
+          "v": 0.35,
+          "ease": "linear"
+        },
+        {
+          "t": 89.07715806451613,
+          "v": 0.0,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "vignette": {
+      "base": 0.5,
+      "keys": [
+        {
+          "t": 0.0449,
+          "v": 0.5,
+          "ease": "linear"
+        },
+        {
+          "t": 36.0190935483871,
+          "v": 0.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 36.819093548387094,
+          "v": 0.3,
+          "ease": "linear"
+        },
+        {
+          "t": 75.86425483870968,
+          "v": 0.3,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 77.46425483870968,
+          "v": 0.5,
+          "ease": "linear"
+        },
+        {
+          "t": 89.01715806451612,
+          "v": 0.5,
+          "ease": "linear"
+        },
+        {
+          "t": 89.07715806451613,
+          "v": 0.3,
+          "ease": "linear"
+        },
+        {
+          "t": 176.50941612903227,
+          "v": 0.3,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.10941612903227,
+          "v": 0.5,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    }
+  },
+  "modulators": [
+    {
+      "id": "kick",
+      "source": "kick",
+      "attack": 0.0,
+      "decay": 0.22
+    },
+    {
+      "id": "snare",
+      "source": "snare",
+      "attack": 0.0,
+      "decay": 0.18
+    },
+    {
+      "id": "bass",
+      "source": "bass",
+      "attack": 0.02,
+      "decay": 0.3
+    },
+    {
+      "id": "sway",
+      "source": {
+        "lfo": 16.0
+      },
+      "attack": 0.0,
+      "decay": 0.25
+    },
+    {
+      "id": "drift",
+      "source": {
+        "noise": 0.25
+      },
+      "attack": 0.0,
+      "decay": 0.25
+    }
+  ],
+  "triggers": [
+    {
+      "when": {
+        "time": 44.56102903225806
+      },
+      "then": {
+        "fx": {
+          "fx": "shockwave",
+          "dur": 0.35
+        }
+      }
+    },
+    {
+      "when": "kick",
+      "then": {
+        "camera_kick": {
+          "shake": 4.5,
+          "zoom": 0.022499999
+        }
+      },
+      "from": 44.56102903225806,
+      "until": 77.46425483870968
+    },
+    {
+      "when": "kick",
+      "then": {
+        "pulse": {
+          "target": "post",
+          "prop": "chroma",
+          "delta": 0.45,
+          "dur": 0.16
+        }
+      },
+      "from": 44.56102903225806,
+      "until": 77.46425483870968
+    },
+    {
+      "when": {
+        "time": 89.07715806451613
+      },
+      "then": {
+        "fx": {
+          "fx": "flash",
+          "dur": 0.35
+        }
+      }
+    },
+    {
+      "when": "kick",
+      "then": {
+        "camera_kick": {
+          "shake": 4.5,
+          "zoom": 0.022499999
+        }
+      },
+      "from": 89.07715806451613,
+      "until": 120.0449
+    },
+    {
+      "when": "kick",
+      "then": {
+        "pulse": {
+          "target": "post",
+          "prop": "chroma",
+          "delta": 0.45,
+          "dur": 0.16
+        }
+      },
+      "from": 89.07715806451613,
+      "until": 120.0449
+    },
+    {
+      "when": {
+        "time": 129.72231935483873
+      },
+      "then": {
+        "fx": {
+          "fx": "flash",
+          "dur": 0.35
+        }
+      }
+    },
+    {
+      "when": "kick",
+      "then": {
+        "camera_kick": {
+          "shake": 4.5,
+          "zoom": 0.022499999
+        }
+      },
+      "from": 129.72231935483873,
+      "until": 178.10941612903227
+    },
+    {
+      "when": "kick",
+      "then": {
+        "pulse": {
+          "target": "post",
+          "prop": "chroma",
+          "delta": 0.45,
+          "dur": 0.16
+        }
+      },
+      "from": 129.72231935483873,
+      "until": 178.10941612903227
+    }
+  ],
+  "lyrics": {
+    "mode": "words",
+    "y": -300.0,
+    "size": 64.0,
+    "color": [
+      1.0,
+      1.0,
+      1.0,
+      0.85
+    ],
+    "highlight": [
+      1.0,
+      0.85,
+      0.3,
+      1.0
+    ],
+    "pop": 0.5
+  }
+}

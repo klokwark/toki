@@ -1,4 +1,3 @@
-#![allow(dead_code)] // the Studio wires these up
 //! Level checks for the Validate panel: what in a difficulty's chart (check_chart) or in
 //! level.json (check_doc) would play badly, each with a severity, a time, a short message and,
 //! where one makes sense, a fix (apply_fix).
@@ -39,6 +38,7 @@ pub enum Fix {
     /// New landing x (a slide's end is kept on the lane).
     SetX(Vec<(usize, f32)>),
     /// New landing time (a slide's end moves with it).
+    #[allow(dead_code)] // no rule retimes yet; apply_fix handles it (tested)
     SetT(Vec<(usize, f64)>),
     /// Unset every flight control (the game's own flight).
     ClearFlight(Vec<usize>),
@@ -184,6 +184,7 @@ pub fn comfort_reach(d: Difficulty, dt: f32) -> f32 {
 /// How far the keyboard paddle gets in `dt` seconds dashing from rest (its velocity is damped
 /// toward DASH_SPEED at 10/s: V·(t − (1 − e^(−10t))/10); 0.1 s → 0.17, 0.25 s → 0.79,
 /// 0.5 s → 1.84). For readouts; the checks use the more generous `max_travel`.
+#[cfg(test)]
 pub fn dash_reach(dt: f32) -> f32 {
     let dt = dt.max(0.0);
     DASH_SPEED * (dt - (1.0 - (-10.0 * dt).exp()) / 10.0)
@@ -745,7 +746,7 @@ fn check_flight(notes: &[Note], c: &Check, out: &mut Vec<Issue>) {
         }
         let ft = n.flight_time(approach);
         if n.speed.is_some() && ft < MIN_FLIGHT {
-            out.push(issue(Severity::Warning, n.t, vec![i], "speed_fast", format!("Too fast to read: {ft:.2} s in the air"), None));
+            out.push(issue(Severity::Warning, n.t, vec![i], "speed_fast", format!("Too fast to read: {ft:.2} s in the air"), Some(Fix::ClearFlight(vec![i]))));
         }
     }
     // A later ball launched before an earlier one: they pass each other in the air.

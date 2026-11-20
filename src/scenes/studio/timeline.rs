@@ -939,7 +939,7 @@ impl Studio {
                     let n = preview.len();
                     let sel = super::transforms::merge_into(self.notes_mut(), &preview);
                     self.sel = Sel::Notes(sel);
-                    self.say(format!("Placed {n} balls ({})", super::patterns::PATTERNS[self.pattern].1), TEXT_DIM);
+                    self.say(format!("Placed {n} balls ({})", super::patterns::PATTERNS[self.pattern].0.name()), TEXT_DIM);
                 }
                 Some(Drag::Pattern { t0: pt0, x })
             }

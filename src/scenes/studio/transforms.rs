@@ -1,4 +1,3 @@
-#![allow(dead_code)] // the Studio wires these up
 //! Selection transforms: pure functions over one difficulty's notes (sorted by time).
 //!
 //! Every transform takes the selection as indices into the notes (any order, repeats and
@@ -345,6 +344,7 @@ const PRESET_LIMIT: f32 = 1.0;
 
 /// Lane x of a ball's flight at progress `p` (0 = far wall, 1 = paddle line), landing at `x`
 /// from launch point `from` with the given curve, swing and bank (chart.rs `flight_pos`).
+#[cfg(test)]
 pub fn flight_x(x: f32, from: f32, curve: f32, swing: f32, bank: f32, p: f32) -> f32 {
     let f = Flight { x_far: from, bank, curve, swing, arc: 0.0, time: 1.0 };
     flight_pos(&Note::new(0.0, x, NoteKind::Tap), &f, p).0
@@ -569,6 +569,7 @@ pub fn set_speed(notes: &mut Vec<Note>, sel: &[usize], speed: Option<f32>) -> Ve
 /// Change the kind. A ball becoming a slide gets an end one beat later (at 120 BPM: use
 /// `set_kind_beat` with the song's beat), straight along the lane; every other kind drops its
 /// slide end.
+#[cfg(test)]
 pub fn set_kind(notes: &mut Vec<Note>, sel: &[usize], kind: NoteKind) -> Vec<usize> {
     set_kind_beat(notes, sel, kind, 0.5)
 }

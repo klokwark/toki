@@ -1,0 +1,3093 @@
+{
+  "version": 1,
+  "layers": [
+    {
+      "id": "l1",
+      "name": "TITLE",
+      "kind": "text",
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": 14.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 0.8,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.3,
+              "v": 0.0,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 1.6,
+              "v": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 12.8,
+              "v": 1.0,
+              "ease": "in_cubic"
+            },
+            {
+              "t": 14.0,
+              "v": 0.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "size": {
+          "base": 120.0,
+          "keys": [],
+          "mods": []
+        },
+        "sx": {
+          "base": 0.9,
+          "keys": [
+            {
+              "t": 0.3,
+              "v": 0.9,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 14.0,
+              "v": 1.06,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sy": {
+          "base": 0.9,
+          "keys": [
+            {
+              "t": 0.3,
+              "v": 0.9,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 14.0,
+              "v": 1.06,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "tracking": {
+          "base": 0.06,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -260.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "{title}",
+      "asset": "bungee"
+    },
+    {
+      "id": "l2",
+      "name": "ARTIST",
+      "kind": "text",
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": 14.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            1.0,
+            1.0,
+            0.8
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.8,
+              "v": 0.0,
+              "ease": "out_cubic"
+            },
+            {
+              "t": 2.2,
+              "v": 1.0,
+              "ease": "linear"
+            },
+            {
+              "t": 12.8,
+              "v": 1.0,
+              "ease": "in_cubic"
+            },
+            {
+              "t": 14.0,
+              "v": 0.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "size": {
+          "base": 36.0,
+          "keys": [],
+          "mods": []
+        },
+        "tracking": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -170.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "{artist}",
+      "asset": "ui-bold"
+    },
+    {
+      "id": "l3",
+      "name": "LASERS L",
+      "kind": "lasers",
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "beams": {
+          "base": 5.0,
+          "keys": [],
+          "mods": []
+        },
+        "color": {
+          "base": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "length": {
+          "base": 1500.0,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.4101,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 18.3601,
+              "v": 0.0,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 19.1601,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 26.6001,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 26.6601,
+              "v": 0.9,
+              "ease": "linear"
+            },
+            {
+              "t": 42.7351,
+              "v": 0.9,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 43.5351,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 50.9751,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 51.0351,
+              "v": 0.9,
+              "ease": "linear"
+            },
+            {
+              "t": 79.4351,
+              "v": 0.9,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 81.0351,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 88.4751,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 88.5351,
+              "v": 0.9,
+              "ease": "linear"
+            },
+            {
+              "t": 97.1101,
+              "v": 0.9,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 97.9101,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 109.1001,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 109.1601,
+              "v": 0.9,
+              "ease": "linear"
+            },
+            {
+              "t": 125.2351,
+              "v": 0.9,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 126.0351,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 133.4751,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 133.5351,
+              "v": 0.9,
+              "ease": "linear"
+            },
+            {
+              "t": 176.9351,
+              "v": 0.9,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 178.5351,
+              "v": 0.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.3
+            }
+          ]
+        },
+        "rot": {
+          "base": 18.0,
+          "keys": [],
+          "mods": [
+            {
+              "id": "sway",
+              "amount": 22.0
+            }
+          ]
+        },
+        "spread": {
+          "base": 50.0,
+          "keys": [],
+          "mods": []
+        },
+        "thickness": {
+          "base": 5.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": -620.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": 560.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l4",
+      "name": "LASERS R",
+      "kind": "lasers",
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "beams": {
+          "base": 5.0,
+          "keys": [],
+          "mods": []
+        },
+        "color": {
+          "base": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "length": {
+          "base": 1500.0,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.4101,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 18.3601,
+              "v": 0.0,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 19.1601,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 26.6001,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 26.6601,
+              "v": 0.9,
+              "ease": "linear"
+            },
+            {
+              "t": 42.7351,
+              "v": 0.9,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 43.5351,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 50.9751,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 51.0351,
+              "v": 0.9,
+              "ease": "linear"
+            },
+            {
+              "t": 79.4351,
+              "v": 0.9,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 81.0351,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 88.4751,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 88.5351,
+              "v": 0.9,
+              "ease": "linear"
+            },
+            {
+              "t": 97.1101,
+              "v": 0.9,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 97.9101,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 109.1001,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 109.1601,
+              "v": 0.9,
+              "ease": "linear"
+            },
+            {
+              "t": 125.2351,
+              "v": 0.9,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 126.0351,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 133.4751,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 133.5351,
+              "v": 0.9,
+              "ease": "linear"
+            },
+            {
+              "t": 176.9351,
+              "v": 0.9,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 178.5351,
+              "v": 0.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.3
+            }
+          ]
+        },
+        "rot": {
+          "base": -18.0,
+          "keys": [],
+          "mods": [
+            {
+              "id": "sway",
+              "amount": -22.0
+            }
+          ]
+        },
+        "spread": {
+          "base": 50.0,
+          "keys": [],
+          "mods": []
+        },
+        "thickness": {
+          "base": 5.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": 620.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": 560.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l5",
+      "name": "SPECTRUM",
+      "kind": "spectrum",
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "bars": {
+          "base": 64.0,
+          "keys": [],
+          "mods": []
+        },
+        "color": {
+          "base": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "gap": {
+          "base": 6.0,
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 0.4,
+          "keys": [],
+          "mods": []
+        },
+        "height": {
+          "base": 260.0,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.25,
+          "keys": [
+            {
+              "t": 0.4101,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 26.6001,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 26.6601,
+              "v": 0.6,
+              "ease": "linear"
+            },
+            {
+              "t": 42.7351,
+              "v": 0.6,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 43.5351,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 50.9751,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 51.0351,
+              "v": 0.6,
+              "ease": "linear"
+            },
+            {
+              "t": 79.4351,
+              "v": 0.6,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 81.0351,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 88.4751,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 88.5351,
+              "v": 0.6,
+              "ease": "linear"
+            },
+            {
+              "t": 97.1101,
+              "v": 0.6,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 97.9101,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 109.1001,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 109.1601,
+              "v": 0.6,
+              "ease": "linear"
+            },
+            {
+              "t": 125.2351,
+              "v": 0.6,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 126.0351,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 133.4751,
+              "v": 0.25,
+              "ease": "linear"
+            },
+            {
+              "t": 133.5351,
+              "v": 0.6,
+              "ease": "linear"
+            },
+            {
+              "t": 176.9351,
+              "v": 0.6,
+              "ease": "in_out_cubic"
+            },
+            {
+              "t": 178.5351,
+              "v": 0.25,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "w": {
+          "base": 1900.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": 540.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l6",
+      "name": "STAR 1",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 46.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "snare",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 185.44326530612244,
+              "v": 360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 46.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": -760.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -380.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l7",
+      "name": "STAR 2",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 34.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 185.44326530612244,
+              "v": -360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 34.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": 700.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -330.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l8",
+      "name": "STAR 3",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 22.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "snare",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 185.44326530612244,
+              "v": 360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 22.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": -560.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -40.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l9",
+      "name": "STAR 4",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 28.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 185.44326530612244,
+              "v": -360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 28.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": 820.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": 60.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l10",
+      "name": "STAR 5",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 18.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "snare",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 185.44326530612244,
+              "v": 360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 18.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": -860.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": 180.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    },
+    {
+      "id": "l11",
+      "name": "STAR 6",
+      "kind": {
+        "shape": "star"
+      },
+      "space": "backdrop",
+      "blend": "add",
+      "t_in": 0.0,
+      "t_out": -1.0,
+      "hidden": false,
+      "props": {
+        "color": {
+          "base": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "keys": [],
+          "mods": []
+        },
+        "glow": {
+          "base": 1.0,
+          "keys": [],
+          "mods": []
+        },
+        "h": {
+          "base": 20.0,
+          "keys": [],
+          "mods": []
+        },
+        "inner": {
+          "base": 0.3,
+          "keys": [],
+          "mods": []
+        },
+        "opacity": {
+          "base": 0.55,
+          "keys": [],
+          "mods": [
+            {
+              "id": "kick",
+              "amount": 0.45
+            }
+          ]
+        },
+        "rot": {
+          "base": 0.0,
+          "keys": [
+            {
+              "t": 0.0,
+              "v": 0.0,
+              "ease": "linear"
+            },
+            {
+              "t": 185.44326530612244,
+              "v": -360.0,
+              "ease": "linear"
+            }
+          ],
+          "mods": []
+        },
+        "sides": {
+          "base": 4.0,
+          "keys": [],
+          "mods": []
+        },
+        "w": {
+          "base": 20.0,
+          "keys": [],
+          "mods": []
+        },
+        "x": {
+          "base": 430.0,
+          "keys": [],
+          "mods": []
+        },
+        "y": {
+          "base": -440.0,
+          "keys": [],
+          "mods": []
+        }
+      },
+      "text": "",
+      "asset": ""
+    }
+  ],
+  "camera": {
+    "roll": {
+      "base": 0.0,
+      "keys": [
+        {
+          "t": 19.1601,
+          "v": 0.0,
+          "ease": "in_quad"
+        },
+        {
+          "t": 26.6301,
+          "v": 4.0,
+          "ease": "step"
+        },
+        {
+          "t": 26.6601,
+          "v": 3.0,
+          "ease": "out_back"
+        },
+        {
+          "t": 28.5351,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 39.7851,
+          "v": 3.0,
+          "ease": "out_back"
+        },
+        {
+          "t": 41.6601,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 43.5351,
+          "v": 0.0,
+          "ease": "in_quad"
+        },
+        {
+          "t": 51.0051,
+          "v": -4.0,
+          "ease": "step"
+        },
+        {
+          "t": 51.0351,
+          "v": -3.0,
+          "ease": "out_back"
+        },
+        {
+          "t": 52.9101,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 88.5351,
+          "v": -3.0,
+          "ease": "out_back"
+        },
+        {
+          "t": 90.4101,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 97.9101,
+          "v": 0.0,
+          "ease": "in_quad"
+        },
+        {
+          "t": 109.1301,
+          "v": 4.0,
+          "ease": "step"
+        },
+        {
+          "t": 109.1601,
+          "v": 3.0,
+          "ease": "out_back"
+        },
+        {
+          "t": 111.0351,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 124.1601,
+          "v": 3.0,
+          "ease": "out_back"
+        },
+        {
+          "t": 126.0351,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 133.5051,
+          "v": -4.0,
+          "ease": "step"
+        },
+        {
+          "t": 133.5351,
+          "v": -3.0,
+          "ease": "out_back"
+        },
+        {
+          "t": 135.4101,
+          "v": 0.0,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "yaw": {
+      "base": 0.0,
+      "keys": [
+        {
+          "t": 0.4101,
+          "v": 3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 7.9101,
+          "v": -3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 15.4101,
+          "v": 3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 19.1101,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 81.0351,
+          "v": 3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 88.4851,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 178.5351,
+          "v": 3.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 185.9851,
+          "v": 0.0,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "zoom": {
+      "base": 1.0,
+      "keys": [
+        {
+          "t": 19.1601,
+          "v": 1.0,
+          "ease": "in_quad"
+        },
+        {
+          "t": 26.6301,
+          "v": 1.14,
+          "ease": "step"
+        },
+        {
+          "t": 26.6601,
+          "v": 1.144,
+          "ease": "out_expo"
+        },
+        {
+          "t": 27.5976,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 39.7851,
+          "v": 1.144,
+          "ease": "out_expo"
+        },
+        {
+          "t": 40.7226,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 43.5351,
+          "v": 1.0,
+          "ease": "in_quad"
+        },
+        {
+          "t": 51.0051,
+          "v": 1.14,
+          "ease": "step"
+        },
+        {
+          "t": 51.0351,
+          "v": 1.144,
+          "ease": "out_expo"
+        },
+        {
+          "t": 51.9726,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 88.5351,
+          "v": 1.144,
+          "ease": "out_expo"
+        },
+        {
+          "t": 89.4726,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 97.9101,
+          "v": 1.0,
+          "ease": "in_quad"
+        },
+        {
+          "t": 109.1301,
+          "v": 1.14,
+          "ease": "step"
+        },
+        {
+          "t": 109.1601,
+          "v": 1.144,
+          "ease": "out_expo"
+        },
+        {
+          "t": 110.0976,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 124.1601,
+          "v": 1.144,
+          "ease": "out_expo"
+        },
+        {
+          "t": 125.0976,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 126.0351,
+          "v": 1.0,
+          "ease": "in_quad"
+        },
+        {
+          "t": 133.5051,
+          "v": 1.14,
+          "ease": "step"
+        },
+        {
+          "t": 133.5351,
+          "v": 1.144,
+          "ease": "out_expo"
+        },
+        {
+          "t": 134.4726,
+          "v": 1.0,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    }
+  },
+  "lane": {
+    "color": {
+      "base": [
+        0.85,
+        0.85,
+        0.95,
+        1.0
+      ],
+      "keys": [
+        {
+          "t": 0.4101,
+          "v": [
+            0.85,
+            0.85,
+            0.95,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 18.3601,
+          "v": [
+            0.85,
+            0.85,
+            0.95,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 19.1601,
+          "v": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 26.6001,
+          "v": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 26.6601,
+          "v": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 42.7351,
+          "v": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 43.5351,
+          "v": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 50.9751,
+          "v": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 51.0351,
+          "v": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 79.4351,
+          "v": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 81.0351,
+          "v": [
+            0.85,
+            0.85,
+            0.95,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 88.4751,
+          "v": [
+            0.85,
+            0.85,
+            0.95,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 88.5351,
+          "v": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 97.1101,
+          "v": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 97.9101,
+          "v": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 109.1001,
+          "v": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 109.1601,
+          "v": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 125.2351,
+          "v": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 126.0351,
+          "v": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 133.4751,
+          "v": [
+            0.2901961,
+            1.0,
+            0.81960785,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 133.5351,
+          "v": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 176.9351,
+          "v": [
+            1.0,
+            0.88235295,
+            0.2901961,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.5351,
+          "v": [
+            0.85,
+            0.85,
+            0.95,
+            1.0
+          ],
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "glow": {
+      "base": 0.9,
+      "keys": [
+        {
+          "t": 0.4101,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 26.6001,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 26.6601,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 42.7351,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 43.5351,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 50.9751,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 51.0351,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 79.4351,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 81.0351,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 88.4751,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 88.5351,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 97.1101,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 97.9101,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 109.1001,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 109.1601,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 125.2351,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 126.0351,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 133.4751,
+          "v": 0.9,
+          "ease": "linear"
+        },
+        {
+          "t": 133.5351,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 176.9351,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.5351,
+          "v": 0.9,
+          "ease": "linear"
+        }
+      ],
+      "mods": [
+        {
+          "id": "kick",
+          "amount": 0.6
+        }
+      ]
+    }
+  },
+  "stage": {
+    "accent": {
+      "base": [
+        1.0,
+        0.88235295,
+        0.2901961,
+        1.0
+      ],
+      "keys": [],
+      "mods": []
+    },
+    "beams": {
+      "base": 0.4,
+      "keys": [
+        {
+          "t": 0.4101,
+          "v": 0.4,
+          "ease": "linear"
+        },
+        {
+          "t": 18.3601,
+          "v": 0.4,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 19.1601,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 26.6001,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 26.6601,
+          "v": 1.6,
+          "ease": "linear"
+        },
+        {
+          "t": 42.7351,
+          "v": 1.6,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 43.5351,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 50.9751,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 51.0351,
+          "v": 1.6,
+          "ease": "linear"
+        },
+        {
+          "t": 79.4351,
+          "v": 1.6,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 81.0351,
+          "v": 0.4,
+          "ease": "linear"
+        },
+        {
+          "t": 88.4751,
+          "v": 0.4,
+          "ease": "linear"
+        },
+        {
+          "t": 88.5351,
+          "v": 1.6,
+          "ease": "linear"
+        },
+        {
+          "t": 97.1101,
+          "v": 1.6,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 97.9101,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 109.1001,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 109.1601,
+          "v": 1.6,
+          "ease": "linear"
+        },
+        {
+          "t": 125.2351,
+          "v": 1.6,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 126.0351,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 133.4751,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 133.5351,
+          "v": 1.6,
+          "ease": "linear"
+        },
+        {
+          "t": 176.9351,
+          "v": 1.6,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.5351,
+          "v": 0.4,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "bottom": {
+      "base": [
+        0.007352941,
+        0.007352941,
+        0.0,
+        1.0
+      ],
+      "keys": [
+        {
+          "t": 0.4101,
+          "v": [
+            0.007352941,
+            0.007352941,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 18.3601,
+          "v": [
+            0.007352941,
+            0.007352941,
+            0.0,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 19.1601,
+          "v": [
+            0.009411765,
+            0.009411765,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 26.6001,
+          "v": [
+            0.009411765,
+            0.009411765,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 26.6601,
+          "v": [
+            0.011764706,
+            0.011764706,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 39.7251,
+          "v": [
+            0.011764706,
+            0.011764706,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 39.7851,
+          "v": [
+            0.010588235,
+            0.010588235,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 42.7351,
+          "v": [
+            0.010588235,
+            0.010588235,
+            0.0,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 43.5351,
+          "v": [
+            0.009411765,
+            0.009411765,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 50.9751,
+          "v": [
+            0.009411765,
+            0.009411765,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 51.0351,
+          "v": [
+            0.011764706,
+            0.011764706,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 79.4351,
+          "v": [
+            0.011764706,
+            0.011764706,
+            0.0,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 81.0351,
+          "v": [
+            0.0076470585,
+            0.0076470585,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 88.4751,
+          "v": [
+            0.0076470585,
+            0.0076470585,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 88.5351,
+          "v": [
+            0.010588235,
+            0.010588235,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 97.1101,
+          "v": [
+            0.010588235,
+            0.010588235,
+            0.0,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 97.9101,
+          "v": [
+            0.009411765,
+            0.009411765,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 109.1001,
+          "v": [
+            0.009411765,
+            0.009411765,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 109.1601,
+          "v": [
+            0.011764706,
+            0.011764706,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 124.1001,
+          "v": [
+            0.011764706,
+            0.011764706,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 124.1601,
+          "v": [
+            0.010588235,
+            0.010588235,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 125.2351,
+          "v": [
+            0.010588235,
+            0.010588235,
+            0.0,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 126.0351,
+          "v": [
+            0.009411765,
+            0.009411765,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 133.4751,
+          "v": [
+            0.009411765,
+            0.009411765,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 133.5351,
+          "v": [
+            0.011764706,
+            0.011764706,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 176.9351,
+          "v": [
+            0.011764706,
+            0.011764706,
+            0.0,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.5351,
+          "v": [
+            0.007058824,
+            0.007058824,
+            0.0,
+            1.0
+          ],
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "dust": {
+      "base": 1.4,
+      "keys": [
+        {
+          "t": 0.4101,
+          "v": 1.4,
+          "ease": "linear"
+        },
+        {
+          "t": 18.3601,
+          "v": 1.4,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 19.1601,
+          "v": 0.8,
+          "ease": "linear"
+        },
+        {
+          "t": 79.4351,
+          "v": 0.8,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 81.0351,
+          "v": 1.4,
+          "ease": "linear"
+        },
+        {
+          "t": 88.4751,
+          "v": 1.4,
+          "ease": "linear"
+        },
+        {
+          "t": 88.5351,
+          "v": 0.8,
+          "ease": "linear"
+        },
+        {
+          "t": 176.9351,
+          "v": 0.8,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.5351,
+          "v": 1.4,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "top": {
+      "base": [
+        0.060294118,
+        0.0522549,
+        0.012058823,
+        1.0
+      ],
+      "keys": [
+        {
+          "t": 0.4101,
+          "v": [
+            0.060294118,
+            0.0522549,
+            0.012058823,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 18.3601,
+          "v": [
+            0.060294118,
+            0.0522549,
+            0.012058823,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 19.1601,
+          "v": [
+            0.08705883,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 26.6001,
+          "v": [
+            0.08705883,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 26.6601,
+          "v": [
+            0.11764706,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 39.7251,
+          "v": [
+            0.11764706,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 39.7851,
+          "v": [
+            0.10235294,
+            0.08870588,
+            0.02047059,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 42.7351,
+          "v": [
+            0.10235294,
+            0.08870588,
+            0.02047059,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 43.5351,
+          "v": [
+            0.08705883,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 50.9751,
+          "v": [
+            0.08705883,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 51.0351,
+          "v": [
+            0.11764706,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 79.4351,
+          "v": [
+            0.11764706,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 81.0351,
+          "v": [
+            0.06411765,
+            0.05556863,
+            0.0128235305,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 88.4751,
+          "v": [
+            0.06411765,
+            0.05556863,
+            0.0128235305,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 88.5351,
+          "v": [
+            0.10235294,
+            0.08870588,
+            0.02047059,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 97.1101,
+          "v": [
+            0.10235294,
+            0.08870588,
+            0.02047059,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 97.9101,
+          "v": [
+            0.08705883,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 109.1001,
+          "v": [
+            0.08705883,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 109.1601,
+          "v": [
+            0.11764706,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 124.1001,
+          "v": [
+            0.11764706,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 124.1601,
+          "v": [
+            0.10235294,
+            0.08870588,
+            0.02047059,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 125.2351,
+          "v": [
+            0.10235294,
+            0.08870588,
+            0.02047059,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 126.0351,
+          "v": [
+            0.08705883,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 133.4751,
+          "v": [
+            0.08705883,
+            0.07545098,
+            0.017411765,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 133.5351,
+          "v": [
+            0.11764706,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "linear"
+        },
+        {
+          "t": 176.9351,
+          "v": [
+            0.11764706,
+            0.101960786,
+            0.023529412,
+            1.0
+          ],
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.5351,
+          "v": [
+            0.056470588,
+            0.048941176,
+            0.011294117,
+            1.0
+          ],
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    }
+  },
+  "post": {
+    "bloom": {
+      "base": 1.0,
+      "keys": [
+        {
+          "t": 0.4101,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 26.6001,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 26.6601,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 42.7351,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 43.5351,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 50.9751,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 51.0351,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 79.4351,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 81.0351,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 88.4751,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 88.5351,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 97.1101,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 97.9101,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 109.1001,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 109.1601,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 125.2351,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 126.0351,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 133.4751,
+          "v": 1.0,
+          "ease": "linear"
+        },
+        {
+          "t": 133.5351,
+          "v": 1.5,
+          "ease": "linear"
+        },
+        {
+          "t": 176.9351,
+          "v": 1.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.5351,
+          "v": 1.0,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "desat": {
+      "base": 0.0,
+      "keys": [
+        {
+          "t": 0.4101,
+          "v": 0.0,
+          "ease": "linear"
+        },
+        {
+          "t": 79.4351,
+          "v": 0.0,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 81.0351,
+          "v": 0.35,
+          "ease": "linear"
+        },
+        {
+          "t": 88.4751,
+          "v": 0.35,
+          "ease": "linear"
+        },
+        {
+          "t": 88.5351,
+          "v": 0.0,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    },
+    "vignette": {
+      "base": 0.5,
+      "keys": [
+        {
+          "t": 0.4101,
+          "v": 0.5,
+          "ease": "linear"
+        },
+        {
+          "t": 18.3601,
+          "v": 0.5,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 19.1601,
+          "v": 0.3,
+          "ease": "linear"
+        },
+        {
+          "t": 79.4351,
+          "v": 0.3,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 81.0351,
+          "v": 0.5,
+          "ease": "linear"
+        },
+        {
+          "t": 88.4751,
+          "v": 0.5,
+          "ease": "linear"
+        },
+        {
+          "t": 88.5351,
+          "v": 0.3,
+          "ease": "linear"
+        },
+        {
+          "t": 176.9351,
+          "v": 0.3,
+          "ease": "in_out_cubic"
+        },
+        {
+          "t": 178.5351,
+          "v": 0.5,
+          "ease": "linear"
+        }
+      ],
+      "mods": []
+    }
+  },
+  "modulators": [
+    {
+      "id": "kick",
+      "source": "kick",
+      "attack": 0.0,
+      "decay": 0.22
+    },
+    {
+      "id": "snare",
+      "source": "snare",
+      "attack": 0.0,
+      "decay": 0.18
+    },
+    {
+      "id": "bass",
+      "source": "bass",
+      "attack": 0.02,
+      "decay": 0.3
+    },
+    {
+      "id": "sway",
+      "source": {
+        "lfo": 16.0
+      },
+      "attack": 0.0,
+      "decay": 0.25
+    },
+    {
+      "id": "drift",
+      "source": {
+        "noise": 0.25
+      },
+      "attack": 0.0,
+      "decay": 0.25
+    }
+  ],
+  "triggers": [
+    {
+      "when": {
+        "time": 26.6601
+      },
+      "then": {
+        "fx": {
+          "fx": "shockwave",
+          "dur": 0.35
+        }
+      }
+    },
+    {
+      "when": "kick",
+      "then": {
+        "camera_kick": {
+          "shake": 6.0,
+          "zoom": 0.030000001
+        }
+      },
+      "from": 26.6601,
+      "until": 39.7851
+    },
+    {
+      "when": "kick",
+      "then": {
+        "pulse": {
+          "target": "post",
+          "prop": "chroma",
+          "delta": 0.6,
+          "dur": 0.16
+        }
+      },
+      "from": 26.6601,
+      "until": 39.7851
+    },
+    {
+      "when": "kick",
+      "then": {
+        "camera_kick": {
+          "shake": 6.0,
+          "zoom": 0.030000001
+        }
+      },
+      "from": 39.7851,
+      "until": 43.5351
+    },
+    {
+      "when": "kick",
+      "then": {
+        "pulse": {
+          "target": "post",
+          "prop": "chroma",
+          "delta": 0.6,
+          "dur": 0.16
+        }
+      },
+      "from": 39.7851,
+      "until": 43.5351
+    },
+    {
+      "when": {
+        "time": 51.0351
+      },
+      "then": {
+        "fx": {
+          "fx": "flash",
+          "dur": 0.35
+        }
+      }
+    },
+    {
+      "when": "kick",
+      "then": {
+        "camera_kick": {
+          "shake": 6.0,
+          "zoom": 0.030000001
+        }
+      },
+      "from": 51.0351,
+      "until": 81.0351
+    },
+    {
+      "when": "kick",
+      "then": {
+        "pulse": {
+          "target": "post",
+          "prop": "chroma",
+          "delta": 0.6,
+          "dur": 0.16
+        }
+      },
+      "from": 51.0351,
+      "until": 81.0351
+    },
+    {
+      "when": {
+        "time": 88.5351
+      },
+      "then": {
+        "fx": {
+          "fx": "flash",
+          "dur": 0.35
+        }
+      }
+    },
+    {
+      "when": "kick",
+      "then": {
+        "camera_kick": {
+          "shake": 6.0,
+          "zoom": 0.030000001
+        }
+      },
+      "from": 88.5351,
+      "until": 97.9101
+    },
+    {
+      "when": "kick",
+      "then": {
+        "pulse": {
+          "target": "post",
+          "prop": "chroma",
+          "delta": 0.6,
+          "dur": 0.16
+        }
+      },
+      "from": 88.5351,
+      "until": 97.9101
+    },
+    {
+      "when": {
+        "time": 109.1601
+      },
+      "then": {
+        "fx": {
+          "fx": "flash",
+          "dur": 0.35
+        }
+      }
+    },
+    {
+      "when": "kick",
+      "then": {
+        "camera_kick": {
+          "shake": 6.0,
+          "zoom": 0.030000001
+        }
+      },
+      "from": 109.1601,
+      "until": 124.1601
+    },
+    {
+      "when": "kick",
+      "then": {
+        "pulse": {
+          "target": "post",
+          "prop": "chroma",
+          "delta": 0.6,
+          "dur": 0.16
+        }
+      },
+      "from": 109.1601,
+      "until": 124.1601
+    },
+    {
+      "when": "kick",
+      "then": {
+        "camera_kick": {
+          "shake": 6.0,
+          "zoom": 0.030000001
+        }
+      },
+      "from": 124.1601,
+      "until": 126.0351
+    },
+    {
+      "when": "kick",
+      "then": {
+        "pulse": {
+          "target": "post",
+          "prop": "chroma",
+          "delta": 0.6,
+          "dur": 0.16
+        }
+      },
+      "from": 124.1601,
+      "until": 126.0351
+    },
+    {
+      "when": {
+        "time": 133.5351
+      },
+      "then": {
+        "fx": {
+          "fx": "flash",
+          "dur": 0.35
+        }
+      }
+    },
+    {
+      "when": "kick",
+      "then": {
+        "camera_kick": {
+          "shake": 6.0,
+          "zoom": 0.030000001
+        }
+      },
+      "from": 133.5351,
+      "until": 178.5351
+    },
+    {
+      "when": "kick",
+      "then": {
+        "pulse": {
+          "target": "post",
+          "prop": "chroma",
+          "delta": 0.6,
+          "dur": 0.16
+        }
+      },
+      "from": 133.5351,
+      "until": 178.5351
+    }
+  ],
+  "lyrics": {
+    "mode": "words",
+    "y": -300.0,
+    "size": 64.0,
+    "color": [
+      1.0,
+      1.0,
+      1.0,
+      0.85
+    ],
+    "highlight": [
+      1.0,
+      0.85,
+      0.3,
+      1.0
+    ],
+    "pop": 0.5
+  }
+}

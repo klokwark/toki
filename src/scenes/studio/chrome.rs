@@ -361,11 +361,8 @@ impl Studio {
             return;
         }
         self.p.checkpoint_named("Ball speed");
-        for i in sel {
-            if let Some(n) = self.notes_mut().get_mut(i) {
-                n.speed = v;
-            }
-        }
+        let new = super::transforms::set_speed(self.notes_mut(), &sel, v);
+        self.sel = Sel::Notes(new);
     }
 
     // ------------------------------------------------------------ status bar

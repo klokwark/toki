@@ -1741,7 +1741,7 @@ impl Studio {
             };
             draw_rectangle(r.x, r.y, 2.0, r.h, col);
             icons::draw(icon, vec2(r.x + 16.0, r.y + 16.0), 15.0, col);
-            draw::text_t(&ctx.gfx, F::Mono, &fmt_clock(is.t), r.x + 32.0, r.y + 15.0, 12.0, 0.0, TEXT_DIM, Align::Left);
+            draw::text_t(&ctx.gfx, F::Mono, &format!("{}  ·  {}  ·  {}", fmt_clock(is.t), is.severity.name().to_uppercase(), is.code), r.x + 32.0, r.y + 15.0, 11.0, 0.0, TEXT_DIM, Align::Left);
             let fix_w = if is.fix.is_some() { 98.0 } else { 0.0 };
             let lines = crate::ui::wrap_text(&ctx.gfx, F::Ui, &is.message, 13.0, 0.0, r.w - 40.0 - fix_w);
             for (li, l) in lines.iter().take(2).enumerate() {
@@ -1849,7 +1849,7 @@ impl Studio {
             if let Some(r) = c.next(22.0) {
                 draw_rectangle(r.x, r.y + 3.0, 3.0, r.h - 6.0, d.color());
                 draw::text_t(&ctx.gfx, F::UiBold, d.name(), r.x + 10.0, r.y + 11.0, 11.0, 0.16, if d == self.diff { WHITE } else { TEXT_DIM }, Align::Left);
-                draw::text_t(&ctx.gfx, F::Mono, &format!("{} balls · LV {} · peak {:.1}/s", s.count, s.level, s.peak_nps), r.x + r.w, r.y + 11.0, 11.0, 0.0, TEXT, Align::Right);
+                draw::text_t(&ctx.gfx, F::Mono, &format!("{} balls · {} smash · LV {} · peak {:.1}/s", s.count, s.of(NoteKind::Smash), s.level, s.peak_nps), r.x + r.w, r.y + 11.0, 11.0, 0.0, TEXT, Align::Right);
             }
         }
         let content = c.y + self.ins_scroll - area.y + 16.0;
