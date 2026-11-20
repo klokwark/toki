@@ -32,3 +32,6 @@
 
 # Python caches (tools/)
 __pycache__/
+
+# The bundled Whisper model (~264 MB, too big for GitHub): scripts/fetch_whisper_model.sh
+/assets/models/

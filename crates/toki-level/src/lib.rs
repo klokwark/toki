@@ -625,11 +625,16 @@ pub fn packable(name: &str, audio: &str) -> std::result::Result<(), &'static str
     if name == audio {
         return Ok(());
     }
-    const KNOWN: [&str; 13] = [
+    const KNOWN: [&str; 14] = [
         "song.json", "easy.json", "normal.json", "hard.json", "expert.json", "ultra.json", "tutorial.json", "show.json",
-        "lyrics.words.json", "cover.png", "cover.jpg", "loop.ogg", "credits.txt",
+        "lyrics.words.json", "cover.png", "cover.jpg", "loop.ogg", "credits.txt", doc::DOC_FILE,
     ];
     if KNOWN.contains(&name) || lower.ends_with(".lrc") {
+        return Ok(());
+    }
+    // Pictures the level document's image layers show (anything else in the folder that is a
+    // picture travels too: the editor lets you pick any of them).
+    if [".png", ".jpg", ".jpeg"].iter().any(|e| lower.ends_with(e)) {
         return Ok(());
     }
     if [".mp4", ".mov", ".webm", ".mkv"].iter().any(|e| lower.ends_with(e)) {
@@ -829,6 +834,35 @@ mod tests {
 
         std::fs::remove_file(dir.join("hard.json")).unwrap();
         assert!(pack_folder(&dir, "a-t", &LevelKey::generate("k1").unwrap(), "t", 5, &out).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn packs_the_level_document_and_its_pictures() {
+        let dir = std::env::temp_dir().join(format!("toki-level-doc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("song.json"), r#"{"title":"T","artist":"A","audio":"audio.ogg","bpm":120.0,"offset":0.0}"#).unwrap();
+        std::fs::write(dir.join("audio.ogg"), vec![3u8; 3000]).unwrap();
+        std::fs::write(dir.join("easy.json"), r#"{"difficulty":"easy","notes":[]}"#).unwrap();
+        let mut d = doc::LevelDoc::new();
+        d.layers.push(doc::Layer { id: "l1".into(), kind: doc::LayerKind::Image, asset: "Sky Art.png".into(), ..Default::default() });
+        std::fs::write(dir.join(doc::DOC_FILE), d.to_json()).unwrap();
+        // Not a real PNG, just bytes that must come back exactly.
+        let png: Vec<u8> = (0..4000u32).map(|i| (i * 31 % 251) as u8).collect();
+        std::fs::write(dir.join("Sky Art.png"), &png).unwrap();
+        std::fs::write(dir.join("logo.JPG"), b"jpeg").unwrap();
+        std::fs::write(dir.join(".cache.png"), b"x").unwrap();
+        let key = LevelKey::generate("k1").unwrap();
+        let out = dir.join("out.toki");
+        let (_, rep) = pack_folder(&dir, "a-t", &key, "test", 5, &out).unwrap();
+        assert_eq!(rep.included, vec!["Sky Art.png", "audio.ogg", "easy.json", "level.json", "logo.JPG", "song.json"]);
+        assert_eq!(rep.skipped.len(), 1);
+        let u = Package::open(&out).unwrap().unlock(&Keyring(vec![key])).unwrap();
+        let back = doc::LevelDoc::parse(&u.read_string(doc::DOC_FILE).unwrap()).unwrap();
+        assert_eq!(back, d);
+        assert_eq!(u.read(&back.layers[0].asset).unwrap(), png);
+        assert_eq!(u.header().entry("Sky Art.png").unwrap().codec, Codec::None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

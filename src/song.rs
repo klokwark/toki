@@ -206,6 +206,21 @@ impl SongEntry {
     pub fn has_tutorial(&self) -> bool {
         self.has("tutorial.json")
     }
+    /// The level document (`level.json`: layers, camera, triggers, …; docs/LEVEL_V2.md), from
+    /// the folder or the package. A broken file is logged and the level keeps its classic look
+    /// rather than failing to load.
+    pub fn load_doc(&self) -> Option<toki_level::doc::LevelDoc> {
+        if !self.has(toki_level::doc::DOC_FILE) {
+            return None;
+        }
+        match toki_level::doc::LevelDoc::parse(&self.read_text(toki_level::doc::DOC_FILE)?) {
+            Ok(d) => Some(d),
+            Err(e) => {
+                elog!("[levels] {}: {e}", self.id);
+                None
+            }
+        }
+    }
     pub fn load(dir: &Path) -> Option<SongEntry> {
         let s = std::fs::read_to_string(dir.join("song.json")).ok()?;
         let meta: SongMeta = serde_json::from_str(&s).ok()?;

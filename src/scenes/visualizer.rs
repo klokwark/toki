@@ -789,6 +789,8 @@ pub enum Viz {
     Slab(VizLayer),
     Goth(super::gothic::GothLayer),
     Split(Box<super::splitscreen::SplitLayer>),
+    /// The level's own `level.json` (layers, camera, triggers, …; datalevel.rs).
+    Data(Box<super::datalevel::DataLayer>),
 }
 
 impl Viz {
@@ -797,7 +799,72 @@ impl Viz {
             "visualizer" => Some(Viz::Slab(VizLayer::new(entry, draw::display_count(g)))),
             "gothic" => Some(Viz::Goth(super::gothic::GothLayer::new(entry))),
             "splitscreen" => Some(Viz::Split(Box::new(super::splitscreen::SplitLayer::new(entry, g)))),
+            // A hand-made theme wins; any other song with a level document plays it.
+            _ => entry.load_doc().map(|doc| Viz::Data(Box::new(super::datalevel::DataLayer::new(entry, doc)))),
+        }
+    }
+
+    pub fn is_data(&self) -> bool {
+        matches!(self, Viz::Data(_))
+    }
+
+    /// Data levels: the song's show, analysis and the difficulty being played (once loaded).
+    pub fn bind(&mut self, show: &Show, analysis: &std::sync::Arc<crate::analysis::Analysis>, diff: crate::chart::Difficulty) {
+        if let Viz::Data(v) = self {
+            v.bind(show, analysis, diff);
+        }
+    }
+
+    /// Data levels: fire the triggers up to song time `t`; the built-in effects to play now.
+    /// None for the other themes (the show's own cues drive them).
+    pub fn step(&mut self, t: f64) -> Option<Vec<crate::show::Fx>> {
+        match self {
+            Viz::Data(v) => Some(v.step(t)),
             _ => None,
+        }
+    }
+
+    /// Data levels: the light-show effects their triggers have running at `t` (progress 0..1).
+    pub fn active_fx(&self, t: f64) -> Option<Vec<(crate::show::Fx, f32)>> {
+        match self {
+            Viz::Data(v) => Some(v.active_fx(t)),
+            _ => None,
+        }
+    }
+
+    /// A ball was missed: the world reacts.
+    pub fn on_miss(&mut self) {
+        if let Viz::Data(v) = self {
+            v.on_miss();
+        }
+    }
+
+    /// The song jumped to `t` (Studio scrub): time-driven state catches up at once.
+    pub fn seek(&mut self, t: f64) {
+        if let Viz::Data(v) = self {
+            v.seek(t);
+        }
+    }
+
+    /// Camera zoom / pan / shake and post effects on top of the game's (after it set them).
+    pub fn apply_view(&self, g: &mut Gfx, shake_scale: f32) {
+        if let Viz::Data(v) = self {
+            v.apply_view(g, shake_scale);
+        }
+    }
+
+    /// Theme things in the lane's 3D world, drawn through the lane camera over the floor and
+    /// under the balls.
+    pub fn draw_lane_layers(&self, g: &Gfx, proj: &dyn Fn(Vec3) -> (Vec2, f32)) {
+        if let Viz::Data(v) = self {
+            v.draw_lane_layers(g, proj);
+        }
+    }
+
+    /// Crisp overlays in the UI layer, under the HUD.
+    pub fn draw_overlay(&self, g: &Gfx) {
+        if let Viz::Data(v) = self {
+            v.draw_overlay(g);
         }
     }
 
@@ -806,6 +873,7 @@ impl Viz {
             Viz::Slab(v) => v.accent(t),
             Viz::Goth(v) => v.accent(),
             Viz::Split(v) => v.accent(t),
+            Viz::Data(v) => v.accent(),
         }
     }
 
@@ -814,6 +882,7 @@ impl Viz {
             Viz::Slab(v) => v.accent2(t),
             Viz::Goth(v) => v.accent2(),
             Viz::Split(v) => v.accent2(),
+            Viz::Data(v) => v.accent2(),
         }
     }
 
@@ -823,6 +892,7 @@ impl Viz {
             Viz::Slab(_) => flag(4),
             Viz::Goth(_) => hex(0xff4d5e),
             Viz::Split(_) => hex(0xb8f3ff),
+            Viz::Data(_) => hex(0xffc34d),
         }
     }
 
@@ -832,6 +902,7 @@ impl Viz {
             Viz::Slab(v) => mix(WHITE, flag_at(k), v.color_amt),
             Viz::Goth(v) => v.chase(k),
             Viz::Split(v) => v.chase(k),
+            Viz::Data(v) => v.chase(k),
         }
     }
 
@@ -841,6 +912,7 @@ impl Viz {
             Viz::Slab(_) => WHITE,
             Viz::Goth(v) => mix(super::gothic::BONE, super::gothic::EMBER, v.color_amt),
             Viz::Split(_) => hex(0xdaf6ff),
+            Viz::Data(_) => WHITE,
         }
     }
 
@@ -849,6 +921,7 @@ impl Viz {
             Viz::Slab(_) => 0.05,
             Viz::Goth(_) => 0.07,
             Viz::Split(_) => 0.03,
+            Viz::Data(v) => v.grain(),
         }
     }
 
@@ -857,6 +930,7 @@ impl Viz {
             Viz::Slab(v) => v.update(dt, t, song, show, beat_len, offset),
             Viz::Goth(v) => v.update(dt, t, song, show, beat_len, offset),
             Viz::Split(v) => v.update(dt, t, song, show, beat_len, offset),
+            Viz::Data(v) => v.update(dt, t, song, show, beat_len, offset),
         }
     }
 
@@ -865,7 +939,7 @@ impl Viz {
         match self {
             Viz::Slab(v) => v.menu_idle(dt, pulse, energy),
             Viz::Goth(v) => v.menu_idle(dt, pulse, energy),
-            Viz::Split(_) => {}
+            Viz::Split(_) | Viz::Data(_) => {}
         }
     }
 
@@ -874,6 +948,7 @@ impl Viz {
             Viz::Slab(v) => v.warm_step(g, budget_ms),
             Viz::Goth(v) => v.warm_step(g, budget_ms),
             Viz::Split(v) => v.warm_step(g, budget_ms),
+            Viz::Data(v) => v.warm_step(g, budget_ms),
         }
     }
 
@@ -882,6 +957,7 @@ impl Viz {
             Viz::Slab(v) => v.draw_world(g, proj, time, pulse, title, artist),
             Viz::Goth(v) => v.draw_world(g, proj, time, pulse, title, artist),
             Viz::Split(v) => v.draw_world(g, proj, time, pulse, title, artist),
+            Viz::Data(v) => v.draw_world(g, pulse),
         }
     }
 
@@ -890,6 +966,8 @@ impl Viz {
             Viz::Slab(v) => v.draw_lyrics_3d(g, proj, t, time),
             Viz::Goth(v) => v.draw_lyrics(g, proj, t, time),
             Viz::Split(v) => v.draw_lyrics(g, proj, t, time),
+            // Data levels draw their lyrics with the screen layers (draw_overlay).
+            Viz::Data(_) => {}
         }
     }
 
@@ -898,6 +976,7 @@ impl Viz {
             Viz::Slab(v) => v.word_hits(t0, t1),
             Viz::Goth(v) => v.word_hits(t0, t1),
             Viz::Split(v) => v.word_hits(t0, t1),
+            Viz::Data(_) => Vec::new(),
         }
     }
 
@@ -952,15 +1031,19 @@ impl Viz {
 
     /// REDUCE FLASHING: themes tone down full-screen flashes and strobing accents.
     pub fn set_calm(&mut self, calm: bool) {
-        if let Viz::Split(v) = self {
-            v.set_calm(calm);
+        match self {
+            Viz::Split(v) => v.set_calm(calm),
+            Viz::Data(v) => v.set_calm(calm),
+            _ => {}
         }
     }
 
     /// A catch (strength 0..1, court x): the world reacts.
     pub fn on_hit(&mut self, x: f32, strength: f32) {
-        if let Viz::Split(v) = self {
-            v.on_hit(x, strength);
+        match self {
+            Viz::Split(v) => v.on_hit(x, strength),
+            Viz::Data(v) => v.on_hit(strength),
+            _ => {}
         }
     }
 
@@ -984,8 +1067,10 @@ impl Viz {
 
     /// `near`: depth (court units) where the floor ends toward the camera.
     pub fn draw_court(&self, g: &Gfx, pf: &dyn Fn(f32, f32) -> Vec2, t: f64, near: f32) {
-        if let Viz::Split(v) = self {
-            v.draw_court(g, pf, t, near);
+        match self {
+            Viz::Split(v) => v.draw_court(g, pf, t, near),
+            Viz::Data(v) => v.draw_court(g, pf, t, near),
+            _ => {}
         }
     }
 
@@ -1020,6 +1105,7 @@ impl Viz {
     pub fn court_cam(&self, cine: bool, turns: u8) -> CamFx {
         match self {
             Viz::Split(v) => v.court_cam(cine, turns),
+            Viz::Data(v) => v.court_cam(),
             _ => CamFx::default(),
         }
     }

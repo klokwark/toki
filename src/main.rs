@@ -21,6 +21,8 @@ mod icons;
 mod input;
 mod keybinds;
 mod level;
+mod levelgen;
+mod lyrics;
 #[cfg(target_os = "macos")]
 mod macos_open;
 mod prompts;
@@ -169,6 +171,10 @@ fn main() {
     android::init();
     log::install_panic_hook();
     let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--design-levels") {
+        levelgen::run(&args[i + 1..]);
+        return;
+    }
     if args.iter().any(|a| a == "--import") {
         headless_import();
         return;
@@ -398,7 +404,7 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
         "settings" => Box::new(scenes::settings::SettingsScene::new(ctx)),
         "credits" => Box::new(scenes::credits::Credits::new(ctx)),
         "builder" => Box::new(scenes::editor::EditorHub::new(ctx)),
-        "editor" => scenes::editor::debug_editor(ctx),
+        "editor" | "studio" => scenes::studio::debug_studio(ctx),
         "game" => scenes::game::debug_game(ctx, std::env::var("TOKI_SHOT_START").ok().and_then(|v| v.parse().ok()).unwrap_or(25.0)),
         "results" => scenes::results::debug_results(ctx),
         "calibrate" => Box::new(scenes::calibrate::Calibrate::new(ctx)),

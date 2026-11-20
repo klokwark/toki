@@ -477,6 +477,103 @@ pub struct Game {
     last_bar: i64,
     last_lp: f32,
     lyrics: Vec<(f64, String)>,
+    /// The Studio's live preview (`for_studio`): no READY card, results or pause menu, the bot
+    /// plays, and the clock only runs while the Studio plays.
+    studio: bool,
+    studio_playing: bool,
+    /// Hit sounds to cancel on the next update (a chart hot-reload has no audio at hand).
+    stale_sounds: Vec<u64>,
+}
+
+/// The chart's balls, ready to fly: mirrored if asked, with their far-end launch points, banks,
+/// curves and prism groups (each group splits on the beat nearest mid-flight).
+fn build_notes(entry: &SongEntry, diff: Difficulty, chart: &Chart, mods: &Mods, approach: f64, start_at: f64) -> Vec<NoteRt> {
+    let mut notes: Vec<NoteRt> = Vec::new();
+    let mut rng = Rng::new(hash_str(&entry.id) ^ diff as u64);
+    let bank_ok = matches!(diff, Difficulty::Hard | Difficulty::Expert);
+    for n in chart.notes.iter() {
+        if n.t < start_at - 0.01 {
+            continue;
+        }
+        let mut n = *n;
+        if mods.mirror {
+            n.x = -n.x;
+            n.end_x = n.end_x.map(|v| -v);
+        }
+        let x_far = (n.x * 0.35 + rng.range(-0.55, 0.55)).clamp(-0.85, 0.85);
+        let bank = if bank_ok && n.kind == NoteKind::Tap && n.x.abs() > 0.25 && rng.chance(0.2) { n.x.signum() } else { 0.0 };
+        let curve = if n.kind == NoteKind::Curve { rng.range(0.45, 0.75) * if n.x > 0.0 { -1.0 } else { 1.0 } } else { 0.0 };
+        notes.push(NoteRt {
+            n,
+            state: NState::Pending,
+            press: None,
+            judged_at: 0.0,
+            smashed: false,
+            x_far,
+            bank,
+            curve,
+            out_x: 0.0,
+            hit_u: 0.0,
+            sound: None,
+            slide_lost: 0.0,
+            slide_tick: 0.0,
+            prism: None,
+            fired: false,
+        });
+    }
+    let beat_len = 60.0 / entry.meta.bpm.max(30.0);
+    // Group consecutive prism notes; each group splits on the beat nearest mid-flight.
+    let mut i = 0;
+    while i < notes.len() {
+        if notes[i].n.kind != NoteKind::Prism {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < notes.len() && j - i < 3 && notes[j].n.kind == NoteKind::Prism && notes[j].n.t - notes[j - 1].n.t <= beat_len * 1.1 {
+            j += 1;
+        }
+        let t_first = notes[i].n.t;
+        let off = entry.meta.offset;
+        // Split on the last beat that still leaves time to read the shards.
+        let latest = t_first - (approach * 0.45).max(0.42);
+        let grid = beat_len / 2.0;
+        let mut ts = off + ((latest - off) / grid).floor() * grid;
+        if ts < t_first - approach * 0.85 {
+            ts = latest;
+        }
+        let mean = notes[i..j].iter().map(|n| n.n.x).sum::<f32>() / (j - i) as f32;
+        let x_far = notes[i].x_far;
+        let p_s = (1.0 - (t_first - ts) / approach) as f32;
+        let xs = lerp(x_far, mean, p_s.clamp(0.0, 1.0));
+        for k in i..j {
+            notes[k].prism = Some(PrismGrp { idx: (k - i) as u8, n: (j - i) as u8, t_first, ts, xs, x_far });
+            notes[k].curve = 0.0;
+            notes[k].bank = 0.0;
+        }
+        i = j;
+    }
+    notes
+}
+
+/// Eclipses ("black holes"): the darkness is ended by the next comet's impact; without one, by
+/// the next build / drop (if close) or after two bars.
+fn build_eclipses(notes: &[NoteRt], show: &Show, approach: f64, beat_len: f64) -> Vec<EclipseRt> {
+    let mut eclipses = Vec::new();
+    for (k, n) in notes.iter().enumerate() {
+        if n.n.kind != NoteKind::Eclipse {
+            continue;
+        }
+        let comet = notes.iter().skip(k + 1).find(|c| c.n.kind == NoteKind::Comet).map(|c| c.n.t).filter(|t| t - n.n.t < beat_len * 48.0);
+        let next = show.parts.iter().find(|p| p.t > n.n.t + beat_len && matches!(p.section, Section::Build | Section::Drop)).map(|p| p.t);
+        let end = match (comet, next) {
+            (Some(t), _) => t,
+            (None, Some(t)) if t - n.n.t < beat_len * 26.0 => t,
+            _ => n.n.t + beat_len * 8.0,
+        };
+        eclipses.push(EclipseRt { note: k, spawn: n.n.t - approach, end });
+    }
+    eclipses
 }
 
 /// Video export: the whole song, played by the bot, from the intro push-in.
@@ -550,71 +647,8 @@ impl Game {
         assert!(!(ctx.recording && l.entry.protected()), "level packages can't be recorded");
         let speed = ctx.settings.note_speed.clamp(0.5, 2.0) as f64;
         let approach = l.diff.approach() / speed * if l.tutorial { 1.15 } else { 1.0 };
-        let mut notes: Vec<NoteRt> = Vec::new();
-        let mut rng = Rng::new(hash_str(&l.entry.id) ^ l.diff as u64);
-        let bank_ok = matches!(l.diff, Difficulty::Hard | Difficulty::Expert);
-        for n in l.chart.notes.iter() {
-            if n.t < l.start_at - 0.01 {
-                continue;
-            }
-            let mut n = *n;
-            if l.mods.mirror {
-                n.x = -n.x;
-                n.end_x = n.end_x.map(|v| -v);
-            }
-            let x_far = (n.x * 0.35 + rng.range(-0.55, 0.55)).clamp(-0.85, 0.85);
-            let bank = if bank_ok && n.kind == NoteKind::Tap && n.x.abs() > 0.25 && rng.chance(0.2) { n.x.signum() } else { 0.0 };
-            let curve = if n.kind == NoteKind::Curve { rng.range(0.45, 0.75) * if n.x > 0.0 { -1.0 } else { 1.0 } } else { 0.0 };
-            notes.push(NoteRt {
-                n,
-                state: NState::Pending,
-                press: None,
-                judged_at: 0.0,
-                smashed: false,
-                x_far,
-                bank,
-                curve,
-                out_x: 0.0,
-                hit_u: 0.0,
-                sound: None,
-                slide_lost: 0.0,
-                slide_tick: 0.0,
-                prism: None,
-                fired: false,
-            });
-        }
+        let notes = build_notes(&l.entry, l.diff, &l.chart, &l.mods, approach, l.start_at);
         let beat_len = 60.0 / l.entry.meta.bpm.max(30.0);
-        // Group consecutive prism notes; each group splits on the beat nearest mid-flight.
-        let mut i = 0;
-        while i < notes.len() {
-            if notes[i].n.kind != NoteKind::Prism {
-                i += 1;
-                continue;
-            }
-            let mut j = i + 1;
-            while j < notes.len() && j - i < 3 && notes[j].n.kind == NoteKind::Prism && notes[j].n.t - notes[j - 1].n.t <= beat_len * 1.1 {
-                j += 1;
-            }
-            let t_first = notes[i].n.t;
-            let off = l.entry.meta.offset;
-            // Split on the last beat that still leaves time to read the shards.
-            let latest = t_first - (approach * 0.45).max(0.42);
-            let grid = beat_len / 2.0;
-            let mut ts = off + ((latest - off) / grid).floor() * grid;
-            if ts < t_first - approach * 0.85 {
-                ts = latest;
-            }
-            let mean = notes[i..j].iter().map(|n| n.n.x).sum::<f32>() / (j - i) as f32;
-            let x_far = notes[i].x_far;
-            let p_s = (1.0 - (t_first - ts) / approach) as f32;
-            let xs = lerp(x_far, mean, p_s.clamp(0.0, 1.0));
-            for k in i..j {
-                notes[k].prism = Some(PrismGrp { idx: (k - i) as u8, n: (j - i) as u8, t_first, ts, xs, x_far });
-                notes[k].curve = 0.0;
-                notes[k].bank = 0.0;
-            }
-            i = j;
-        }
         let last = notes.iter().map(|n| n.n.end()).fold(5.0, f64::max);
         let dur = l.song.buffer.duration();
         let end_time = l.chart.end.unwrap_or(last + 2.2).min(dur);
@@ -637,24 +671,10 @@ impl Game {
         if let Some(v) = &mut viz {
             // Themes time camera tricks around the balls the player has to catch.
             v.set_note_times(notes.iter().filter(|n| n.n.kind != NoteKind::Eclipse).map(|n| n.n.t).collect());
+            v.bind(&show, &l.song.analysis, l.diff);
         }
         let lyrics = if viz.is_some() { Vec::new() } else { crate::song::load_lyrics(&l.entry) };
-        // Eclipses ("black holes"): the darkness is ended by the next comet's impact; without
-        // one, by the next build/drop (if close) or after two bars.
-        let mut eclipses = Vec::new();
-        for (k, n) in notes.iter().enumerate() {
-            if n.n.kind != NoteKind::Eclipse {
-                continue;
-            }
-            let comet = notes.iter().skip(k + 1).find(|c| c.n.kind == NoteKind::Comet).map(|c| c.n.t).filter(|t| t - n.n.t < beat_len * 48.0);
-            let next = show.parts.iter().find(|p| p.t > n.n.t + beat_len && matches!(p.section, Section::Build | Section::Drop)).map(|p| p.t);
-            let end = match (comet, next) {
-                (Some(t), _) => t,
-                (None, Some(t)) if t - n.n.t < beat_len * 26.0 => t,
-                _ => n.n.t + beat_len * 8.0,
-            };
-            eclipses.push(EclipseRt { note: k, spawn: n.n.t - approach, end });
-        }
+        let eclipses = build_eclipses(&notes, &show, approach, beat_len);
         let video_path = if ctx.settings.videos {
             // (Level packages carry no background video yet; the player's own backdrop still works.)
             l.entry.pkg.is_none().then(|| crate::video::find_in(&l.entry.dir)).flatten().or_else(|| ctx.settings.video_bg.as_ref().map(std::path::PathBuf::from).filter(|p| p.is_file()))
@@ -774,6 +794,9 @@ impl Game {
             last_bar: i64::MIN,
             last_lp: 22000.0,
             lyrics,
+            studio: false,
+            studio_playing: false,
+            stale_sounds: Vec::new(),
         }
     }
 
@@ -1072,6 +1095,9 @@ impl Game {
         }
         match ev {
             Ev::Miss(kind) => {
+                if let Some(v) = &mut self.viz {
+                    v.on_miss();
+                }
                 self.combo = 0;
                 self.counts[3] += 1;
                 self.judged += 1;
@@ -1542,6 +1568,194 @@ impl Game {
         g.hud_in = 1.0;
         g.cam_intro = 1.2;
         Box::new(g)
+    }
+
+    // -------------------------------------------------------------- Studio (edit mode)
+
+    /// The Studio's live preview: the real game at the playhead (the Studio renders it
+    /// offscreen). No READY card, no results, no score upload, no pause menu; the bot plays so the
+    /// paddle shows where the balls land; the level document always plays (an empty one while
+    /// the song has none). Starts paused at 0.
+    pub fn for_studio(ctx: &mut Ctx, entry: &SongEntry, diff: Difficulty) -> Game {
+        let song = ctx.cached(&entry.id).unwrap_or_else(|| {
+            let buf = entry.decode_audio().map(|(b, _)| b).unwrap_or_else(|e| {
+                elog!("[studio] {}: {e}", entry.id);
+                crate::audio::SoundBuffer { samples: vec![0.0; 2 * 44100], rate: 44100 }
+            });
+            let a = crate::analysis::analyze(&buf, &|_| {});
+            let s = Arc::new(LoadedSong { id: entry.id.clone(), buffer: Arc::new(buf), analysis: Arc::new(a) });
+            ctx.put_cache(s.clone());
+            s
+        });
+        let chart = entry.load_chart(diff).unwrap_or_else(|| Chart { difficulty: diff, level: 0, auto: false, notes: Vec::new(), captions: Vec::new(), end: None, author: String::new() });
+        let mods = Mods { auto: true, ..Default::default() };
+        let mut g = Game::new(ctx, Launch { entry: entry.clone(), diff, chart, song, mods, start_at: 0.0, return_to: None, tutorial: false });
+        g.studio = true;
+        g.phase = Phase::Playing;
+        g.cam_intro = 10.0;
+        g.hud_in = 1.0;
+        g.studio_set_doc(entry.load_doc().unwrap_or_else(toki_level::doc::LevelDoc::new));
+        g.studio_seek(ctx, 0.0);
+        g
+    }
+
+    /// Jump the playhead to song time `t`: the balls stand where they are at that moment (the bot
+    /// played everything before it), effects in flight are dropped, the data theme's triggers
+    /// re-arm and the music follows (when playing).
+    pub fn studio_seek(&mut self, ctx: &mut Ctx, t: f64) {
+        let t = t.clamp(0.0, self.song.buffer.duration().max(0.0));
+        let tj = t - self.offset_s(ctx);
+        self.t = t;
+        if self.studio_playing {
+            ctx.audio.seek_music(t);
+            self.seek_hold = 0.25;
+        }
+        self.studio_rearm(tj);
+        for id in self.stale_sounds.drain(..) {
+            ctx.audio.cancel_sfx(id);
+        }
+        ctx.fx.clear();
+        self.popups.clear();
+        self.ripples.clear();
+        self.pillars.clear();
+        self.floor_waves.clear();
+        self.wall_hits.clear();
+        self.rail_pulses.clear();
+        self.scorches.clear();
+        self.banner = None;
+        (self.flash, self.impact, self.wall_flash, self.key_flash, self.pad_flash) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        (self.zoom_k, self.impact_t, self.rainbow, self.prism_chroma) = (0.0, 0.0, 0.0, 0.0);
+        self.lens_burst.1 = 0.0;
+        self.cam_kick = Spring2::default();
+        for s in [&mut self.cam_zoom, &mut self.cam_roll, &mut self.pad_sq, &mut self.pad_rec, &mut self.combo_bump] {
+            *s = Spring::new(0.0);
+        }
+        self.show_t = tj;
+        self.lyric_t = tj;
+        self.last_sec = self.show.part_at(tj).map(|(p, _)| p.section);
+        self.last_bar = ((tj - self.entry.meta.offset) / (self.beat_len * 4.0)).floor() as i64;
+        self.dark = self.eclipse_at(tj).map(|e| e.0).unwrap_or(0.0);
+        self.hist.clear();
+        self.trail.clear();
+        // The HUD counts a fresh run from the playhead.
+        (self.score, self.shown_score, self.combo, self.max_combo) = (0, 0.0, 0, 0);
+        (self.counts, self.judged, self.acc_sum, self.smashes) = ([0; 4], 0, 0.0, 0);
+        (self.health, self.shown_health, self.od, self.od_until) = (1.0, 1.0, 0.0, -1.0);
+        self.extra = Extra { chain_total: self.extra.chain_total, ..Default::default() };
+        self.timeline.clear();
+        if let Some(v) = &mut self.viz {
+            v.seek(tj);
+        }
+    }
+
+    /// Play (true) or hold (false) from the playhead.
+    pub fn studio_play(&mut self, ctx: &mut Ctx, playing: bool) {
+        if playing == self.studio_playing {
+            return;
+        }
+        self.studio_playing = playing;
+        if playing {
+            ctx.audio.play_music(self.song.buffer.clone(), self.t.max(0.0), MusicOpts::default());
+            ctx.audio.set_lowpass(22000.0, 0.0);
+            ctx.audio.set_music_gain(1.0, 0.0);
+            ctx.audio.set_music_rate(1.0, 0.0);
+            self.started = true;
+            self.seek_hold = 0.0;
+        } else {
+            ctx.audio.stop_music(0.05);
+            for n in self.notes.iter_mut() {
+                if let Some(id) = n.sound.take() {
+                    ctx.audio.cancel_sfx(id);
+                }
+            }
+        }
+    }
+
+    /// The playhead (song seconds).
+    pub fn studio_time(&self) -> f64 {
+        self.t
+    }
+
+    pub fn studio_playing(&self) -> bool {
+        self.studio_playing
+    }
+
+    /// Hot-reload the chart after an edit, keeping the time.
+    pub fn studio_set_chart(&mut self, chart: Chart) {
+        let notes = build_notes(&self.entry, self.diff, &chart, &self.mods, self.approach, 0.0);
+        for n in self.notes.iter_mut() {
+            if let Some(id) = n.sound.take() {
+                self.stale_sounds.push(id);
+            }
+        }
+        let last = notes.iter().map(|n| n.n.end()).fold(5.0, f64::max);
+        self.end_time = chart.end.unwrap_or(last + 2.2).min(self.song.buffer.duration());
+        self.chart = chart;
+        self.extra.chain_total = notes.iter().filter(|n| n.n.kind == NoteKind::Chain).count() as u32;
+        self.notes_init = notes.clone();
+        self.notes = notes;
+        self.eclipses = build_eclipses(&self.notes, &self.show, self.approach, self.beat_len);
+        if let Some(v) = &mut self.viz {
+            v.set_note_times(self.notes.iter().filter(|n| n.n.kind != NoteKind::Eclipse).map(|n| n.n.t).collect());
+        }
+        self.studio_rearm(self.show_t);
+    }
+
+    /// Hot-reload the level document after an edit, keeping the time.
+    pub fn studio_set_doc(&mut self, doc: toki_level::doc::LevelDoc) {
+        use super::visualizer::Viz;
+        if let Some(Viz::Data(d)) = &mut self.viz {
+            d.set_doc(doc);
+            return;
+        }
+        let mut d = super::datalevel::DataLayer::new(&self.entry, doc);
+        d.bind(&self.show, &self.song.analysis, self.diff);
+        d.seek(self.show_t);
+        self.viz = Some(Viz::Data(Box::new(d)));
+        // The data theme dresses the level its own way: classic HUD, balls and comets.
+        self.comet = CLASSIC_COMET;
+        self.skin = classic_skin();
+        self.lyrics.clear();
+    }
+
+    /// Hot-reload the show (sections, drum hits) after an edit, keeping the time.
+    pub fn studio_set_show(&mut self, show: Show) {
+        self.show = show;
+        self.eclipses = build_eclipses(&self.notes, &self.show, self.approach, self.beat_len);
+        if let Some(super::visualizer::Viz::Data(d)) = &mut self.viz {
+            d.set_show(&self.show);
+        }
+    }
+
+    /// Every ball as the bot left it at `tj`: earlier ones caught (spikes dodged), a slide under
+    /// way riding the paddle, later ones waiting.
+    fn studio_rearm(&mut self, tj: f64) {
+        let half_beat = self.beat_len / 2.0;
+        for (i, n) in self.notes.iter_mut().enumerate() {
+            if let Some(id) = n.sound.take() {
+                self.stale_sounds.push(id);
+            }
+            *n = self.notes_init[i].clone();
+            if n.n.kind == NoteKind::Slide && n.n.t < tj && n.n.end() > tj {
+                n.state = NState::Sliding;
+                n.slide_tick = n.n.t + ((tj - n.n.t) / half_beat).floor() * half_beat;
+            } else if n.n.end() < tj {
+                n.state = if n.n.kind == NoteKind::Spike { NState::Dodged } else { NState::Hit };
+                n.judged_at = n.n.end();
+                n.hit_u = n.n.slide_x(n.n.end());
+                n.out_x = (n.hit_u * 0.5).clamp(-0.9, 0.9);
+                n.fired = true;
+            }
+            if n.prism.is_some_and(|gp| gp.idx == 0 && tj >= gp.ts) {
+                n.fired = true;
+            }
+        }
+        for e in &self.eclipses {
+            if tj >= e.end {
+                self.notes[e.note].fired = true;
+            }
+        }
+        self.first = self.notes.iter().position(|n| !matches!(n.state, NState::Hit | NState::Missed | NState::Dodged)).unwrap_or(self.notes.len());
     }
 
     // -------------------------------------------------------------- input
@@ -2197,7 +2411,8 @@ impl Game {
             _ => {}
         }
         // Laser fans from the horizon ends during drops.
-        if let Some(k) = self.show.active(tj).filter(|(c, _)| c.fx == Fx::Lasers && self.viz.is_none()).map(|(_, k)| k).next() {
+        let cues = self.cues_at(tj);
+        if let Some(k) = cues.iter().filter(|(fx, _)| *fx == Fx::Lasers && self.light_show()).map(|(_, k)| *k).next() {
             let env = (k / 0.08).min(1.0) * ((1.0 - k) / 0.15).min(1.0);
             for side in [-1.0f32, 1.0] {
                 let origin = vec2(cx + side * 560.0, hy);
@@ -2219,8 +2434,8 @@ impl Game {
         }
         g.additive(false);
         // Cues.
-        for (cue, k) in self.show.active(tj) {
-            match cue.fx {
+        for &(fx, k) in &cues {
+            match fx {
                 Fx::Title => {
                     let a = (k / 0.12).min(1.0) * ((1.0 - k) / 0.2).min(1.0);
                     let rise = (1.0 - ease_out_expo((k / 0.3).min(1.0))) * 40.0;
@@ -2259,7 +2474,12 @@ impl Game {
     /// One-shot show cues (flash, shockwave, confetti) as the song passes them.
     fn fire_cues(&mut self, ctx: &mut Ctx) {
         let tj = self.vis_time(ctx);
-        let fired: Vec<Fx> = self.show.fired(self.show_t, tj).map(|c| c.fx).collect();
+        // A data level's triggers replace the show's cues (sections and drum hits still come
+        // from the show).
+        let fired: Vec<Fx> = match self.viz.as_mut().and_then(|v| v.step(tj)) {
+            Some(f) => f,
+            None => self.show.fired(self.show_t, tj).map(|c| c.fx).collect(),
+        };
         self.show_t = tj;
         let acc = self.accent(tj);
         let vw = ctx.gfx.vw;
@@ -2270,7 +2490,7 @@ impl Game {
                     self.flash_color = brighten(acc, 0.6);
                     self.wall_flash = 1.0;
                 }
-                Fx::Shockwave if self.viz.is_none() => {
+                Fx::Shockwave if self.light_show() => {
                     let c = self.project(ctx, vec3(0.0, 0.2, LEN));
                     ctx.fx.ring(c, 40.0, vw * 0.7, 0.9, brighten(acc, 0.4), 14.0);
                     ctx.fx.ring(c, 20.0, vw * 0.45, 0.7, WHITE, 6.0);
@@ -2280,12 +2500,26 @@ impl Game {
                         self.rail_pulses.push(-(k as f32) * 0.06);
                     }
                 }
-                Fx::Confetti if self.viz.is_none() => {
+                Fx::Confetti if self.light_show() => {
                     let cols = [acc, self.accent2(), WHITE, AMBER, FUCHSIA];
                     ctx.fx.confetti(0.0, vw, -40.0, 140, &cols);
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// The classic light-show effects (shockwave rings, confetti, laser fans) play: songs without
+    /// a theme, and data levels (their triggers ask for them).
+    fn light_show(&self) -> bool {
+        self.viz.as_ref().is_none_or(|v| v.is_data())
+    }
+
+    /// The show cues running at `tj` with their progress: the show's, or a data level's own.
+    fn cues_at(&self, tj: f64) -> Vec<(Fx, f32)> {
+        match self.viz.as_ref().and_then(|v| v.active_fx(tj)) {
+            Some(a) => a,
+            None => self.show.active(tj).map(|(c, k)| (c.fx, k)).collect(),
         }
     }
 
@@ -2346,7 +2580,7 @@ impl Scene for Game {
         set_horizon(ctx.gfx.vh);
         let dt = ctx.dt;
         // Controller: A smashes and the stick is the paddle only while the song runs.
-        crate::input::set_song_running(matches!(self.phase, Phase::Playing | Phase::Countdown(_)));
+        crate::input::set_song_running(matches!(self.phase, Phase::Playing | Phase::Countdown(_)) && !self.studio);
         self.calm = ctx.settings.reduce_flashing;
         if let Some(v) = self.viz.as_mut() {
             v.set_calm(self.calm);
@@ -2511,8 +2745,8 @@ impl Scene for Game {
         }
 
         self.cam_intro += dt;
-        // H shows / hides the HUD.
-        if is_key_pressed(KeyCode::H) {
+        // H shows / hides the HUD (the Studio has its own keys).
+        if is_key_pressed(KeyCode::H) && !self.studio {
             self.hud_hidden = !self.hud_hidden;
         }
         self.hud_in = if self.hud_hidden { (self.hud_in - dt * 3.0).max(0.0) } else { (self.hud_in + dt * 2.2).min(1.0) };
@@ -2521,7 +2755,7 @@ impl Scene for Game {
             self.touch.update(&ctx.gfx, dt, ctx.settings.slider_right);
         }
         // Esc always pauses, whatever the bindings say (phones: back, or the pause button).
-        if is_key_pressed(KeyCode::Escape) || crate::keybinds::pressed(&ctx.settings, Action::Pause) || self.touch.pause {
+        if !self.studio && (is_key_pressed(KeyCode::Escape) || crate::keybinds::pressed(&ctx.settings, Action::Pause) || self.touch.pause) {
             self.pause(ctx);
             ctx.play(Sfx::UiBack);
             return None;
@@ -2529,7 +2763,16 @@ impl Scene for Game {
 
         // ---- clock (practice can run slower: music and judging follow the same clock)
         let rate = self.rate();
-        if !self.started {
+        for id in self.stale_sounds.drain(..) {
+            ctx.audio.cancel_sfx(id);
+        }
+        // The Studio holds the playhead while it isn't playing: the frame stays on its moment.
+        let hold = self.studio && !self.studio_playing;
+        if self.studio && self.studio_playing && self.t >= self.song.buffer.duration() {
+            self.studio_play(ctx, false);
+        }
+        if hold {
+        } else if !self.started {
             self.t += dt as f64 * rate;
             if self.t >= self.start_at {
                 ctx.audio.play_music(self.song.buffer.clone(), self.t.max(0.0), MusicOpts::default());
@@ -2566,7 +2809,9 @@ impl Scene for Game {
         self.update_paddle(ctx, dt);
         // Catch sounds, scheduled sample-accurately just ahead of each landing (Settings →
         // HIT SOUNDS / HIT SOUND PACK).
-        self.schedule_sounds(ctx);
+        if !hold {
+            self.schedule_sounds(ctx);
+        }
         self.judge_notes(ctx);
         self.fire_cues(ctx);
         self.update_moments(ctx, dt);
@@ -2589,7 +2834,7 @@ impl Scene for Game {
         let mut arrivals: Vec<(f32, bool)> = Vec::new();
         for i in self.first.saturating_sub(40)..self.notes.len() {
             let n = &self.notes[i];
-            if n.state != NState::Hit || n.n.kind == NoteKind::Chain {
+            if n.state != NState::Hit || n.n.kind == NoteKind::Chain || hold {
                 continue;
             }
             let arrive = n.judged_at + self.out_dur(n);
@@ -2650,7 +2895,7 @@ impl Scene for Game {
         // `music_finished` is about the last track played: before this run started its own
         // music that is still the previous one (a song that just ended, a menu preview), which
         // would "clear" an empty run during the lead-in (klokwark/toki#1).
-        if song_over(all_done && tj > self.end_time - 0.2, self.started, ctx.audio.music_finished(), self.chart.end.is_some() && tj > self.end_time) {
+        if !self.studio && song_over(all_done && tj > self.end_time - 0.2, self.started, ctx.audio.music_finished(), self.chart.end.is_some() && tj > self.end_time) {
             self.phase = Phase::Cleared(0.0);
             if self.tutorial {
                 ctx.audio.stop_music(2.0);
@@ -2706,7 +2951,9 @@ impl Scene for Game {
         let energy = self.song.analysis.intensity_at(tj.max(0.0));
         if let Some(v) = &mut self.viz {
             v.set_dark(self.dark, tj);
-            ctx.sfx.muted = true; // the visualizer plays the song alone
+            if !v.is_data() {
+                ctx.sfx.muted = true; // the visualizer plays the song alone
+            }
             v.update(ctx.dt, tj, &self.song, &self.show, self.beat_len, self.entry.meta.offset);
             v.warm_step(&ctx.gfx, 5.0);
             ctx.gfx.post.grain = if ctx.recording { 0.0 } else { v.grain() };
@@ -2733,9 +2980,11 @@ impl Scene for Game {
         ctx.gfx.shake = ctx.fx.shake_offset(ctx.time) + self.cam_kick.x + vec2(0.0, (1.0 - intro) * -90.0);
         let build_push = self.show.part_at(tj).map(|(p, k)| if p.section == Section::Build { k * 0.035 } else { 0.0 }).unwrap_or(0.0);
         ctx.gfx.cam_zoom = lerp(1.16, 1.03, intro) * (1.0 + self.cam_zoom.x.max(-0.2) * 0.025 + pulse * 0.004 + build_push);
-        ctx.gfx.cam_rot = self.cam_roll.x * 0.3 + if self.viz.is_some() { (ctx.time * 0.35).sin() * 1.2 } else { 0.0 } + cfx.roll;
+        // Hand-made themes drift and breathe; a data level's camera is the author's.
+        let drift = self.viz.as_ref().is_some_and(|v| !v.is_data());
+        ctx.gfx.cam_rot = self.cam_roll.x * 0.3 + if drift { (ctx.time * 0.35).sin() * 1.2 } else { 0.0 } + cfx.roll;
         ctx.gfx.cam_flip = cfx.flip;
-        if self.viz.is_some() {
+        if drift {
             // Visualizer: the camera breathes with the beat and drifts slowly.
             ctx.gfx.cam_zoom *= 1.0 + 0.012 * pulse + 0.01 * (ctx.time * 0.21).sin();
             ctx.gfx.shake += vec2((ctx.time * 0.27).sin() * 14.0, (ctx.time * 0.19).cos() * 8.0);
@@ -2795,6 +3044,9 @@ impl Scene for Game {
             let k = self.lens_burst.1;
             let u = ctx.gfx.world_uv(self.lens_burst.0);
             ctx.gfx.post.lens = vec4(u.x, u.y, 0.05 + (1.0 - k) * 0.22, 0.55 * k);
+        }
+        if let Some(v) = &self.viz {
+            v.apply_view(&mut ctx.gfx, ctx.fx.shake_scale);
         }
         ctx.gfx.resume_scene();
         // Background video plays under the whole light show, locked to the song clock.
@@ -2860,6 +3112,7 @@ impl Scene for Game {
         }
         if let Some(v) = &self.viz {
             v.draw_court(g, &pf, tj, near);
+            v.draw_lane_layers(g, &|p| proj2d(cx, p));
         }
         // Beat lines sweeping toward the paddle.
         let ah = self.approach;
@@ -3451,6 +3704,10 @@ impl Scene for Game {
         let acc = self.accent(tj);
         let hk = ease_out_expo(self.hud_in);
         let hud_shake = ctx.fx.shake_offset(ctx.time) * 0.35;
+        // The theme's crisp overlays (a data level's screen layers and lyrics), under the HUD.
+        if let Some(v) = &self.viz {
+            v.draw_overlay(g);
+        }
 
         // ---- progress line
         let prog = clamp01(((tj - self.start_at) / (self.end_time - self.start_at).max(1.0)) as f32);

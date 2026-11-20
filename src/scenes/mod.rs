@@ -2,6 +2,7 @@ pub mod boot;
 pub mod intro;
 pub mod calibrate;
 pub mod credits;
+pub mod datalevel;
 pub mod editor;
 pub mod friends;
 pub mod offset;
@@ -16,6 +17,7 @@ pub mod results;
 pub mod mui;
 pub mod select;
 pub mod settings;
+pub mod studio;
 pub mod title;
 pub mod visualizer;
 

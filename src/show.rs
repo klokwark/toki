@@ -30,14 +30,14 @@ pub enum Fx {
     Blackout,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Part {
     pub t: f64,
     pub end: f64,
     pub section: Section,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Cue {
     pub t: f64,
     pub fx: Fx,
@@ -45,7 +45,7 @@ pub struct Cue {
     pub dur: f64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct Show {
     pub parts: Vec<Part>,
     pub cues: Vec<Cue>,
