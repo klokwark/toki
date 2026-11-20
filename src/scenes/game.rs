@@ -436,6 +436,8 @@ pub struct Game {
     /// ends a run (local best, offset data, the score upload) must happen only once. A restart
     /// builds a fresh `Game`, so this starts unset for every play.
     finished: bool,
+    /// Discord: when the song started (unix ms, at the current speed), kept while paused.
+    presence_start: std::cell::Cell<Option<i64>>,
 
     score: u64,
     shown_score: f64,
@@ -875,6 +877,7 @@ impl Game {
             errors: VecDeque::new(),
             smash_errs: Vec::new(),
             finished: false,
+            presence_start: std::cell::Cell::new(None),
             loop_started: false,
             calm: ctx.settings.reduce_flashing,
             seek_hold: 0.0,
@@ -2867,6 +2870,35 @@ fn smash_timing(off: f64) -> Judge {
 impl Scene for Game {
     fn name(&self) -> &'static str {
         "game"
+    }
+    fn presence(&self, ctx: &Ctx) -> Option<crate::presence::State> {
+        use crate::presence::State;
+        if self.studio {
+            return State::for_scene("studio");
+        }
+        if self.tutorial {
+            return Some(State::Tutorial);
+        }
+        let song = crate::presence::song(ctx, &self.entry);
+        if let Phase::Failed(_) = self.phase {
+            return Some(State::Failed { song });
+        }
+        // While the song runs: start and end from the song clock. Paused (or counting back in):
+        // the start stays, the end goes.
+        let now = crate::presence::now_ms();
+        let rate = self.rate().max(0.01);
+        let (start, end) = if self.phase == Phase::Playing {
+            // The raw clock (negative in the lead-in) keeps the start steady from the first frame.
+            let start = now - (self.t / rate * 1000.0) as i64;
+            self.presence_start.set(Some(start));
+            (start, Some(now + ((self.end_time - self.t).max(0.0) / rate * 1000.0) as i64))
+        } else {
+            // Before the first beat (READY) the start is pinned too, so it doesn't drift.
+            let start = self.presence_start.get().unwrap_or(now);
+            self.presence_start.set(Some(start));
+            (start, None)
+        };
+        Some(State::Playing { song, diff: self.diff, auto: self.mods.auto || self.mods.bot, practice: self.mods.practice > 0, start, end })
     }
     fn app_resumed(&mut self, ctx: &mut Ctx) {
         if self.phase == Phase::Playing {

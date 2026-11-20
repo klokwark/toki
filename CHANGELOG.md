@@ -1,5 +1,11 @@
 # Changelog
 
+## Next
+
+- Discord now shows what you're playing: the song, the difficulty, the time left and your
+  grade. Turn it off in Settings → Account → Show activity on Discord. Songs you added yourself
+  are never named, and test builds only say "Playtesting".
+
 ## 0.3.8
 
 **New since 0.3.6**

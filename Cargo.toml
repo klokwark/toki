@@ -58,6 +58,8 @@ ureq = { version = "3", default-features = false, features = ["platform-verifier
 # Automatic lyric timing in the Studio (src/lyrics/): whisper.cpp, compiled from source with
 # cmake, CPU only (no GPU backends, so the Intel Mac build stays simple).
 whisper-rs = "0.16"
+# Discord Rich Presence (src/presence.rs): the classic local IPC to the Discord app, no network.
+discord-rich-presence = "1.1"
 
 # Android (the phone test build, scripts/build_apk.sh): the app's JavaVM / activity for the
 # audio backend (cpal on AAudio) and for opening links.

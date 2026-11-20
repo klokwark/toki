@@ -791,6 +791,13 @@ impl SettingsScene {
             self.open_report = true;
         }
         draw::text_t(&ctx.gfx, F::Ui, "Tell the tokigame.com team what went wrong. You choose if the game log goes with it.", px + 330.0, ry + 66.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+        // Discord Rich Presence.
+        let dy = ry + 136.0;
+        ui::header(&ctx.gfx, px, dy, pw, "DISCORD", acc);
+        if ctx.ui.toggle(&ctx.gfx, "discord_presence", Rect::new(px, dy + 34.0, pw, 64.0), "SHOW ACTIVITY ON DISCORD", &mut ctx.settings.discord_presence) {
+            ctx.settings.save();
+        }
+        draw::text_t(&ctx.gfx, F::Ui, "Your Discord profile shows the song you're playing and how it went. Custom songs stay unnamed.", px + 4.0, dy + 122.0, 16.0, 0.02, TEXT_DIM, Align::Left);
     }
 }
 

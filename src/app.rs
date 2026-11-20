@@ -50,6 +50,10 @@ pub trait Scene {
     fn song_time(&self) -> Option<f64> {
         None
     }
+    /// What Discord shows for this screen (src/presence.rs). By default from the scene name.
+    fn presence(&self, _ctx: &Ctx) -> Option<crate::presence::State> {
+        crate::presence::State::for_scene(self.name())
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -132,6 +136,8 @@ pub struct Ctx {
     /// The loading loop (PLAY -> READY), rendered / loaded once on a worker thread.
     loading_music: Option<Arc<crate::audio::SoundBuffer>>,
     loading_music_rx: Option<Receiver<Arc<crate::audio::SoundBuffer>>>,
+    /// Discord Rich Presence (src/presence.rs).
+    pub presence: crate::presence::Presence,
 }
 
 /// `MenuMusic::song_id` while the loading loop plays (any song's preview replaces it).
@@ -185,6 +191,7 @@ impl Ctx {
             tags_at: (0, 0),
             loading_music: None,
             loading_music_rx: None,
+            presence: crate::presence::Presence::new(),
         };
         ctx.apply_settings();
         ctx

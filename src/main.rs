@@ -25,6 +25,7 @@ mod levelgen;
 mod lyrics;
 #[cfg(target_os = "macos")]
 mod macos_open;
+mod presence;
 mod prompts;
 mod fx;
 mod gfx;
@@ -661,6 +662,13 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
                 ctx.go(next);
             }
         }
+        // Discord Rich Presence (not for headless shots and recordings).
+        if shot.is_none() && rec.is_none() {
+            let st = scene.presence(&ctx);
+            let private = presence::private_build(&ctx.settings);
+            let on = ctx.settings.discord_presence;
+            ctx.presence.tick(st, on, private);
+        }
         // Update checks / downloads (automatic checks only while on a menu, never in a song).
         let menu = matches!(scene.name(), "title" | "select" | "settings" | "credits" | "friends" | "builder");
         if shot.is_none() && rec.is_none() {
@@ -774,5 +782,6 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         r.finish(&ctx, &rc.out);
         return;
     }
+    ctx.presence.shutdown();
     ctx.settings.save();
 }

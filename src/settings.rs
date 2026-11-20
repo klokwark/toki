@@ -70,6 +70,8 @@ pub struct Settings {
     pub update_auto_check: bool,
     /// Also offer pre-releases (beta channel).
     pub update_beta: bool,
+    /// Show what you're doing in Toki on your Discord profile (Rich Presence).
+    pub discord_presence: bool,
     /// "SKIP THIS VERSION" on the update banner.
     pub update_skip: Option<String>,
     /// 0.3.2's SORT chip index (read once to migrate to `select_sort_key`).
@@ -113,6 +115,7 @@ impl Default for Settings {
             account_name: None,
             update_auto_check: true,
             update_beta: false,
+            discord_presence: true,
             update_skip: None,
             hit_error_bar: true,
             offset_runs: Vec::new(),

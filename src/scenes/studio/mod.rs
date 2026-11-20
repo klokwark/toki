@@ -472,6 +472,9 @@ impl Scene for Studio {
     fn name(&self) -> &'static str {
         "studio"
     }
+    fn presence(&self, ctx: &Ctx) -> Option<crate::presence::State> {
+        Some(crate::presence::State::Charting { song: Some(crate::presence::song(ctx, &self.p.entry)) })
+    }
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.demo_tick(ctx);

@@ -180,6 +180,20 @@ impl Scene for Results {
     fn mobile_ui(&self) -> bool {
         true
     }
+    fn presence(&self, ctx: &Ctx) -> Option<crate::presence::State> {
+        use crate::presence::State;
+        let d = &self.d;
+        if d.tutorial {
+            return Some(State::Tutorial);
+        }
+        let song = crate::presence::song(ctx, &d.entry);
+        Some(if d.failed {
+            State::Failed { song }
+        } else {
+            let all_perfect = d.full_combo && d.counts[1] == 0 && d.counts[2] == 0;
+            State::Results { song, grade: d.grade.clone(), accuracy: d.accuracy, full_combo: d.full_combo, all_perfect }
+        })
+    }
     fn name(&self) -> &'static str {
         "results"
     }

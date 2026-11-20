@@ -106,6 +106,7 @@ Click place · drag move · right-click delete · <kbd>1</kbd>–<kbd>9</kbd> no
 - Fonts: Kanit and Chakra Petch (Cadson Demak), Share Tech Mono (Carrois Apostrophe), SIL Open Font License.
 - Sound effects: Toki's own synthesized set (recipes in `src/synth.rs`, pre-rendered to `assets/sfx/synth/`), plus CC0 recordings from freesound.org (tennis smash, whooshes) and OpenGameArt.org (the DRUM KIT, WOODBLOCK and CHIME hit-sound packs) — see `assets/sfx/CREDITS.txt`. How the generated assets are made: `assets/README.md`.
 - Video decoding: [OpenH264](https://github.com/cisco/openh264) (BSD) via the `openh264` crate; MP4 (incl. fragmented/DASH) demuxing in `src/video.rs`.
+- Discord Rich Presence: the [`discord-rich-presence`](https://github.com/vionya/discord-rich-presence) crate (MIT), talking to the local Discord app (`src/presence.rs`).
 - Built with Rust, macroquad, cpal, symphonia, rustfft, serde.
 
 ## Project layout
