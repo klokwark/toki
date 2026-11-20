@@ -95,11 +95,15 @@ pub struct View {
     last_notes: Option<Vec<Note>>,
     last_doc: Option<ld::LevelDoc>,
     last_show: Option<crate::show::Show>,
+    last_words: Option<Vec<super::project::LyricWord>>,
+    last_timing: Option<(f64, f64)>,
+    /// Pictures in the song folder (refreshed every few seconds) and when they were listed.
+    pub pics: (f64, Vec<String>),
 }
 
 impl Default for View {
     fn default() -> View {
-        View { mode: Mode::Game, game: None, paths: true, landing: true, safe: false, gizmos: true, hud: false, menu_open: None, shot_menu: None, autosaved: None, reorder: None, ball_query: String::new(), ball_scroll: 0.0, drag: None, frame: Rect::new(0.0, 0.0, 1.0, 1.0), tex: None, game_diff: None, game_failed: false, last_notes: None, last_doc: None, last_show: None }
+        View { mode: Mode::Game, game: None, paths: true, landing: true, safe: false, gizmos: true, hud: false, menu_open: None, shot_menu: None, autosaved: None, reorder: None, ball_query: String::new(), ball_scroll: 0.0, drag: None, frame: Rect::new(0.0, 0.0, 1.0, 1.0), tex: None, game_diff: None, game_failed: false, last_notes: None, last_doc: None, last_show: None, last_words: None, last_timing: None, pics: (-10.0, Vec::new()) }
     }
 }
 
@@ -160,8 +164,13 @@ impl Studio {
             self.view.last_notes = None;
             self.view.last_doc = None;
             self.view.last_show = None;
+            self.view.last_words = None;
+            self.view.last_timing = None;
         }
-        let notes_changed = self.view.last_notes.as_ref() != Some(self.notes());
+        let timing = (self.p.level.bpm, self.p.level.offset);
+        let timing_changed = self.view.last_timing != Some(timing);
+        let words_changed = self.view.last_words.as_ref() != Some(&self.p.level.words);
+        let notes_changed = timing_changed || self.view.last_notes.as_ref() != Some(self.notes());
         let doc_changed = self.view.last_doc.as_ref() != Some(&self.p.level.doc);
         let show_changed = self.view.last_show.as_ref() != Some(&self.p.level.show);
         let chart = notes_changed.then(|| {
@@ -172,6 +181,14 @@ impl Studio {
         let t = self.t;
         let playing_game = self.playing && self.view.game.as_ref().is_some_and(|g| g.studio_playing());
         let Some(g) = self.view.game.as_mut() else { return };
+        if timing_changed {
+            g.studio_set_timing(timing.0, timing.1);
+            self.view.last_timing = Some(timing);
+        }
+        if words_changed {
+            g.studio_set_words(&serde_json::to_string(&self.p.level.words).unwrap_or_default());
+            self.view.last_words = Some(self.p.level.words.clone());
+        }
         if let Some(c) = chart {
             g.studio_set_chart(c);
             self.view.last_notes = Some(self.p.level.notes[self.diff.index()].clone());
@@ -547,7 +564,7 @@ impl Studio {
                 }
                 (Tool::Draw, None) => {
                     // Place at the playhead under the pointer's lane position.
-                    let x = self.lane_x_for(f, m, 0.0);
+                    let x = self.lane_x_for(f, m, 0.0).clamp(-1.0, 1.0);
                     let tsnap = self.p.snap(self.t, self.snap_div());
                     let kind = KINDS[self.kind];
                     self.p.checkpoint_named("Place ball");
@@ -956,7 +973,10 @@ impl Studio {
             ctx.ui.consumed = true;
             self.sel = Sel::Target(Target::Layer(id));
         }
-        // Gizmo drags.
+        // Gizmo drags (other drags belong to the ball handling).
+        if !matches!(self.view.drag, Some(VDrag::LayerMove { .. } | VDrag::LayerScale { .. } | VDrag::LayerRotate { .. })) {
+            return;
+        }
         let Some(d) = self.view.drag.take() else { return };
         let keep = ctx.ui.down;
         let next = match d {

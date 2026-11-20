@@ -212,13 +212,21 @@ pub struct Studio {
     view_w_cache: f32,
     /// Validation results and when they were computed (panels.rs `issues`).
     issues: Vec<validate::Issue>,
+    issues_diff: Difficulty,
     issues_at: f64,
     /// The scripted demo, when recording one.
     demo: Option<demo::Demo>,
+    /// The selection last frame (typing in a field ends when it changes).
+    last_sel: Sel,
 }
 
 impl Studio {
     pub fn new(ctx: &mut Ctx, entry: SongEntry, diff: Difficulty, song: Arc<LoadedSong>) -> Studio {
+        Studio::open(ctx, entry, diff, song, true)
+    }
+
+    /// `check_autosave`: offer a newer autosave (not when coming back from a play-test).
+    pub(super) fn open(ctx: &mut Ctx, entry: SongEntry, diff: Difficulty, song: Arc<LoadedSong>, check_autosave: bool) -> Studio {
         ctx.stage.set_colors(entry.accent(), entry.accent2());
         let p = Project::open(entry, song);
         let mut s = Studio {
@@ -267,10 +275,12 @@ impl Studio {
             next: None,
             view_w_cache: 1600.0,
             issues: Vec::new(),
+            issues_diff: diff,
             issues_at: -10.0,
             demo: None,
+            last_sel: Sel::None,
         };
-        s.load_meta();
+        s.load_meta(check_autosave);
         s
     }
 
@@ -338,8 +348,8 @@ impl Studio {
         let tl = Rect::new(0.0, status.y - tl_h, vw, tl_h);
         let top = tools.y + tools.h;
         let mid_h = tl.y - top;
-        let lw = self.left_w.clamp(220.0, vw * 0.3);
-        let rw = self.right_w.clamp(300.0, vw * 0.35);
+        let lw = self.left_w.clamp(220.0, (vw * 0.3).max(220.0));
+        let rw = self.right_w.clamp(300.0, (vw * 0.35).max(300.0));
         let left = Rect::new(0.0, top, lw, mid_h);
         let right = Rect::new(vw - rw, top, rw, mid_h);
         let view = Rect::new(lw, top, vw - lw - rw, mid_h);
@@ -469,6 +479,17 @@ impl Scene for Studio {
             ctx.quit = true;
         }
         self.confirm = (self.confirm - ctx.dt).max(0.0);
+        let lyr = crate::ui::id("lyr_text");
+        if ctx.ui.focus == lyr {
+            let inside = self.kit.anchors.get("lyr_text").is_some_and(|r| r.contains(ctx.ui.mouse));
+            if self.sel != Sel::Lyrics || crate::input::is_key_pressed(KeyCode::Escape) || (ctx.ui.pressed || ctx.ui.rpressed) && !inside {
+                ctx.ui.focus = 0;
+            }
+        }
+        if self.sel != self.last_sel {
+            self.kit.cancel_edits(&mut ctx.ui);
+            self.last_sel = self.sel.clone();
+        }
         self.transport_update(ctx);
         self.poll_lyrics();
         self.keys(ctx);
@@ -487,8 +508,13 @@ impl Scene for Studio {
         if std::mem::take(&mut self.back) {
             self.stop(ctx);
             if self.p.dirty() {
-                // Leaving keeps the work: save first.
+                // Leaving keeps the work: save first; if that fails, stay.
                 self.save(ctx);
+                if self.p.dirty() {
+                    self.autosave_now();
+                    self.say("Couldn't save, so the Studio stays open (your work is in the autosave)", CORAL);
+                    return None;
+                }
             }
             self.save_meta();
             return Some(Box::new(crate::scenes::editor::EditorHub::new(ctx)));

@@ -531,6 +531,8 @@ pub struct Game {
     /// plays, and the clock only runs while the Studio plays.
     studio: bool,
     studio_playing: bool,
+    /// Studio preview playback speed.
+    studio_rate: f64,
     /// Hit sounds to cancel on the next update (a chart hot-reload has no audio at hand).
     stale_sounds: Vec<u64>,
     /// The Studio preview's last frame: its camera and time (studio_balls & co. map onto it).
@@ -954,6 +956,7 @@ impl Game {
             lyrics,
             studio: false,
             studio_playing: false,
+            studio_rate: 1.0,
             stale_sounds: Vec::new(),
             view: StudioView::default(),
             studio_hud: false,
@@ -1813,7 +1816,7 @@ impl Game {
             ctx.audio.play_music(self.song.buffer.clone(), self.t.max(0.0), MusicOpts::default());
             ctx.audio.set_lowpass(22000.0, 0.0);
             ctx.audio.set_music_gain(1.0, 0.0);
-            ctx.audio.set_music_rate(1.0, 0.0);
+            ctx.audio.set_music_rate(self.studio_rate, 0.0);
             self.started = true;
             self.seek_hold = 0.0;
         } else {
@@ -1858,6 +1861,32 @@ impl Game {
     }
 
     /// Hot-reload the level document after an edit, keeping the time.
+    /// Hot-reload the lyrics (`lyrics.words.json` text) after an edit.
+    pub fn studio_set_words(&mut self, json: &str) {
+        if let Some(super::visualizer::Viz::Data(d)) = &mut self.viz {
+            d.set_words_json(json);
+        }
+    }
+
+    /// Hot-reload the tempo / first beat after an edit (push the chart again afterwards so
+    /// prism groups follow the new beat).
+    pub fn studio_set_timing(&mut self, bpm: f64, offset: f64) {
+        self.entry.meta.bpm = bpm;
+        self.entry.meta.offset = offset;
+        self.beat_len = 60.0 / bpm.max(30.0);
+        if let Some(super::visualizer::Viz::Data(d)) = &mut self.viz {
+            d.set_timing(bpm, offset);
+        }
+    }
+
+    /// Playback speed of the preview (1 = normal); takes effect now and on the next play.
+    pub fn studio_set_rate(&mut self, ctx: &mut Ctx, rate: f64) {
+        self.studio_rate = rate.clamp(0.1, 2.0);
+        if self.studio_playing {
+            ctx.audio.set_music_rate(self.studio_rate, 0.0);
+        }
+    }
+
     pub fn studio_set_doc(&mut self, doc: toki_level::doc::LevelDoc) {
         use super::visualizer::Viz;
         if let Some(Viz::Data(d)) = &mut self.viz {

@@ -65,6 +65,7 @@ impl Studio {
         Self::title(ctx, c, Icon::Mic, "LYRICS  ·  WHISPER");
         Self::note_line(ctx, c, "Paste the lyrics (plain text or LRC) so the words come out exactly right, or leave it empty and let Whisper write them down. Then TRANSCRIBE.", TEXT_DIM);
         if let Some(r) = c.next(200.0) {
+            self.kit.anchor("lyr_text", r);
             let o = FieldOpts { max_chars: 30000, placeholder: "Paste lyrics here (optional)", ..FieldOpts::default() };
             ctx.ui.text_area(&ctx.gfx, "lyr_text", r, &mut self.lyr.text, &o);
         }

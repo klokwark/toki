@@ -349,7 +349,11 @@ pub fn rate_notes(notes: &[Note], d: Difficulty) -> u8 {
         dens.push((k - j) as f32 / 4.0);
         t += 1.0;
     }
-    dens.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    if dens.is_empty() {
+        // Every ball at the same moment: one window holds them all.
+        dens.push(notes.len() as f32 / 4.0);
+    }
+    dens.sort_by(|a, b| a.total_cmp(b));
     let d85 = dens[((dens.len() - 1) as f32 * 0.85) as usize];
     let mut speeds: Vec<f32> = notes
         .windows(2)

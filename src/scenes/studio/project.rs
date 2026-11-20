@@ -50,6 +50,10 @@ pub struct Project {
     redo: Vec<(String, Level)>,
     /// Label for the next checkpoint (set by the action about to change things).
     label: String,
+    /// The level right after the last undo / redo: redo stays valid while nothing changed.
+    after_undo: Option<Level>,
+    /// level.json didn't parse on open (it was kept as level.json.broken).
+    pub doc_error: Option<String>,
     /// Charts we had to keep as they were (captions, early end, author).
     originals: [Option<Chart>; 5],
 }
@@ -73,10 +77,25 @@ impl Project {
             has[i] = true;
         }
         let show = Show::load_or_auto(entry.read_text("show.json").as_deref(), &song.analysis, entry.meta.bpm, entry.meta.offset);
-        let doc = entry.read_text(toki_level::doc::DOC_FILE).and_then(|s| LevelDoc::parse(&s).ok()).unwrap_or_else(LevelDoc::new);
+        // A level.json that doesn't parse is kept aside (level.json.broken) before anything
+        // could overwrite it.
+        let mut doc_error = None;
+        let doc = match entry.read_text(toki_level::doc::DOC_FILE) {
+            None => LevelDoc::new(),
+            Some(s) => match LevelDoc::parse(&s) {
+                Ok(d) => d,
+                Err(e) => {
+                    if entry.pkg.is_none() {
+                        let _ = std::fs::write(entry.dir.join("level.json.broken"), &s);
+                    }
+                    doc_error = Some(e);
+                    LevelDoc::new()
+                }
+            },
+        };
         let words = entry.read_text("lyrics.words.json").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let level = Level { notes, has, show, doc, words, bpm: entry.meta.bpm, offset: entry.meta.offset };
-        Project { saved: level.clone(), level, entry, song, undo: Vec::new(), redo: Vec::new(), label: String::new(), originals }
+        Project { saved: level.clone(), level, entry, song, undo: Vec::new(), redo: Vec::new(), label: String::new(), after_undo: None, doc_error, originals }
     }
 
     pub fn duration(&self) -> f64 {
@@ -90,7 +109,7 @@ impl Project {
     /// Call before every change (one undo step).
     pub fn checkpoint(&mut self) {
         let label = if self.label.is_empty() { "Edit".to_string() } else { std::mem::take(&mut self.label) };
-        self.redo.clear();
+        // Redo is dropped when the level actually changes (see `redo`), not on a mere click.
         if let Some((l, top)) = self.undo.last_mut() {
             if *top == self.level {
                 // The last checkpoint changed nothing yet: reuse it.
@@ -110,6 +129,11 @@ impl Project {
         self.checkpoint();
     }
 
+    /// The label of the newest undo step.
+    pub fn top_label(&self) -> Option<&str> {
+        self.undo.last().map(|(l, _)| l.as_str())
+    }
+
     /// Names the next checkpoint (when the change happens in code that calls `checkpoint`).
     pub fn name_next(&mut self, label: &str) {
         self.label = label.to_string();
@@ -127,21 +151,33 @@ impl Project {
         while self.undo.last().is_some_and(|(_, l)| *l == self.level) {
             self.undo.pop();
         }
+        self.drop_stale_redo();
         let (label, l) = self.undo.pop()?;
         let cur = std::mem::replace(&mut self.level, l);
         self.redo.push((label.clone(), cur));
+        self.after_undo = Some(self.level.clone());
         Some(label)
     }
 
     pub fn redo(&mut self) -> Option<String> {
+        self.drop_stale_redo();
         let (label, l) = self.redo.pop()?;
         let cur = std::mem::replace(&mut self.level, l);
         self.undo.push((label.clone(), cur));
+        self.after_undo = Some(self.level.clone());
         Some(label)
     }
 
+    /// The level changed since the last undo / redo: the redo steps no longer apply.
+    fn drop_stale_redo(&mut self) {
+        if !self.redo.is_empty() && self.after_undo.as_ref() != Some(&self.level) {
+            self.redo.clear();
+        }
+    }
+
     /// The undo stack's labels (oldest first) and the redo stack's (next first).
-    pub fn history(&self) -> (Vec<&str>, Vec<&str>) {
+    pub fn history(&mut self) -> (Vec<&str>, Vec<&str>) {
+        self.drop_stale_redo();
         (self.undo.iter().map(|(l, _)| l.as_str()).collect(), self.redo.iter().rev().map(|(l, _)| l.as_str()).collect())
     }
 

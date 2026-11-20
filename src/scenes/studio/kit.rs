@@ -209,6 +209,9 @@ pub struct Kit {
     drag_id: u64,
     /// Where widgets were last frame, by key (the demo director aims at these).
     pub anchors: HashMap<String, Rect>,
+    /// The focused text field / the number being typed into was drawn this frame.
+    text_seen: bool,
+    edit_seen: bool,
 }
 
 impl Kit {
@@ -239,6 +242,8 @@ impl Kit {
             split_grab: 0.0,
             drag_id: 0,
             anchors: HashMap::new(),
+            text_seen: false,
+            edit_seen: false,
         }
     }
 
@@ -263,6 +268,12 @@ impl Kit {
 
     /// Start of a frame, before any panel draws.
     pub fn begin(&mut self, ui: &mut Ui, accent: Color) {
+        // A field that wasn't drawn last frame (its panel changed) loses its focus.
+        if self.text_focus != 0 && !self.text_seen || self.edit.is_some() && !self.edit_seen {
+            self.cancel_edits(ui);
+        }
+        self.text_seen = false;
+        self.edit_seen = false;
         self.accent = accent;
         self.dt = ui.dt;
         self.time = ui.time;
@@ -488,9 +499,15 @@ impl Kit {
         self.anchor(key, f);
         let over = ui.hover(f);
         let old = *v;
+        let (lo, hi) = (n.min.min(n.max), n.max.max(n.min));
+        let n = Num { min: lo, max: hi, ..n };
         let typing = self.edit.as_ref().is_some_and(|(e, _)| *e == id);
+        // Values are only clamped when the user changes them (a value outside the range shows
+        // as it is: no silent rewrites).
+        let mut user = false;
         if typing {
-            self.type_number(ui, id, v, n);
+            self.edit_seen = true;
+            user = self.type_number(ui, id, v, n);
         } else {
             if over && ui.pressed && !ui.consumed {
                 ui.consumed = true;
@@ -499,6 +516,7 @@ impl Kit {
                 self.grab = ui.mouse.x;
                 if self.double(id) {
                     self.edit = Some((id, trim_num(*v, n.decimals)));
+                    self.edit_seen = true;
                     ui.focus = id;
                 }
             }
@@ -509,13 +527,22 @@ impl Kit {
                 let dx = ui.mouse.x - self.grab;
                 self.grab = ui.mouse.x;
                 let k = if shift() { 0.1 } else if ctrl() { 10.0 } else { 1.0 };
-                *v += dx * n.per_px * k;
+                if dx != 0.0 {
+                    *v += dx * n.per_px * k;
+                    user = true;
+                }
             }
             if over && ui.rpressed {
                 *v = n.def;
+                user = true;
             }
         }
-        *v = v.clamp(n.min, n.max);
+        if user {
+            *v = v.clamp(n.min, n.max);
+            if !v.is_finite() {
+                *v = n.def;
+            }
+        }
         let active = typing || (self.drag_id == id && ui.down);
         self.field_bg(f, id, over, active);
         // Range fill along the bottom.
@@ -549,11 +576,12 @@ impl Kit {
         if over && !typing {
             self.tip(id, f, "Drag to change · Shift fine · double-click to type · right-click resets", "");
         }
-        (*v - old).abs() > 1e-9
+        user && (*v - old).abs() > 1e-9
     }
 
-    fn type_number(&mut self, ui: &mut Ui, id: u64, v: &mut f32, n: Num) {
-        let Some((_, buf)) = self.edit.as_mut() else { return };
+    /// Typing into a number field; true when a typed value was committed.
+    fn type_number(&mut self, ui: &mut Ui, id: u64, v: &mut f32, n: Num) -> bool {
+        let Some((_, buf)) = self.edit.as_mut() else { return false };
         for c in ui.chars.drain(..) {
             if c.is_ascii_digit() || c == '.' || c == '-' {
                 buf.push(c);
@@ -562,12 +590,17 @@ impl Kit {
         if is_key_pressed(KeyCode::Backspace) {
             buf.pop();
         }
-        let commit = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Tab) || (ui.pressed && !ui.consumed);
+        // A click anywhere (even one a panel took) ends the typing.
+        let commit = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) || is_key_pressed(KeyCode::Tab) || ui.pressed || ui.rpressed;
         let cancel = is_key_pressed(KeyCode::Escape);
+        let mut done = false;
         if commit || cancel {
             if commit {
                 if let Ok(x) = buf.trim().parse::<f32>() {
-                    *v = x.clamp(n.min, n.max);
+                    if x.is_finite() {
+                        *v = x.clamp(n.min, n.max);
+                        done = true;
+                    }
                 }
             }
             self.edit = None;
@@ -575,6 +608,18 @@ impl Kit {
                 ui.focus = 0;
             }
         }
+        done
+    }
+
+    /// Drops any text / number typing (the selection changed under it).
+    pub fn cancel_edits(&mut self, ui: &mut Ui) {
+        for id in [self.text_focus, self.edit.as_ref().map(|e| e.0).unwrap_or(0)] {
+            if id != 0 && ui.focus == id {
+                ui.focus = 0;
+            }
+        }
+        self.text_focus = 0;
+        self.edit = None;
     }
 
     /// A colour swatch; click opens the HSV picker.
@@ -700,9 +745,11 @@ impl Kit {
         if over && ui.pressed && !ui.consumed {
             ui.consumed = true;
             self.text_focus = id;
+            self.text_seen = true;
             ui.focus = id;
         } else if focused {
-            if ui.pressed && !over && !ui.consumed || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Tab) {
+            self.text_seen = true;
+            if (ui.pressed || ui.rpressed) && !over || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Tab) {
                 self.text_focus = 0;
                 if ui.focus == id {
                     ui.focus = 0;

@@ -67,7 +67,7 @@ enum Drag {
     Stretch { left: bool, anchor: f64, span: f64, orig: Vec<Note>, sel: Vec<usize> },
     SpeedT { idx: usize, y0: f32, v0: f32 },
     Key { target: Target, prop: String, idx: usize, grab: f64 },
-    GraphKey { target: Target, prop: String, idx: usize },
+    GraphKey { target: Target, prop: String, idx: usize, lo: f32, hi: f32 },
     SectionEdge { idx: usize },
     Word { idx: usize, grab: f64, len: f64 },
 }
@@ -834,7 +834,7 @@ impl Studio {
             }
         }
         // Animation rows.
-        if !self.tl.graph && (pressed || rpressed) && anim.contains(m) && m.x > r.x {
+        if !self.tl.graph && (pressed || rpressed) && m.y >= anim.y && m.y < anim.y + anim.h && m.x > r.x && m.x < x1 {
             let i = ((m.y - anim.y + self.tl.vscroll) / KEY_H) as usize;
             if let Some(kr) = rows.get(i) {
                 ctx.ui.consumed = true;
@@ -976,17 +976,32 @@ impl Studio {
                 let lock_lane = kit::alt();
                 let dx = if lock_lane { 0.0 } else { ((start.y - m.y) / (balls.h / 2.0 - 14.0) * 20.0).round() / 20.0 };
                 if dup && (m - start).length() > 4.0 {
-                    // Ctrl-drag: leave the originals, drag copies.
+                    // Ctrl-drag: leave the originals where they are, drag copies of them.
                     let copies: Vec<Note> = orig.iter().map(|(_, n)| *n).collect();
-                    let sel = super::transforms::merge_into(self.notes_mut(), &copies);
-                    let pairs: Vec<(usize, Note)> = sel.iter().map(|&j| (j, self.notes()[j])).collect();
-                    self.sel = Sel::Notes(sel);
+                    self.notes_mut().extend(copies.iter().copied());
+                    self.notes_mut().sort_by(|a, b| a.t.total_cmp(&b.t));
+                    // The copies equal the originals: take the second of each equal pair.
+                    let mut used = vec![false; self.notes().len()];
+                    for (j, _) in &orig {
+                        if let Some(u) = used.get_mut(*j) {
+                            *u = true;
+                        }
+                    }
+                    let mut pairs = Vec::new();
+                    for n in &copies {
+                        if let Some(i) = (0..self.notes().len()).find(|&i| !used[i] && self.notes()[i] == *n) {
+                            used[i] = true;
+                            pairs.push((i, *n));
+                        }
+                    }
+                    self.sel = Sel::Notes(pairs.iter().map(|p| p.0).collect());
                     self.tl.drag = Some(Drag::Notes { start, orig: pairs, dup: false });
                     return;
                 }
-                for (j, n) in &orig {
+                let moved = (m - start).length() > 3.0;
+                for (j, n) in orig.iter().filter(|_| moved) {
                     if let Some(cur) = self.notes_mut().get_mut(*j) {
-                        cur.t = (n.t + dt).max(0.0);
+                        cur.t = (n.t + dt).clamp(0.0, dur);
                         cur.x = (n.x + dx).clamp(-1.0, 1.0);
                         cur.end_t = n.end_t.map(|e| e + dt);
                         cur.end_x = n.end_x.map(|e| (e + dx).clamp(-1.0, 1.0));
@@ -1035,9 +1050,7 @@ impl Studio {
                 self.sel = Sel::Key { target: target.clone(), prop: prop.clone(), idx: new_idx };
                 Some(Drag::Key { target, prop, idx: new_idx, grab })
             }
-            Drag::GraphKey { target, prop, idx } => {
-                Some(self.drag_graph_key(target, prop, idx, m, anim, tx, xt))
-            }
+            Drag::GraphKey { target, prop, idx, lo, hi } => Some(self.drag_graph_key(target, prop, idx, (lo, hi), m, anim, tx, xt)),
             Drag::SectionEdge { idx } => {
                 let parts = &self.p.level.show.parts;
                 if idx < parts.len() && idx > 0 {
@@ -1051,7 +1064,7 @@ impl Studio {
                 Some(Drag::SectionEdge { idx })
             }
             Drag::Word { idx, grab, len } => {
-                let at = (t_now - grab).max(0.0);
+                let at = (t_now - grab).clamp(0.0, (dur - len).max(0.0));
                 if let Some(w) = self.p.level.words.get_mut(idx) {
                     w.t = (at * 1000.0).round() / 1000.0;
                     w.e = w.t + len;
@@ -1068,8 +1081,14 @@ impl Studio {
             if matches!(d, Some(Drag::Scrub)) {
                 self.pending.push(Do::Seek(self.t));
             }
-            if matches!(d, Some(Drag::Marker { .. })) {
+            if let Some(Drag::Marker { idx, .. }) = &d {
+                let moved = self.markers.get(*idx).cloned();
                 self.markers.sort_by(|a, b| a.t.total_cmp(&b.t));
+                if let Some(mk) = moved {
+                    if let Some(i) = self.markers.iter().position(|x| *x == mk) {
+                        self.sel = Sel::Marker(i);
+                    }
+                }
             }
             self.p.drop_checkpoint_if_same();
         }
@@ -1264,15 +1283,17 @@ impl Studio {
             ctx.ui.consumed = true;
             self.p.checkpoint_named("Move key");
             self.sel = Sel::Key { target: target.clone(), prop: prop.clone(), idx: i };
-            self.tl.drag = Some(Drag::GraphKey { target, prop, idx: i });
+            // The scale is fixed for the whole drag (else the dragged key would rescale it).
+            self.tl.drag = Some(Drag::GraphKey { target, prop, idx: i, lo, hi });
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn drag_graph_key(&mut self, target: Target, prop: String, idx: usize, m: Vec2, area: Rect, _tx: impl Fn(f64) -> f32, xt: impl Fn(f32) -> f64) -> Drag {
-        let range = panels::props(&self.p, &target).and_then(|p| p.get(&prop)).map(Self::graph_range);
-        let Some((lo, hi)) = range else { return Drag::GraphKey { target, prop, idx } };
-        let v = lo + (area.y + area.h - 8.0 - m.y) / (area.h - 16.0) * (hi - lo);
+    fn drag_graph_key(&mut self, target: Target, prop: String, idx: usize, (lo, hi): (f32, f32), m: Vec2, area: Rect, _tx: impl Fn(f64) -> f32, xt: impl Fn(f32) -> f64) -> Drag {
+        let spec = panels::specs_for(&self.p, &target).into_iter().find(|s| s.0 == prop);
+        let (smin, smax) = spec.map(|s| (s.2, s.3)).unwrap_or((f32::MIN, f32::MAX));
+        let v = lo + (area.y + area.h - 8.0 - m.y) / (area.h - 16.0).max(1.0) * (hi - lo);
+        let v = if v.is_finite() { v.clamp(smin, smax) } else { lo };
         let at = self.snap_t(xt(m.x)).max(0.0);
         let mut new_idx = idx;
         if let Some(tr) = panels::props_mut(&mut self.p, &target).and_then(|p| p.get_mut(&prop)) {
@@ -1285,7 +1306,7 @@ impl Studio {
             }
         }
         self.sel = Sel::Key { target: target.clone(), prop: prop.clone(), idx: new_idx };
-        Drag::GraphKey { target, prop, idx: new_idx }
+        Drag::GraphKey { target, prop, idx: new_idx, lo, hi }
     }
 }
 

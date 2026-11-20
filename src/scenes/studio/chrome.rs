@@ -425,7 +425,7 @@ impl Studio {
         }
         // The right dock grows to the left: drag distance inverted.
         let mut x = l.right.x;
-        if self.kit.splitter(ui, "split_right", Rect::new(l.right.x - 3.0, l.right.y, 6.0, l.right.h), true, &mut x, ctx.gfx.vw * 0.62, ctx.gfx.vw - 300.0) {
+        if self.kit.splitter(ui, "split_right", Rect::new(l.right.x - 3.0, l.right.y, 6.0, l.right.h), true, &mut x, (ctx.gfx.vw * 0.62).min(ctx.gfx.vw - 300.0), ctx.gfx.vw - 300.0) {
             self.right_w = ctx.gfx.vw - x;
         }
         let mut y = l.tl.y;

@@ -1314,7 +1314,11 @@ impl Studio {
         if let Some(r) = c.next(ROW) {
             let mut e = key.ease;
             if self.kit.ease(&mut ctx.ui, &ctx.gfx, "key_ease", r, "Ease to next", &mut e) {
-                self.p.checkpoint_named("Key ease");
+                // A drag in the curve editor is one undo step.
+                let continuing = ctx.ui.down && !ctx.ui.pressed && self.p.top_label() == Some("Key ease");
+                if !continuing {
+                    self.p.checkpoint_named("Key ease");
+                }
                 if let Some(k) = props_mut(&mut self.p, t).and_then(|p| p.get_mut(prop)).and_then(|tr| tr.keys.get_mut(idx)) {
                     k.ease = e;
                 }
@@ -1688,8 +1692,9 @@ impl Studio {
     /// The current issues (recomputed at most every 0.6 s; cheap enough for the status bar).
     pub(super) fn issues(&mut self) -> &[super::validate::Issue] {
         let now = get_time();
-        if now - self.issues_at > 0.6 {
+        if now - self.issues_at > 0.6 || self.issues_diff != self.diff {
             self.issues_at = now;
+            self.issues_diff = self.diff;
             let c = super::validate::Check { diff: self.diff, duration: self.p.duration(), bpm: self.p.level.bpm, offset: self.p.level.offset, show: &self.p.level.show, doc: &self.p.level.doc, song_dir: &self.p.entry.dir };
             let mut v = super::validate::check_chart(self.notes(), &c);
             v.extend(super::validate::check_doc(&c));
@@ -1771,7 +1776,14 @@ impl Studio {
             }
         }
         if let Some(k) = fix {
-            if let Some(f) = issues[k].fix.clone() {
+            // Check again first: the list can be up to 0.6 s old.
+            let old = &issues[k];
+            self.issues_at = -10.0;
+            let fresh = self.issues().iter().find(|i| i.code == old.code && i.notes == old.notes && (i.t - old.t).abs() < 1e-6).and_then(|i| i.fix.clone());
+            if fresh.is_none() {
+                self.say("That problem is already gone", TEXT_DIM);
+            }
+            if let Some(f) = fresh {
                 self.p.checkpoint_named("Fix");
                 let mut notes = self.notes().clone();
                 super::validate::apply_fix(&mut notes, &f);

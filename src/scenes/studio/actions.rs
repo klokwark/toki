@@ -218,8 +218,9 @@ impl Studio {
             let dt = if left { -step } else if right { step } else { 0.0 };
             let dx = if up { 0.05 } else if down { -0.05 } else { 0.0 } * if shift { 4.0 } else { 1.0 };
             for &j in &sel {
+                let dur = self.p.duration();
                 if let Some(n) = self.notes_mut().get_mut(j) {
-                    n.t = (n.t + dt).max(0.0);
+                    n.t = (n.t + dt).clamp(0.0, dur);
                     n.x = (n.x + dx).clamp(-1.0, 1.0);
                     if let Some(e) = n.end_t.as_mut() {
                         *e += dt;
@@ -239,7 +240,7 @@ impl Studio {
     // ------------------------------------------------------------ transport
 
     fn own_audio(&self) -> bool {
-        self.view.game.is_none() || (self.rate - 1.0).abs() > 1e-3
+        self.view.game.is_none()
     }
 
     pub(super) fn play(&mut self, ctx: &mut Ctx) {
@@ -250,6 +251,7 @@ impl Studio {
             ctx.audio.play_music(self.p.song.buffer.clone(), self.t.max(0.0), MusicOpts { volume: 1.0, fade_in: 0.02, loop_region: None, rate: self.rate as f64, seamless: false });
             ctx.audio.set_lowpass(22000.0, 0.0);
         } else if let Some(g) = self.view.game.as_mut() {
+            g.studio_set_rate(ctx, self.rate as f64);
             g.studio_seek(ctx, self.t);
             g.studio_play(ctx, true);
         }
@@ -288,10 +290,11 @@ impl Studio {
     }
 
     fn set_rate(&mut self, ctx: &mut Ctx, r: f32) {
-        let was = self.playing;
-        self.stop(ctx);
         self.rate = r;
-        if was {
+        if let Some(g) = self.view.game.as_mut() {
+            g.studio_set_rate(ctx, r as f64);
+        } else if self.playing {
+            self.stop(ctx);
             self.play(ctx);
         }
     }
@@ -406,7 +409,7 @@ impl Studio {
         self.stop(ctx);
         self.save_meta();
         let chart = self.p.chart(self.diff);
-        let mut back = Studio::new(ctx, self.p.entry.clone(), self.diff, self.p.song.clone());
+        let mut back = Studio::open(ctx, self.p.entry.clone(), self.diff, self.p.song.clone(), false);
         back.p = self.p.clone();
         back.t = self.t;
         back.sel = self.sel.clone();
@@ -428,7 +431,14 @@ impl Studio {
             return_to: Some(Box::new(back)),
             tutorial: false,
         };
-        self.next = Some(Box::new(crate::scenes::game::Game::new(ctx, launch)));
+        let mut game = crate::scenes::game::Game::new(ctx, launch);
+        game.studio_set_show(self.p.level.show.clone());
+        // A level without a document keeps its built-in look; one with layers plays them.
+        if self.p.level.doc != toki_level::doc::LevelDoc::new() || self.p.entry.has(toki_level::doc::DOC_FILE) {
+            game.studio_set_doc(self.p.level.doc.clone());
+            game.studio_set_words(&serde_json::to_string(&self.p.level.words).unwrap_or_default());
+        }
+        self.next = Some(Box::new(game));
     }
 
     /// Dev machines: save, then seal the song folder as `<id>.toki` next to it with the first
@@ -456,19 +466,43 @@ impl Studio {
     // ------------------------------------------------------------ edit
 
     fn undo(&mut self) {
+        let keep = self.selected_values();
         match self.p.undo() {
             Some(l) => self.say(format!("Undo: {l}"), TEXT_DIM),
             None => self.say("Nothing to undo", TEXT_DIM),
         }
+        self.reselect(keep);
         self.fix_selection();
     }
 
     fn redo(&mut self) {
+        let keep = self.selected_values();
         match self.p.redo() {
             Some(l) => self.say(format!("Redo: {l}"), TEXT_DIM),
             None => self.say("Nothing to redo", TEXT_DIM),
         }
+        self.reselect(keep);
         self.fix_selection();
+    }
+
+    /// The selected balls by value (to find them again after the notes change).
+    pub(super) fn selected_values(&self) -> Option<Vec<Note>> {
+        matches!(self.sel, Sel::Notes(_)).then(|| self.sel_notes().iter().map(|&i| self.notes()[i]).collect())
+    }
+
+    /// Selects the balls equal to `keep` (the ones that still exist).
+    pub(super) fn reselect(&mut self, keep: Option<Vec<Note>>) {
+        let Some(keep) = keep else { return };
+        let mut used = vec![false; self.notes().len()];
+        let mut idx = Vec::new();
+        for n in &keep {
+            if let Some(i) = (0..self.notes().len()).find(|&i| !used[i] && self.notes()[i] == *n) {
+                used[i] = true;
+                idx.push(i);
+            }
+        }
+        idx.sort_unstable();
+        self.sel = if idx.is_empty() { Sel::None } else { Sel::Notes(idx) };
     }
 
     /// Drop selection entries that no longer exist (after undo / redo).
@@ -756,7 +790,11 @@ impl Studio {
     }
 
     /// Pictures in the song folder an image layer can show.
-    pub(super) fn pictures(&self) -> Vec<String> {
+    pub(super) fn pictures(&mut self) -> Vec<String> {
+        let now = get_time();
+        if now - self.view.pics.0 < 3.0 {
+            return self.view.pics.1.clone();
+        }
         let mut v: Vec<String> = std::fs::read_dir(&self.p.entry.dir)
             .map(|rd| {
                 rd.filter_map(|e| e.ok())
@@ -769,7 +807,21 @@ impl Studio {
             })
             .unwrap_or_default();
         v.sort();
+        self.view.pics = (now, v.clone());
         v
+    }
+
+    /// Writes the autosave now (when leaving fails to save).
+    pub(super) fn autosave_now(&mut self) {
+        let path = autosave_path(&self.p.entry.id);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(json) = serde_json::to_string(&self.p.level) {
+            if std::fs::write(&path, json).is_ok() {
+                self.view.autosaved = Some(get_time());
+            }
+        }
     }
 
     // ------------------------------------------------------------ markers
@@ -821,6 +873,7 @@ impl Studio {
                 if let Some(level) = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<project::Level>(&s).ok()) {
                     self.p.checkpoint_named("Restore autosave");
                     self.p.level = level;
+                    self.fix_selection();
                     self.say("Restored the autosave. Save to keep it", MINT);
                 }
             }
@@ -849,7 +902,7 @@ impl Studio {
     }
 
     /// On open: editor state from studio.json, and an offer to restore a newer autosave.
-    pub(super) fn load_meta(&mut self) {
+    pub(super) fn load_meta(&mut self, check_autosave: bool) {
         if let Some(m) = self.p.entry.read_text(META_FILE).and_then(|s| serde_json::from_str::<Meta>(&s).ok()) {
             self.markers = m.markers;
             self.loop_in = m.loop_in;
@@ -876,7 +929,13 @@ impl Studio {
             }
             self.tl.t0 = self.t - 3.0;
         }
+        if let Some(e) = self.p.doc_error.clone() {
+            self.say(format!("level.json couldn't be read ({e}); it was kept as level.json.broken"), CORAL);
+        }
         let path = autosave_path(&self.p.entry.id);
+        if !check_autosave {
+            return;
+        }
         if let Some(level) = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<project::Level>(&s).ok()) {
             if level != *self.p.saved() {
                 self.kit.confirm(crate::ui::id("restore"), "Restore unsaved work?", "The Studio kept an autosave of this level with changes that were never saved. Restore it?", "Restore", "Discard", false);

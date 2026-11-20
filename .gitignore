@@ -35,3 +35,6 @@ __pycache__/
 
 # The bundled Whisper model (~264 MB, too big for GitHub): scripts/fetch_whisper_model.sh
 /assets/models/
+
+# Studio editor state (markers, loop, panel sizes), per user
+songs/*/studio.json

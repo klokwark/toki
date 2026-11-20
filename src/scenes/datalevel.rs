@@ -571,6 +571,19 @@ impl DataLayer {
     }
 
     /// Hot-reload the document (the Studio, after an edit), keeping the time.
+    /// Studio: the lyrics changed (`lyrics.words.json` text).
+    pub fn set_words_json(&mut self, json: &str) {
+        self.lines = parse_words(json);
+        self.words = self.lines.iter().flat_map(|l| l.words.iter().map(|w| (w.t, w.e))).collect();
+        self.words.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
+
+    /// Studio: the tempo or the first beat changed.
+    pub fn set_timing(&mut self, bpm: f64, offset: f64) {
+        self.beat = 60.0 / bpm.max(30.0);
+        self.off = offset;
+    }
+
     pub fn set_doc(&mut self, doc: ld::LevelDoc) {
         self.doc = doc;
         self.build_triggers();
