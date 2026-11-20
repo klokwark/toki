@@ -23,9 +23,13 @@ compile_error!("a test build must not embed playtest songs (features `testbuild`
 /// Songs a test build never shows, downloads or plays.
 pub const EXCLUDED_SONGS: [&str; 3] = ["south-arcade-splitscreen", "like-that-loveshy", "she-likes-a-boy-nxdia"];
 
-/// Is `id` one of the songs this build leaves out?
+/// Songs no build ships until their licences are sorted out (the non-NCS songs).
+pub const UNLICENSED_SONGS: [&str; 2] = ["like-that-loveshy", "she-likes-a-boy-nxdia"];
+
+/// Is `id` one of the songs this build leaves out? (Every build: the unlicensed songs; test
+/// builds also SplitScreen.)
 pub fn excluded(id: &str) -> bool {
-    ACTIVE && EXCLUDED_SONGS.contains(&id)
+    UNLICENSED_SONGS.contains(&id) || (ACTIVE && EXCLUDED_SONGS.contains(&id))
 }
 
 /// The game's own capture tools (recorder, `--shot`): off in a test build's release binary.

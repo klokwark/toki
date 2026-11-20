@@ -23,6 +23,8 @@
 //! file. What it can't stop: someone who reverse-engineers the game binary for the level key,
 //! or records the sound card while the level plays. No offline scheme can.
 
+pub mod doc;
+
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
