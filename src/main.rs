@@ -294,6 +294,12 @@ fn main() {
         }
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--render-balls") {
+        // Dev: re-render the ball sprites (assets/balls) from their recipe (src/gfx/balls.rs).
+        let dir = args.get(i + 1).filter(|a| !a.starts_with("--")).cloned().unwrap_or_else(|| "assets/balls".into());
+        gfx::balls::export(std::path::Path::new(&dir));
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--export-assets") {
         // Dev: re-render the generated sound effects, textures and logo art (see src/export.rs).
         let dir = args.get(i + 1).cloned().unwrap_or_else(|| "assets".into());
@@ -301,7 +307,7 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("Toki - one-paddle rhythm game\n\n  toki            start the game\n  toki --import   import/analyze new songs in songs/ and generate charts, then exit\n  toki --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)\n  toki <level.toki>   add a level someone shared to the library\n  toki --play <song folder | level.toki> [--diff 0-4] [--at seconds]   play it straight away (practice: nothing saved)");
+        println!("Toki - one-paddle rhythm game\n\n  toki            start the game\n  toki --import   import/analyze new songs in songs/ and generate charts, then exit\n  toki --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)\n  toki --render-balls [dir]   re-render the ball sprites into [dir] (default assets/balls; dev)\n  toki <level.toki>   add a level someone shared to the library\n  toki --play <song folder | level.toki> [--diff 0-4] [--at seconds]   play it straight away (practice: nothing saved)");
         return;
     }
     // "Open with Toki" / a level passed on the command line (how Windows opens a double-clicked
@@ -406,6 +412,7 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
         "builder" => Box::new(scenes::editor::EditorHub::new(ctx)),
         "editor" | "studio" => scenes::studio::debug_studio(ctx),
         "game" => scenes::game::debug_game(ctx, std::env::var("TOKI_SHOT_START").ok().and_then(|v| v.parse().ok()).unwrap_or(25.0)),
+        "gamestudio" => scenes::game::debug_game_studio(ctx, std::env::var("TOKI_SHOT_START").ok().and_then(|v| v.parse().ok()).unwrap_or(25.0)),
         "results" => scenes::results::debug_results(ctx),
         "calibrate" => Box::new(scenes::calibrate::Calibrate::new(ctx)),
         "boot" => Box::new(scenes::boot::Boot::new(ctx)),

@@ -485,11 +485,6 @@ impl Ui {
         *idx != old
     }
 
-    /// Single-line text field. Returns true when the value was committed (Enter / blur).
-    pub fn text_field(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, value: &mut String, numeric: bool) -> bool {
-        self.text_field_ex(g, key, r, label, value, &FieldOpts { numeric, ..FieldOpts::default() })
-    }
-
     /// Text field with options: masking, length cap, placeholder, disabled state, and
     /// `scene_keys` (Tab / Enter / Esc are left to the scene, e.g. the login form).
     /// Paste with Cmd+V / Ctrl+V; hold Backspace to repeat. Returns true when committed.

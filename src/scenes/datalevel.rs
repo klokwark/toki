@@ -54,6 +54,9 @@ const MAX_PARTS: usize = 2000;
 /// After a jump forward (a stalled frame, a seek the game didn't announce), triggers further
 /// back than this stay quiet instead of all firing at once.
 const STALE: f64 = 0.25;
+/// The game's clock can step back a few milliseconds while it locks onto the audio clock; only
+/// a jump back further than this is a seek (practice loop) that re-arms the triggers.
+const REWIND: f64 = 0.25;
 
 // ---------------------------------------------------------------- fonts
 
@@ -223,7 +226,7 @@ fn noise1(x: f64, seed: u64) -> f32 {
 
 /// Drum hits from an analysis onset band (for songs whose show.json has none): local peaks
 /// above `thr`, at least `gap` seconds apart, with their strength.
-fn onset_peaks(v: &[f32], fps: f64, t0: f64, thr: f32, gap: f64) -> Vec<(f64, f32)> {
+pub(crate) fn onset_peaks(v: &[f32], fps: f64, t0: f64, thr: f32, gap: f64) -> Vec<(f64, f32)> {
     let mut out: Vec<(f64, f32)> = Vec::new();
     let w = 3usize;
     for i in 0..v.len() {
@@ -693,7 +696,7 @@ impl DataLayer {
     /// Fire the triggers the song passed since the last call (and the pending catch / miss
     /// ones). Returns the built-in effects the game should play now.
     pub fn step(&mut self, t: f64) -> Vec<Fx> {
-        if t < self.cursor - 1e-4 {
+        if t < self.cursor - REWIND {
             self.rearm(t);
         }
         let from = self.cursor.max(t - STALE);
@@ -704,9 +707,11 @@ impl DataLayer {
             }
             let a = tr.occ.partition_point(|x| *x <= from);
             let b = tr.occ.partition_point(|x| *x <= t);
-            fire.extend(std::iter::repeat_n(i, b.saturating_sub(a)));
+            fire.extend((a..b).map(|_| i));
         }
-        // Catches and misses since the last step happen now.
+        // Catches and misses since the last step happen now (never before the last one, so the
+        // event lists stay sorted when the clock wobbles back a little).
+        let t = t.max(self.cursor);
         for (ev, s) in std::mem::take(&mut self.pending) {
             match ev {
                 Ev::Catch => self.catches.push((t, s)),
@@ -774,7 +779,7 @@ impl DataLayer {
         if self.analysis.is_none() {
             self.analysis = Some(song.analysis.clone());
         }
-        if t < self.t - 1e-4 {
+        if t < self.t - REWIND {
             // The game jumped back without saying so (practice loop).
             self.seek(t);
             return;
@@ -1036,13 +1041,10 @@ impl DataLayer {
         }
         let longest = self.doc.layers.iter().filter(|l| l.kind == ld::LayerKind::Particles).map(|l| self.lf(l, "life")).fold(0.0f32, f32::max);
         let span = longest.clamp(0.0, 4.0) as f64;
-        let steps = (span * 30.0).ceil() as usize;
-        for k in 0..steps {
-            // Props are sampled at the target time: close enough for a stream already running.
-            let _ = k;
+        // Props are sampled at the target time: close enough for a stream already running.
+        for _ in 0..(span * 30.0).ceil() as usize {
             self.sim_particles(1.0 / 30.0);
         }
-        self.t = t;
     }
 
     // ------------------------------------------------------------ theme hooks
@@ -1667,6 +1669,9 @@ mod tests {
         assert!(d.step(5.02).is_empty());
         assert!(d.step(9.0).is_empty());
         assert_eq!(d.step(10.01), vec![Fx::Shockwave]);
+        // The clock wobbling back a few milliseconds re-fires nothing.
+        assert!(d.step(10.0).is_empty());
+        assert!(d.step(10.02).is_empty());
         // Back before both: they fire again on the way past.
         assert!(d.step(4.0).is_empty());
         assert!(d.step(4.9).is_empty());
@@ -1747,6 +1752,42 @@ mod tests {
         d.step(1.6);
         at(&mut d, 1.6);
         assert_eq!(d.emitters["sparks"].parts.len(), 25);
+    }
+
+    #[test]
+    fn the_showcase_level_plays() {
+        // songs/rezadead-pretend/level.json shows off every kind of layer, in every space.
+        let doc = ld::LevelDoc::parse(include_str!("../../songs/rezadead-pretend/level.json")).unwrap();
+        for kind in [ld::LayerKind::Text, ld::LayerKind::Image, ld::LayerKind::Particles, ld::LayerKind::Spectrum, ld::LayerKind::Lasers] {
+            assert!(doc.layers.iter().any(|l| l.kind == kind), "{kind:?}");
+        }
+        for s in [ld::ShapeKind::Rect, ld::ShapeKind::Ellipse, ld::ShapeKind::Ring, ld::ShapeKind::Polygon, ld::ShapeKind::Star, ld::ShapeKind::Line] {
+            assert!(doc.layers.iter().any(|l| l.kind == ld::LayerKind::Shape(s)), "{s:?}");
+        }
+        for sp in [ld::Space::Screen, ld::Space::Backdrop, ld::Space::World] {
+            assert!(doc.layers.iter().any(|l| l.space == sp));
+        }
+        // Every modulator and burst target it names exists.
+        let ids: Vec<&str> = doc.modulators.iter().map(|m| m.id.as_str()).collect();
+        let tracks = doc.layers.iter().flat_map(|l| l.props.values()).chain(doc.camera.values()).chain(doc.lane.values()).chain(doc.stage.values()).chain(doc.post.values());
+        for tr in tracks {
+            for m in &tr.mods {
+                assert!(ids.contains(&m.id.as_str()), "{}", m.id);
+            }
+        }
+        for t in &doc.triggers {
+            if let ld::Action::Burst { layer, .. } | ld::Action::Pulse { target: layer, .. } = &t.then {
+                assert!(doc.layer(layer).is_some() || ["camera", "lane", "stage", "post"].contains(&layer.as_str()), "{layer}");
+            }
+            if let ld::Action::Fx { fx, .. } = &t.then {
+                assert!(parse_fx(fx).is_some(), "{fx}");
+            }
+        }
+        let mut d = layer(doc, Vec::new());
+        for t in [0.0, 1.0, 16.0, 17.3, 40.0, 75.0, 99.0] {
+            d.step(t);
+            at(&mut d, t);
+        }
     }
 
     #[test]

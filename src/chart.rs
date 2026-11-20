@@ -137,7 +137,7 @@ impl NoteKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Note {
     /// Time in seconds when the ball reaches the paddle line.
     pub t: f64,
@@ -150,11 +150,54 @@ pub struct Note {
     pub end_t: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_x: Option<f32>,
+    // Flight controls (the Studio's Path / Speed tools). None = the game's own choice (seeded
+    // per song). They shape the flight only: the landing time and spot never change.
+    /// Launch point at the far wall, lane x -1..1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<f32>,
+    /// Sideways swerve peaking mid-flight, lane units (-1.5..1.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curve: Option<f32>,
+    /// S-curve: out one way, back the other, lane units (-1.5..1.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swing: Option<f32>,
+    /// Bounce off a side wall: -1 left, 1 right, 0 none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bank: Option<f32>,
+    /// Lob height, world units (0..1.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc: Option<f32>,
+    /// Flight speed multiplier (0.4..3): 2 = flies twice as fast, so it shows up later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f32>,
 }
+
+/// Ranges of the flight controls (the Studio's inspector, validation, clamping on load).
+pub const FROM_RANGE: (f32, f32) = (-1.0, 1.0);
+pub const CURVE_RANGE: (f32, f32) = (-1.5, 1.5);
+/// `swing` has the same range as `curve`.
+pub const SWING_RANGE: (f32, f32) = CURVE_RANGE;
+pub const ARC_RANGE: (f32, f32) = (0.0, 1.5);
+pub const SPEED_RANGE: (f32, f32) = (0.4, 3.0);
 
 impl Note {
     pub fn new(t: f64, x: f32, kind: NoteKind) -> Note {
-        Note { t, x, kind, end_t: None, end_x: None }
+        Note { t, x, kind, ..Note::default() }
+    }
+    /// Seconds this ball is in the air, for the game's approach time.
+    pub fn flight_time(&self, approach: f64) -> f64 {
+        approach / self.speed.unwrap_or(1.0).clamp(SPEED_RANGE.0, SPEED_RANGE.1) as f64
+    }
+    /// Whether any flight control is set.
+    pub fn has_flight(&self) -> bool {
+        self.from.is_some() || self.curve.is_some() || self.swing.is_some() || self.bank.is_some() || self.arc.is_some() || self.speed.is_some()
+    }
+    /// Mirror the ball left / right: its landing, slide end and sideways flight controls.
+    pub fn mirror(&mut self) {
+        self.x = -self.x;
+        for v in [&mut self.end_x, &mut self.from, &mut self.curve, &mut self.swing, &mut self.bank] {
+            *v = v.map(|x| -x);
+        }
     }
     /// Slide position at time `t` (eased).
     pub fn slide_x(&self, t: f64) -> f32 {
@@ -237,10 +280,16 @@ impl Chart {
         }
         s.push_str("  \"notes\": [\n");
         for (i, n) in self.notes.iter().enumerate() {
-            let extra = match (n.end_t, n.end_x) {
+            let mut extra = match (n.end_t, n.end_x) {
                 (Some(et), Some(ex)) => format!(", \"end_t\": {:.4}, \"end_x\": {:.3}", et, ex),
                 _ => String::new(),
             };
+            // The flight controls (only the ones set).
+            for (key, v) in [("from", n.from), ("curve", n.curve), ("swing", n.swing), ("bank", n.bank), ("arc", n.arc), ("speed", n.speed)] {
+                if let Some(v) = v {
+                    extra.push_str(&format!(", \"{key}\": {v:.3}"));
+                }
+            }
             s.push_str(&format!(
                 "    {{\"t\": {:.4}, \"x\": {:.3}, \"kind\": \"{}\"{}}}{}\n",
                 n.t,
@@ -261,6 +310,14 @@ impl Chart {
             let v = ((n.t * 1000.0) as i64 as u64) ^ (((n.x * 1000.0) as i32 as u64) << 32) ^ (n.kind as u64) << 60;
             h ^= v;
             h = h.wrapping_mul(1099511628211);
+            // Flight controls change how the level plays (a faster ball is a harder read): they
+            // count, but only when set, so charts without them keep their old fingerprint.
+            for (tag, f) in [(1u64, n.from), (2, n.curve), (3, n.swing), (4, n.bank), (5, n.arc), (6, n.speed)] {
+                if let Some(f) = f {
+                    h ^= (tag << 56) ^ ((f * 1000.0).round() as i32 as u32 as u64);
+                    h = h.wrapping_mul(1099511628211);
+                }
+            }
         }
         h
     }
@@ -307,6 +364,101 @@ pub fn rate_notes(notes: &[Note], d: Difficulty) -> u8 {
     let width_bonus = (0.30 - d.paddle_half()) * 12.0;
     let r = d85 * 1.55 + s85 * 0.9 + smash * 6.0 + width_bonus + (1.6 - d.approach() as f32) * 2.0;
     r.round().clamp(1.0, 15.0) as u8
+}
+
+// ====================================================================== flights
+
+/// The court's side rails (lane x): banked balls bounce off them.
+pub const RAIL: f32 = 1.08;
+
+/// How one ball flies from the far wall to the paddle line: what the game draws and the Studio
+/// shows. Made by [`flights`]; positions along it by [`flight_pos`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flight {
+    /// Launch point at the far wall (lane x).
+    pub x_far: f32,
+    /// -1 / 1: bounces off the left / right rail on the way; 0: no bounce.
+    pub bank: f32,
+    /// Sideways swerve peaking mid-flight (lane units).
+    pub curve: f32,
+    /// S-curve: out one way in the first half, back the other way in the second (lane units).
+    pub swing: f32,
+    /// Lob height at mid-flight (world units, above the ball's radius). Comets: the height
+    /// they hover at beyond the horizon.
+    pub arc: f32,
+    /// Seconds in the air ([`Note::flight_time`]).
+    pub time: f64,
+}
+
+/// The lob of a ball kind when its chart doesn't set one.
+pub fn default_arc(kind: NoteKind) -> f32 {
+    match kind {
+        NoteKind::Smash => 0.42,
+        NoteKind::Chain => 0.12,
+        NoteKind::Spike | NoteKind::Prism => 0.3,
+        NoteKind::Comet => 0.9,
+        _ => 0.26,
+    }
+}
+
+/// Every ball's flight, in chart order (pass the notes already mirrored when the MIRROR mod is
+/// on). Balls without flight controls get the game's own seeded choices: a launch point near
+/// their landing spot, a bounce off a rail now and then on HARD / EXPERT, and a swerve for
+/// curves. The choices are drawn for every ball in order, so one ball's controls never change
+/// another's flight. Prisms fly as a group (the game splits them; only `from` on a group's first
+/// ball, `arc` and `speed` apply); comets streak in from beyond the horizon (`from`, `arc` as
+/// their hover height and `speed` apply).
+pub fn flights(song_id: &str, diff: Difficulty, notes: &[Note], approach: f64) -> Vec<Flight> {
+    let mut rng = Rng::new(hash_str(song_id) ^ diff as u64);
+    let bank_ok = matches!(diff, Difficulty::Hard | Difficulty::Expert);
+    let side = |v: f32| if v > 0.5 { 1.0 } else if v < -0.5 { -1.0 } else { 0.0 };
+    notes
+        .iter()
+        .map(|n| {
+            let x_far = (n.x * 0.35 + rng.range(-0.55, 0.55)).clamp(-0.85, 0.85);
+            let bank = if bank_ok && n.kind == NoteKind::Tap && n.x.abs() > 0.25 && rng.chance(0.2) { n.x.signum() } else { 0.0 };
+            let curve = if n.kind == NoteKind::Curve { rng.range(0.45, 0.75) * if n.x > 0.0 { -1.0 } else { 1.0 } } else { 0.0 };
+            // Prisms and comets have flights of their own: no bounce or swerve.
+            let shaped = !matches!(n.kind, NoteKind::Prism | NoteKind::Comet);
+            let pick = |set: Option<f32>, (lo, hi): (f32, f32), auto: f32| if shaped { set.map(|v| v.clamp(lo, hi)).unwrap_or(auto) } else { 0.0 };
+            Flight {
+                x_far: n.from.map(|v| v.clamp(FROM_RANGE.0, FROM_RANGE.1)).unwrap_or(x_far),
+                bank: if shaped { n.bank.map(side).unwrap_or(bank) } else { 0.0 },
+                curve: pick(n.curve, CURVE_RANGE, curve),
+                swing: pick(n.swing, SWING_RANGE, 0.0),
+                arc: n.arc.map(|v| v.clamp(ARC_RANGE.0, ARC_RANGE.1)).unwrap_or_else(|| default_arc(n.kind)),
+                time: n.flight_time(approach),
+            }
+        })
+        .collect()
+}
+
+/// Where a ball is at progress `p` of its flight (0 = far wall, 1 = paddle line, a little past 1
+/// after it): (lane x, height above its radius). At `p` = 1 it is always (`n.x`, 0). Prisms are
+/// shown as one straight lob here (the game splits the group mid-flight); comets with their
+/// streak (they wait far beyond the horizon, then strike: `p` is their share of the flight time).
+pub fn flight_pos(n: &Note, f: &Flight, p: f32) -> (f32, f32) {
+    let pi = std::f32::consts::PI;
+    if n.kind == NoteKind::Comet {
+        let k = p.clamp(0.0, 1.0).powi(3);
+        return (lerp_f(f.x_far, n.x, k), f.arc * (1.0 - k));
+    }
+    let q = p.min(1.0);
+    let mut u = if f.bank != 0.0 {
+        // Aim at the landing spot's mirror image behind the rail: the bounce brings it back.
+        let target = f.bank * 2.0 * RAIL - n.x;
+        let lin = lerp_f(f.x_far, target, p);
+        if lin.abs() > RAIL {
+            lin.signum() * 2.0 * RAIL - lin
+        } else {
+            lin
+        }
+    } else {
+        lerp_f(f.x_far, n.x, p)
+    };
+    u += f.curve * (pi * q).sin();
+    u += f.swing * (2.0 * pi * q).sin();
+    (u, f.arc * (pi * q).sin().max(0.0))
 }
 
 // ====================================================================== generator
@@ -880,4 +1032,241 @@ fn add_moments(notes: &mut [Note], a: &Analysis, d: Difficulty, rng: &mut Rng, b
         i += n;
     }
     let _ = offset;
+}
+
+#[cfg(test)]
+mod flight_tests {
+    use super::*;
+
+    /// The game's flight code before per-ball controls (game.rs build_notes + incoming + the
+    /// comet streak), kept here as the reference.
+    fn old_flights(song_id: &str, diff: Difficulty, notes: &[Note]) -> Vec<(f32, f32, f32)> {
+        let mut rng = Rng::new(hash_str(song_id) ^ diff as u64);
+        let bank_ok = matches!(diff, Difficulty::Hard | Difficulty::Expert);
+        notes
+            .iter()
+            .map(|n| {
+                let x_far = (n.x * 0.35 + rng.range(-0.55, 0.55)).clamp(-0.85, 0.85);
+                let bank = if bank_ok && n.kind == NoteKind::Tap && n.x.abs() > 0.25 && rng.chance(0.2) { n.x.signum() } else { 0.0 };
+                let curve = if n.kind == NoteKind::Curve { rng.range(0.45, 0.75) * if n.x > 0.0 { -1.0 } else { 1.0 } } else { 0.0 };
+                // Prism groups dropped their bank and curve.
+                if n.kind == NoteKind::Prism {
+                    (x_far, 0.0, 0.0)
+                } else {
+                    (x_far, bank, curve)
+                }
+            })
+            .collect()
+    }
+
+    fn old_pos(n: &Note, (x_far, bank, curve): (f32, f32, f32), p: f32) -> (f32, f32) {
+        let pi = std::f32::consts::PI;
+        if n.kind == NoteKind::Comet {
+            const COMET_Z: f32 = 3.3 * 4.2;
+            let rem = (1.0 - p).max(-0.5);
+            let z = if rem >= 0.0 { COMET_Z * (1.0 - (1.0 - rem).powi(3)) } else { rem * 3.3 };
+            let k = 1.0 - (z / COMET_Z).clamp(0.0, 1.0);
+            return (x_far + (n.x - x_far) * k, 0.9 * (z / COMET_Z).max(0.0));
+        }
+        let x1 = n.x;
+        let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let mut u = if bank != 0.0 {
+            let target = bank * 2.0 * 1.08 - x1;
+            let lin = lerp(x_far, target, p);
+            if lin.abs() > 1.08 {
+                lin.signum() * 2.0 * 1.08 - lin
+            } else {
+                lin
+            }
+        } else {
+            lerp(x_far, x1, p)
+        };
+        u += curve * (pi * p.min(1.0)).sin();
+        let arc = match n.kind {
+            NoteKind::Smash => 0.42,
+            NoteKind::Chain => 0.12,
+            NoteKind::Spike => 0.3,
+            // The prism group's lob (game.rs pos_at).
+            NoteKind::Prism => 0.3,
+            _ => 0.26,
+        };
+        (u, arc * (pi * p.min(1.0)).sin().max(0.0))
+    }
+
+    /// A chart with every kind, all over the lane.
+    fn sample_notes() -> Vec<Note> {
+        let kinds = [NoteKind::Tap, NoteKind::Curve, NoteKind::Smash, NoteKind::Chain, NoteKind::Spike, NoteKind::Slide, NoteKind::Prism, NoteKind::Comet, NoteKind::Eclipse];
+        (0..300).map(|i| Note::new(1.0 + i as f64 * 0.37, ((i * 37 % 173) as f32 / 173.0 - 0.5) * 1.7, kinds[(i * 7 + i / 5) % kinds.len()])).collect()
+    }
+
+    fn close(a: (f32, f32), b: (f32, f32)) -> bool {
+        (a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-5
+    }
+
+    #[test]
+    fn flight_controls_change_the_fingerprint_only_when_set() {
+        let plain = Chart { difficulty: Difficulty::Hard, level: 1, auto: false, notes: vec![Note::new(1.0, 0.5, NoteKind::Tap), Note::new(2.0, -0.5, NoteKind::Smash)], captions: Vec::new(), end: None, author: String::new() };
+        let old = {
+            let mut h: u64 = 1469598103934665603;
+            for n in &plain.notes {
+                h ^= ((n.t * 1000.0) as i64 as u64) ^ (((n.x * 1000.0) as i32 as u64) << 32) ^ (n.kind as u64) << 60;
+                h = h.wrapping_mul(1099511628211);
+            }
+            h
+        };
+        assert_eq!(plain.fingerprint(), old, "charts without flight controls keep their fingerprint");
+        let mut fast = plain.clone();
+        fast.notes[1].speed = Some(1.5);
+        assert_ne!(fast.fingerprint(), plain.fingerprint());
+        let mut curved = plain.clone();
+        curved.notes[0].curve = Some(0.4);
+        assert_ne!(curved.fingerprint(), fast.fingerprint());
+    }
+
+    #[test]
+    fn balls_without_controls_fly_as_before() {
+        let mut charts: Vec<(String, Difficulty, Vec<Note>)> = Difficulty::WITH_ULTRA.iter().map(|d| ("some-song".to_string(), *d, sample_notes())).collect();
+        // A real chart too, when the repo has it.
+        let real = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("songs/rezadead-pretend/expert.json");
+        if let Some(c) = Chart::load(&real) {
+            charts.push(("rezadead-pretend".into(), Difficulty::Expert, c.notes));
+        }
+        for (id, d, notes) in &charts {
+            let old = old_flights(id, *d, notes);
+            let new = flights(id, *d, notes, d.approach());
+            assert_eq!(new.len(), notes.len());
+            for ((n, o), f) in notes.iter().zip(&old).zip(&new) {
+                assert_eq!((f.x_far, f.bank, f.curve, f.swing), (o.0, o.1, o.2, 0.0), "{id} {d:?} ball at {}", n.t);
+                assert_eq!(f.time, d.approach());
+                for k in 0..=27 {
+                    let p = k as f32 / 25.0;
+                    let (a, b) = (flight_pos(n, f, p), old_pos(n, *o, p));
+                    assert!(close(a, b), "{id} {d:?} {:?} at {} p {p}: {a:?} vs {b:?}", n.kind, n.t);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_flight_ends_on_the_landing_spot() {
+        let mut notes = sample_notes();
+        for (i, n) in notes.iter_mut().enumerate() {
+            let k = i as f32;
+            if i % 2 == 0 {
+                n.from = Some((k * 0.37).sin());
+            }
+            if i % 3 == 0 {
+                n.curve = Some((k * 0.71).cos() * 1.4);
+            }
+            if i % 4 == 0 {
+                n.swing = Some((k * 1.3).sin() * 1.5);
+            }
+            if i % 5 == 0 {
+                n.bank = Some(if i % 10 == 0 { 1.0 } else { -1.0 });
+            }
+            if i % 3 == 1 {
+                n.arc = Some(1.2);
+            }
+            if i % 7 == 0 {
+                n.speed = Some(0.5 + (i % 5) as f32 * 0.6);
+            }
+        }
+        for d in Difficulty::WITH_ULTRA {
+            for (n, f) in notes.iter().zip(flights("song", d, &notes, d.approach())) {
+                let (x, h) = flight_pos(n, &f, 1.0);
+                assert!((x - n.x).abs() < 1e-5 && h.abs() < 1e-6, "{:?} {n:?} {f:?}: ends at ({x}, {h})", n.kind);
+            }
+        }
+    }
+
+    #[test]
+    fn flight_controls_shape_the_flight() {
+        let base = Note::new(10.0, 0.4, NoteKind::Tap);
+        let fl = |n: Note| flights("song", Difficulty::Normal, &[n], 1.2)[0];
+        let mid = |n: &Note, f: &Flight, p: f32| f.x_far + (n.x - f.x_far) * p;
+        // Launch point.
+        let n = Note { from: Some(-0.75), ..base };
+        let f = fl(n);
+        assert_eq!(f.x_far, -0.75);
+        assert!(close(flight_pos(&n, &f, 0.0), (-0.75, 0.0)));
+        assert_eq!(fl(Note { from: Some(-4.0), ..base }).x_far, FROM_RANGE.0, "clamped");
+        // Curve: the full swerve at mid-flight.
+        let n = Note { from: Some(0.0), curve: Some(0.8), ..base };
+        let f = fl(n);
+        assert!((flight_pos(&n, &f, 0.5).0 - (mid(&n, &f, 0.5) + 0.8)).abs() < 1e-5);
+        // Swing: out at a quarter, back at three quarters, on the straight line at half.
+        let n = Note { from: Some(0.0), swing: Some(-0.6), ..base };
+        let f = fl(n);
+        assert!((flight_pos(&n, &f, 0.25).0 - (mid(&n, &f, 0.25) - 0.6)).abs() < 1e-5);
+        assert!((flight_pos(&n, &f, 0.75).0 - (mid(&n, &f, 0.75) + 0.6)).abs() < 1e-5);
+        assert!((flight_pos(&n, &f, 0.5).0 - mid(&n, &f, 0.5)).abs() < 1e-5);
+        // Bank: touches the right rail on the way, never goes through it, comes back.
+        for (bank, x) in [(1.0f32, 0.4f32), (-1.0, 0.4), (1.0, -0.8), (-1.0, -0.2)] {
+            let n = Note { x, from: Some(0.1), bank: Some(bank), ..base };
+            let f = fl(n);
+            assert_eq!(f.bank, bank);
+            let xs: Vec<f32> = (0..=400).map(|k| flight_pos(&n, &f, k as f32 / 400.0).0).collect();
+            let reach = xs.iter().map(|v| v * bank).fold(f32::MIN, f32::max);
+            assert!((reach - RAIL).abs() < 0.01, "bank {bank} x {x}: reaches {reach}");
+            assert!(xs.iter().all(|v| v.abs() <= RAIL + 1e-4));
+        }
+        assert_eq!(fl(Note { bank: Some(0.0), ..Note::new(1.0, 0.7, NoteKind::Tap) }).bank, 0.0, "0 = no bounce");
+        // Arc: the lob's top at mid-flight.
+        let n = Note { arc: Some(1.1), ..base };
+        let f = fl(n);
+        assert!((flight_pos(&n, &f, 0.5).1 - 1.1).abs() < 1e-5);
+        assert_eq!(flight_pos(&n, &f, 0.0).1, 0.0);
+        assert_eq!(fl(Note::new(1.0, 0.0, NoteKind::Smash)).arc, 0.42, "kind default");
+        // Speed: the flight time, and with it when the ball shows up.
+        let n = Note { speed: Some(2.0), ..base };
+        let f = fl(n);
+        assert!((f.time - 0.6).abs() < 1e-9);
+        assert!((n.t - f.time - 9.4).abs() < 1e-9, "spawns 0.6 s before landing");
+        assert!((fl(Note { speed: Some(0.5), ..base }).time - 2.4).abs() < 1e-9);
+        assert!((fl(Note { speed: Some(9.0), ..base }).time - 1.2 / SPEED_RANGE.1 as f64).abs() < 1e-9, "clamped");
+        // Prisms and comets keep their own flights.
+        let n = Note { curve: Some(1.0), bank: Some(1.0), swing: Some(1.0), from: Some(0.5), ..Note::new(1.0, 0.0, NoteKind::Comet) };
+        let f = fl(n);
+        assert_eq!((f.x_far, f.bank, f.curve, f.swing), (0.5, 0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn controls_dont_reshuffle_other_balls() {
+        let notes = sample_notes();
+        let mut edited = notes.clone();
+        for n in edited.iter_mut().step_by(3) {
+            n.from = Some(0.2);
+            n.curve = Some(-0.5);
+            n.speed = Some(1.7);
+        }
+        let (a, b) = (flights("s", Difficulty::Expert, &notes, 1.0), flights("s", Difficulty::Expert, &edited, 1.0));
+        for (i, (fa, fb)) in a.iter().zip(&b).enumerate() {
+            if i % 3 != 0 {
+                assert_eq!(fa, fb);
+            }
+        }
+    }
+
+    #[test]
+    fn mirror_flips_the_flight_controls() {
+        let mut n = Note { from: Some(0.3), curve: Some(-0.4), swing: Some(0.2), bank: Some(1.0), arc: Some(0.5), speed: Some(1.5), end_x: Some(0.6), ..Note::new(1.0, 0.25, NoteKind::Slide) };
+        n.mirror();
+        assert_eq!((n.x, n.end_x, n.from, n.curve, n.swing, n.bank, n.arc, n.speed), (-0.25, Some(-0.6), Some(-0.3), Some(0.4), Some(-0.2), Some(-1.0), Some(0.5), Some(1.5)));
+    }
+
+    #[test]
+    fn saved_charts_keep_the_flight_controls() {
+        let notes = vec![
+            Note::new(1.0, 0.1, NoteKind::Tap),
+            Note { from: Some(-0.5), curve: Some(0.75), swing: Some(-0.25), bank: Some(1.0), arc: Some(1.25), speed: Some(2.5), ..Note::new(2.0, -0.3, NoteKind::Curve) },
+        ];
+        let c = Chart { difficulty: Difficulty::Hard, level: 3, auto: false, notes, captions: Vec::new(), end: None, author: String::new() };
+        let path = std::env::temp_dir().join(format!("toki-flight-test-{}.json", std::process::id()));
+        c.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let back = Chart::parse(&text).unwrap();
+        assert_eq!(back.notes, c.notes);
+        assert!(!text.lines().find(|l| l.contains("\"t\": 1.0")).unwrap().contains("from"), "unset controls stay out of the file");
+    }
 }

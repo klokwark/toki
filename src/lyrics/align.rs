@@ -25,9 +25,14 @@ const GAP: f32 = 0.45;
 /// Extra cost of pairing one word with two (or two with one): "tryna" / "try na".
 const SPLIT: f32 = 0.15;
 /// Pairs at least this similar are trusted on their own; weaker pairs (misheard words in the
-/// right place) still give a time, but only between trusted neighbours.
+/// right place) still give a time, but only between trusted neighbours, and only if they share
+/// a fair bit of spelling (WEAK): "residue" / "rest you" (0.43) yes, "losing" / "sleigh" no.
+/// Measured on SplitScreen: dropping the loosest pairs cut the 90th percentile error from 1.7 s
+/// to 1.3 s; 0.4 did a little better than 0.3.
 const STRONG: f32 = 0.5;
-/// Unhurried singing pace for words without a time: seconds per syllable.
+const WEAK: f32 = 0.4;
+/// Singing pace for words without a time, seconds per syllable, when the song gives too few
+/// timed neighbours to measure its own (see `pace`).
 const PACE: f64 = 0.2;
 
 /// Similarity 0..1 of two normalised words (1 - edit distance / longer length).
@@ -196,13 +201,13 @@ pub fn align(user: &UserText, heard: &[Heard]) -> Vec<Word> {
     let mut src = vec![Src::None; n];
     let mut k = 0;
     while k < n {
-        let Some((a, b, s)) = pairs[k] else {
+        let Some((a, b, s)) = pairs[k].filter(|p| p.2 >= WEAK) else {
             k += 1;
             continue;
         };
         // Lyric words sharing one heard word split its time by syllables.
         let mut end = k + 1;
-        while end < n && pairs[end].map(|p| (p.0, p.1)) == Some((a, b)) {
+        while end < n && pairs[end].filter(|p| p.2 >= WEAK).map(|p| (p.0, p.1)) == Some((a, b)) {
             end += 1;
         }
         let (h0, h1) = (heard[a].t0, heard[b].t1.max(heard[a].t0));
@@ -267,7 +272,8 @@ pub fn align(user: &UserText, heard: &[Heard]) -> Vec<Word> {
         last = last.max(t0[q]);
     }
 
-    fill_gaps(&flat, &mut t0, &mut dur, &src);
+    let pace = pace(&flat, &t0, &src);
+    fill_gaps(&flat, &mut t0, &mut dur, &src, pace);
 
     // Starts strictly increasing (a hair apart), then ends.
     for q in 1..n {
@@ -281,7 +287,7 @@ pub fn align(user: &UserText, heard: &[Heard]) -> Vec<Word> {
         .map(|q| {
             let (l, text) = flat[q];
             let next = if q + 1 < n { t0[q + 1] } else { f64::INFINITY };
-            let natural = PACE * syllables(text) + 0.1;
+            let natural = pace * syllables(text) + 0.1;
             let d = dur[q].unwrap_or(natural).clamp(0.08, 2.5);
             let rest = rests.iter().copied().find(|&r| r > t0[q] + 0.05).unwrap_or(f64::INFINITY);
             let e = (t0[q] + d).min(next).min(rest).max(t0[q] + 0.02);
@@ -291,12 +297,27 @@ pub fn align(user: &UserText, heard: &[Heard]) -> Vec<Word> {
         .collect()
 }
 
-/// Gives every untimed word a time between its timed neighbours: at a natural singing pace
+/// This song's singing pace in seconds per syllable: the median over neighbouring words on one
+/// line that Whisper timed with confidence (a ballad sings slower than a rap).
+fn pace(flat: &[(usize, &str)], t0: &[f64], src: &[Src]) -> f64 {
+    let mut v: Vec<f64> = (1..flat.len())
+        .filter(|&q| src[q - 1] == Src::Strong && src[q] == Src::Strong && flat[q - 1].0 == flat[q].0)
+        .map(|q| (t0[q] - t0[q - 1]) / syllables(flat[q - 1].1))
+        .filter(|p| *p > 0.0)
+        .collect();
+    if v.len() < 5 {
+        return PACE;
+    }
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2].clamp(0.12, 0.45)
+}
+
+/// Gives every untimed word a time between its timed neighbours: at the song's singing pace
 /// next to the neighbour on its own line, with the spare time between lines (a missed line
 /// end hugs the line before, a missed line start hugs the line after).
-fn fill_gaps(flat: &[(usize, &str)], t0: &mut [f64], dur: &mut [Option<f64>], src: &[Src]) {
+fn fill_gaps(flat: &[(usize, &str)], t0: &mut [f64], dur: &mut [Option<f64>], src: &[Src], pace: f64) {
     let n = flat.len();
-    let natural = |q: usize| PACE * syllables(flat[q].1) + 0.05;
+    let natural = |q: usize| pace * syllables(flat[q].1) + 0.05;
     let mut q = 0;
     while q < n {
         if src[q] != Src::None {

@@ -19,9 +19,8 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
 use crate::audio::SoundBuffer;
-pub use align::{align, heard_as_words, Heard};
-pub use engine::{guess_language, Control, NOT_BUNDLED};
-pub use text::{parse, LyricLine, UserText};
+use align::{align, heard_as_words, Heard};
+pub use engine::{Control, NOT_BUNDLED};
 
 /// The error a cancelled transcription ends with.
 pub const CANCELLED: &str = "cancelled";
@@ -49,6 +48,14 @@ pub fn model_bundled() -> bool {
 /// plus optional pasted lyrics -> timed words. `language` is a Whisper code ("en", "ar" ...)
 /// or None to guess. Progress and cancel go through `ctl`.
 pub fn run(stereo: &[f32], rate: u32, lyrics: &str, language: Option<&str>, ctl: &Arc<Control>) -> Result<Vec<Word>, String> {
+    run_with_heard(stereo, rate, lyrics, language, ctl).map(|r| r.1)
+}
+
+/// `run`, also giving back what Whisper heard (for the accuracy test).
+fn run_with_heard(stereo: &[f32], rate: u32, lyrics: &str, language: Option<&str>, ctl: &Arc<Control>) -> Result<(Vec<Heard>, Vec<Word>), String> {
+    if cfg!(target_os = "android") {
+        return Err(engine::NOT_ON_PHONES.into());
+    }
     if engine::model().is_none() {
         return Err(NOT_BUNDLED.into());
     }
@@ -59,13 +66,13 @@ pub fn run(stereo: &[f32], rate: u32, lyrics: &str, language: Option<&str>, ctl:
     }
     let words: Vec<&str> = user.flat().into_iter().map(|(_, w)| w).collect();
     let language = language.or_else(|| engine::guess_language(&words));
-    let prompt = text::prompt(&user.lines, 600);
+    let prompt = |a: f64, b: f64| text::window_prompt(&user.lines, a, b, 300);
     let heard = engine::transcribe(&pcm, &prompt, language, ctl, 0.04, 0.98)?;
     let out = if user.is_empty() { heard_as_words(&heard) } else { align(&user, &heard) };
     if out.is_empty() {
         return Err("Whisper didn't hear any words in this song".into());
     }
-    Ok(out)
+    Ok((heard, out))
 }
 
 /// A transcription running on a worker thread. Dropping it cancels it.
@@ -120,13 +127,11 @@ impl Drop for Transcription {
     }
 }
 
-fn round3(t: f64) -> f64 {
-    (t * 1000.0).round() / 1000.0
-}
-
 /// `lyrics.words.json`: `[{"t", "e", "w", "l", "s", "b"?}]`, as tools/lyrics_whisper_words.py
 /// writes it: t / e word start and end (song seconds, 3 decimals), w the word, l the line
 /// index, s the section, b only on backing lines. One-space indent like the Python tool.
+// The Studio writes its own copy of the words today; this is the reference format.
+#[allow(dead_code)]
 pub fn words_json(words: &[Word]) -> String {
     // A struct, not a JSON map, so the keys keep this order.
     #[derive(serde::Serialize)]
@@ -142,6 +147,9 @@ pub fn words_json(words: &[Word]) -> String {
     fn is_false(b: &bool) -> bool {
         !*b
     }
+    fn round3(t: f64) -> f64 {
+        (t * 1000.0).round() / 1000.0
+    }
     let items: Vec<Item> =
         words.iter().map(|w| Item { t: round3(w.t0), e: round3(w.t1), w: &w.text, l: w.line, s: &w.section, b: w.backing }).collect();
     let mut buf = Vec::new();
@@ -153,6 +161,8 @@ pub fn words_json(words: &[Word]) -> String {
 
 /// Reads a `lyrics.words.json` back (any of the game's variants: missing "s" is "verse",
 /// missing "e" is a short word).
+// The Studio writes its own copy of the words today; this is the reference format.
+#[allow(dead_code)]
 pub fn load_words(json: &str) -> Result<Vec<Word>, String> {
     let v: Vec<serde_json::Value> = serde_json::from_str(json).map_err(|e| format!("lyrics.words.json: {e}"))?;
     Ok(v.iter()
@@ -173,6 +183,8 @@ pub fn load_words(json: &str) -> Result<Vec<Word>, String> {
 /// An `.lrc` matching the words (one stamp per line, the line's words in order, backing
 /// lines in parentheses, an empty stamp where the voice rests over 2.5 s), so the game's
 /// line-based readers and the word file agree on line l, word k.
+// The Studio writes its own copy of the words today; this is the reference format.
+#[allow(dead_code)]
 pub fn lrc(words: &[Word]) -> String {
     fn stamp(t: f64) -> String {
         let cs = (t.max(0.0) * 100.0 + 1e-6).floor() as u64;
@@ -201,6 +213,8 @@ pub fn lrc(words: &[Word]) -> String {
 
 /// Writes `lyrics.words.json` (and the matching `.lrc` under `lrc_name`, if given) into a song
 /// folder. Each file goes to a temporary name first, so a crash never leaves half a file.
+// The Studio writes its own copy of the words today; this is the reference format.
+#[allow(dead_code)]
 pub fn save(dir: &Path, words: &[Word], lrc_name: Option<&str>) -> Result<(), String> {
     let write = |name: &str, body: String| -> Result<(), String> {
         let tmp = dir.join(format!(".{name}.tmp"));
@@ -304,8 +318,12 @@ mod tests {
 
         let t = std::time::Instant::now();
         let ctl = Arc::new(Control::default());
-        let words = run(&buf.samples, buf.rate, &lyrics, None, &ctl).unwrap();
+        let (heard, words) = run_with_heard(&buf.samples, buf.rate, &lyrics, None, &ctl).unwrap();
         let secs = t.elapsed().as_secs_f64();
+        if let Some(d) = &dump {
+            let h: Vec<String> = heard.iter().map(|h| format!("{:.2} {:.2} {}", h.t0, h.t1, h.text)).collect();
+            std::fs::write(format!("{d}/heard_with_lyrics.txt"), h.join("\n")).unwrap();
+        }
         // Same words, same lines as the reference (both come from lyrics.txt).
         let texts = |w: &[Word]| w.iter().map(|w| (w.text.clone(), w.line, w.section.clone(), w.backing)).collect::<Vec<_>>();
         assert_eq!(texts(&words), texts(&reference));
@@ -318,13 +336,47 @@ mod tests {
         assert!(errs[errs.len() / 2] < 0.3, "median start error {:.3} s", errs[errs.len() / 2]);
 
         let t = std::time::Instant::now();
-        let heard = run(&buf.samples, buf.rate, "", Some("en"), &ctl).unwrap();
+        let (heard_alone, alone) = run_with_heard(&buf.samples, buf.rate, "", Some("en"), &ctl).unwrap();
         let secs = t.elapsed().as_secs_f64();
-        let (errs, _) = start_errors(&heard, &reference);
+        let (errs, _) = start_errors(&alone, &reference);
         report("without lyrics (Whisper's own words, paired by spelling)", &errs, reference.len(), secs);
+        // The same lyrics aligned to that unprompted transcription: what the prompt adds.
+        let words = align(&text::parse(&lyrics), &heard_alone);
+        let mut errs: Vec<f64> = words.iter().zip(&reference).map(|(a, b)| (a.t0 - b.t0).abs()).collect();
+        errs.sort_by(f64::total_cmp);
+        report("lyrics.txt aligned to the unprompted transcription", &errs, reference.len(), 0.0);
         if let Some(d) = &dump {
-            std::fs::write(format!("{d}/without_lyrics.words.json"), words_json(&heard)).unwrap();
+            std::fs::write(format!("{d}/without_lyrics.words.json"), words_json(&alone)).unwrap();
+            std::fs::write(format!("{d}/aligned_unprompted.words.json"), words_json(&words)).unwrap();
+            let h: Vec<String> = heard_alone.iter().map(|h| format!("{:.2} {:.2} {}", h.t0, h.t1, h.text)).collect();
+            std::fs::write(format!("{d}/heard_without_lyrics.txt"), h.join("\n")).unwrap();
         }
+    }
+
+    /// Re-runs only the alignment on a transcription saved by `splitscreen_whisper`
+    /// (TOKI_LYRICS_DUMP), to tune the alignment without waiting for Whisper:
+    /// `TOKI_LYRICS_HEARD=<dir>/heard_without_lyrics.txt cargo test --bin toki realign -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs a saved transcription"]
+    fn realign_saved_transcription() {
+        let Ok(path) = std::env::var("TOKI_LYRICS_HEARD") else {
+            println!("set TOKI_LYRICS_HEARD to a heard_*.txt from splitscreen_whisper");
+            return;
+        };
+        let heard: Vec<Heard> = std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .filter_map(|l| {
+                let mut p = l.splitn(3, ' ');
+                Some(Heard { t0: p.next()?.parse().ok()?, t1: p.next()?.parse().ok()?, text: p.next()?.to_string() })
+            })
+            .collect();
+        let dir = Path::new("songs/south-arcade-splitscreen");
+        let reference = load_words(&std::fs::read_to_string(dir.join("lyrics.words.json")).unwrap()).unwrap();
+        let words = align(&text::parse(&std::fs::read_to_string(dir.join("lyrics.txt")).unwrap()), &heard);
+        let mut errs: Vec<f64> = words.iter().zip(&reference).map(|(a, b)| (a.t0 - b.t0).abs()).collect();
+        errs.sort_by(f64::total_cmp);
+        report("lyrics.txt aligned to the saved transcription", &errs, reference.len(), 0.0);
     }
 
     #[test]

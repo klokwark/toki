@@ -1,35 +1,48 @@
-//! The Studio: Toki's in-game level editor (replaces the Song Builder's chart editor; the
-//! Builder hub still lists your songs and publishes maps). One level open at a time:
+//! The Studio: Toki's in-game level editor. One level open at a time:
 //!
-//!   * top bar: back, the level, difficulty, tools, note kind, snap, transport, save;
-//!   * left: the outliner (level, camera / lane / stage / post, layers, modulators,
-//!     triggers);
-//!   * centre: the preview, the real game at the playhead (preview.rs);
-//!   * right: the inspector for the selection (props with keyframe buttons, easing, …);
-//!   * bottom: the sequencer (timeline.rs): ruler, waveform, sections, the difficulty's balls,
-//!     lyrics, and a row per animated prop with its keys.
+//!   * menu bar and toolbar on top (chrome.rs): every action is a command (commands.rs,
+//!     actions.rs), tools with their options, transport;
+//!   * left dock: Scene / Balls / History (panels.rs);
+//!   * centre: the viewport (viewport.rs): the real game at the playhead, a top and a side view,
+//!     click balls to select them, drag their paths and speed;
+//!   * right dock: Inspector / Validate / Stats (panels.rs);
+//!   * bottom: the timeline (timeline.rs): ruler, overview, markers, sections, balls, lyrics,
+//!     keyframes;
+//!   * status bar.
 //!
-//! Everything is data in the song folder (project.rs); the format is docs/LEVEL_V2.md.
+//! Everything is data in the song folder (project.rs); the format is docs/LEVEL_V2.md and the
+//! editor's own spec is docs/STUDIO.md.
 
+mod actions;
+mod balls;
+mod chrome;
+mod commands;
+mod icons;
+mod kit;
 mod lyrics_panel;
 mod panels;
-mod preview;
 pub mod project;
 mod timeline;
+mod viewport;
+pub mod transforms;
+pub mod patterns;
+pub mod validate;
+pub mod stats;
 
 use std::sync::Arc;
 
 use macroquad::prelude::*;
 
 use crate::app::{Ctx, Scene};
-use crate::audio::MusicOpts;
 use crate::chart::{Difficulty, Note, NoteKind};
 use crate::gfx::draw::{self, Align, F};
-use crate::input::{is_key_down, is_key_pressed};
 use crate::sfx::Sfx;
 use crate::song::{LoadedSong, SongEntry};
 use crate::ui::theme::*;
 use crate::util::*;
+use commands::Command;
+use icons::Icon;
+use kit::Level;
 use project::Project;
 
 /// What a prop track belongs to.
@@ -67,18 +80,74 @@ pub enum Sel {
     Word(usize),
     Modulator(usize),
     Trigger(usize),
+    Marker(usize),
 }
 
-#[derive(Clone, Copy, PartialEq)]
+impl Sel {
+    pub fn notes(&self) -> &[usize] {
+        match self {
+            Sel::Notes(v) => v,
+            _ => &[],
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
     Select,
     Draw,
+    Path,
+    Speed,
+    Erase,
+    Knife,
+    Pattern,
+    Stretch,
+    Hand,
 }
 
+/// (tool, icon, name, shortcut, status-bar hint)
+pub const TOOLS: [(Tool, Icon, &str, &str, &str); 9] = [
+    (Tool::Select, Icon::Select, "Select", "V", "Click a ball to select it, Shift adds, drag moves it. Drag on empty space to box-select."),
+    (Tool::Draw, Icon::Pen, "Draw", "D", "Click to place the chosen ball at the snap. Drag a slide to its end. Right-click deletes."),
+    (Tool::Path, Icon::Path, "Path", "P", "Select a ball, then drag its handles: launch point, curve, swing. Right-click a handle resets it."),
+    (Tool::Speed, Icon::Speed, "Speed", "S", "Drag a ball up or down to change how fast it flies. Right-click resets to normal speed."),
+    (Tool::Erase, Icon::Eraser, "Erase", "E", "Click or drag across balls to delete them."),
+    (Tool::Knife, Icon::Knife, "Knife", "J", "Click a slide to cut it in two at that time."),
+    (Tool::Pattern, Icon::Brush, "Pattern", "B", "Drag across the ball track to fill that span with the chosen pattern at the snap."),
+    (Tool::Stretch, Icon::Stretch, "Stretch", "T", "Drag the edges of the selection to stretch or squeeze it in time."),
+    (Tool::Hand, Icon::Hand, "Hand", "H", "Drag to scroll the timeline. Wheel zooms."),
+];
+
 /// Snap steps per beat.
-const SNAPS: [u32; 7] = [1, 2, 3, 4, 6, 8, 16];
+const SNAPS: [u32; 8] = [1, 2, 3, 4, 6, 8, 12, 16];
 /// Note kinds the Draw tool places (1-9).
 const KINDS: [NoteKind; 9] = [NoteKind::Tap, NoteKind::Smash, NoteKind::Chain, NoteKind::Spike, NoteKind::Slide, NoteKind::Curve, NoteKind::Prism, NoteKind::Comet, NoteKind::Eclipse];
+
+/// A named spot on the timeline (studio.json).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Marker {
+    pub t: f64,
+    pub name: String,
+}
+
+/// Deferred work: clicks happen while drawing, changes happen in update.
+pub enum Do {
+    Cmd(&'static str),
+    Seek(f64),
+    Back,
+}
+
+/// Panel rects for this frame.
+#[derive(Clone, Copy)]
+pub struct Layout {
+    pub menu: Rect,
+    pub tools: Rect,
+    pub left: Rect,
+    pub view: Rect,
+    pub right: Rect,
+    pub tl: Rect,
+    pub status: Rect,
+}
 
 pub struct Studio {
     p: Project,
@@ -86,78 +155,140 @@ pub struct Studio {
     /// The playhead (song seconds).
     t: f64,
     playing: bool,
+    // ---- playback
+    rate: f32,
+    looping: bool,
+    /// Loop region (start < end when set).
+    loop_in: f64,
+    loop_out: f64,
+    metronome: bool,
+    hitsounds: bool,
+    /// Song time up to which ticks are scheduled.
+    sched: f64,
+    // ---- tools
     tool: Tool,
     kind: usize,
     snap: usize,
+    snap_on: bool,
+    /// Speed the Speed tool applies.
+    speed_set: f32,
+    /// Pattern brush: index into patterns::PATTERNS, width.
+    pattern: usize,
+    pattern_width: f32,
     sel: Sel,
+    // ---- parts
     tl: timeline::View,
-    msg: Option<(String, Color, f32)>,
-    back: bool,
-    clip: Vec<Note>,
-    /// Outliner / inspector scroll.
+    view: viewport::View,
+    kit: kit::Kit,
+    lyr: lyrics_panel::State,
+    cmds: Vec<Command>,
+    // ---- docks
+    left_tab: usize,
+    right_tab: usize,
     out_scroll: f32,
     ins_scroll: f32,
-    /// Something the update loop does next (set by clicks while drawing).
-    pending: Vec<Do>,
-    /// The outliner's add-layer menu is open.
-    add_open: bool,
-    /// Last pointer x of a scrub drag.
-    grab: f32,
-    /// Tap-tempo presses.
+    left_w: f32,
+    right_w: f32,
+    tl_h: f32,
+    open: std::collections::HashMap<&'static str, bool>,
+    // ---- misc
+    markers: Vec<Marker>,
     taps: Vec<f64>,
     /// "Click again" window for replacing a chart (seconds left).
     confirm: f32,
-    lyr: lyrics_panel::State,
-    pre: preview::Preview,
-}
-
-/// Deferred actions (clicks happen while drawing; changes happen in update).
-pub enum Do {
-    Save,
-    TogglePlay,
-    Seek(f64),
-    Undo,
-    Redo,
-    Back,
-    Generate,
-    Test,
-    Export,
+    clip: Vec<Note>,
+    pending: Vec<Do>,
+    back: bool,
+    /// Command palette (query, highlighted row) while open.
+    palette: Option<(String, usize)>,
+    help: bool,
+    /// The add-layer menu in the outliner.
+    add_open: bool,
+    autosave_t: f32,
+    /// A scene to switch to (play-test), picked up by update.
+    next: Option<Box<dyn Scene>>,
+    /// The timeline's width last frame (zoom / fit commands).
+    view_w_cache: f32,
+    /// Validation results and when they were computed (panels.rs `issues`).
+    issues: Vec<validate::Issue>,
+    issues_at: f64,
 }
 
 impl Studio {
-    pub fn new(_ctx: &mut Ctx, entry: SongEntry, diff: Difficulty, song: Arc<LoadedSong>) -> Studio {
+    pub fn new(ctx: &mut Ctx, entry: SongEntry, diff: Difficulty, song: Arc<LoadedSong>) -> Studio {
+        ctx.stage.set_colors(entry.accent(), entry.accent2());
         let p = Project::open(entry, song);
-        Studio {
+        let mut s = Studio {
             p,
             diff,
             t: 0.0,
             playing: false,
+            rate: 1.0,
+            looping: false,
+            loop_in: 0.0,
+            loop_out: 0.0,
+            metronome: false,
+            hitsounds: true,
+            sched: 0.0,
             tool: Tool::Select,
             kind: 0,
             snap: 3,
+            snap_on: true,
+            speed_set: 1.5,
+            pattern: 0,
+            pattern_width: 1.2,
             sel: Sel::None,
             tl: timeline::View::default(),
-            msg: None,
-            back: false,
-            clip: Vec::new(),
+            view: viewport::View::default(),
+            kit: kit::Kit::new(),
+            lyr: lyrics_panel::State::default(),
+            cmds: commands::all(),
+            left_tab: 0,
+            right_tab: 0,
             out_scroll: 0.0,
             ins_scroll: 0.0,
-            pending: Vec::new(),
-            add_open: false,
-            grab: 0.0,
+            left_w: 300.0,
+            right_w: 400.0,
+            tl_h: 400.0,
+            open: Default::default(),
+            markers: Vec::new(),
             taps: Vec::new(),
             confirm: 0.0,
-            lyr: lyrics_panel::State::default(),
-            pre: preview::Preview::default(),
-        }
+            clip: Vec::new(),
+            pending: Vec::new(),
+            back: false,
+            palette: None,
+            help: false,
+            add_open: false,
+            autosave_t: 0.0,
+            next: None,
+            view_w_cache: 1600.0,
+            issues: Vec::new(),
+            issues_at: -10.0,
+        };
+        s.load_meta();
+        s
     }
 
-    fn say(&mut self, m: impl Into<String>, c: Color) {
-        self.msg = Some((m.into(), c, 3.0));
+    pub(super) fn say(&mut self, m: impl Into<String>, c: Color) {
+        let level = if c == CORAL {
+            Level::Error
+        } else if c == AMBER {
+            Level::Warn
+        } else if c == MINT {
+            Level::Ok
+        } else {
+            Level::Info
+        };
+        self.kit.toast(m, level);
     }
 
     fn snap_div(&self) -> u32 {
-        SNAPS[self.snap]
+        if self.snap_on {
+            SNAPS[self.snap]
+        } else {
+            48
+        }
     }
 
     fn notes(&self) -> &Vec<Note> {
@@ -170,426 +301,101 @@ impl Studio {
 
     fn sort_notes(&mut self) {
         // Keep the selection on the same notes after sorting.
-        let sel: Vec<Note> = match &self.sel {
-            Sel::Notes(v) => v.iter().filter_map(|&i| self.notes().get(i).cloned()).collect(),
-            _ => Vec::new(),
-        };
+        let sel: Vec<Note> = self.sel.notes().iter().filter_map(|&i| self.notes().get(i).cloned()).collect();
         self.notes_mut().sort_by(|a, b| a.t.total_cmp(&b.t));
         if !sel.is_empty() {
-            let idx = sel.iter().filter_map(|n| self.notes().iter().position(|m| m == n)).collect();
+            let mut used = vec![false; self.notes().len()];
+            let mut idx = Vec::new();
+            for n in &sel {
+                if let Some(i) = self.notes().iter().enumerate().position(|(i, m)| !used[i] && m == n) {
+                    used[i] = true;
+                    idx.push(i);
+                }
+            }
             self.sel = Sel::Notes(idx);
         }
     }
 
-    // ------------------------------------------------------------ transport
-
-    fn play(&mut self, ctx: &mut Ctx) {
-        ctx.audio.play_music(self.p.song.buffer.clone(), self.t.max(0.0), MusicOpts { volume: 1.0, fade_in: 0.02, loop_region: None, rate: 1.0, seamless: false });
-        ctx.audio.set_lowpass(22000.0, 0.0);
-        self.playing = true;
+    /// Selection indices that still exist, sorted.
+    fn sel_notes(&self) -> Vec<usize> {
+        let n = self.notes().len();
+        let mut v: Vec<usize> = self.sel.notes().iter().copied().filter(|&i| i < n).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
     }
 
-    fn stop(&mut self, ctx: &mut Ctx) {
-        if self.playing {
-            ctx.audio.stop_music(0.06);
-            self.playing = false;
-        }
-    }
-
-    fn seek(&mut self, ctx: &mut Ctx, t: f64) {
-        self.t = t.clamp(0.0, self.p.duration());
-        if self.playing {
-            self.play(ctx);
-        }
-    }
-
-    fn save(&mut self, ctx: &mut Ctx) {
-        match self.p.save() {
-            Ok(w) if w.is_empty() => self.say("NOTHING TO SAVE", TEXT_DIM),
-            Ok(w) => {
-                if let Some(e) = ctx.lib.find_mut(&self.p.entry.id) {
-                    e.meta = self.p.entry.meta.clone();
-                    e.refresh_charts();
-                }
-                self.say(format!("SAVED  {}", w.join(" · ").to_uppercase()), MINT);
-                ctx.play(Sfx::UiSelect);
-            }
-            Err(e) => {
-                self.say(format!("SAVE FAILED: {}", e.to_uppercase()), CORAL);
-                ctx.play(Sfx::UiError);
-            }
-        }
-    }
-
-    /// Replace this difficulty's balls with a generated chart (asks once when it has balls).
-    fn generate(&mut self) {
-        if self.confirm <= 0.0 && !self.notes().is_empty() {
-            self.confirm = 2.5;
-            self.say("CLICK AGAIN TO REPLACE THIS CHART", AMBER);
-            return;
-        }
-        self.confirm = 0.0;
-        self.p.checkpoint();
-        let c = crate::chart::generate(&self.p.song.analysis, self.p.level.bpm, self.p.level.offset, self.diff, &self.p.entry.id);
-        *self.notes_mut() = c.notes;
-        self.sel = Sel::None;
-        self.say(format!("GENERATED {} BALLS · CTRL+Z UNDOES IT", self.notes().len()), MINT);
-    }
-
-    /// Play the current difficulty from two seconds before the playhead; ESC comes back here
-    /// with everything as it was (nothing is saved for this).
-    fn test_play(&mut self, ctx: &mut Ctx) -> Box<dyn Scene> {
-        self.stop(ctx);
-        let chart = self.p.chart(self.diff);
-        let mut back = Studio::new(ctx, self.p.entry.clone(), self.diff, self.p.song.clone());
-        back.p = self.p.clone();
-        back.t = self.t;
-        back.sel = self.sel.clone();
-        back.tl.t0 = self.tl.t0;
-        back.tl.pps = self.tl.pps;
-        let mut entry = self.p.entry.clone();
-        entry.meta.bpm = self.p.level.bpm;
-        entry.meta.offset = self.p.level.offset;
-        let launch = crate::scenes::game::Launch {
-            entry,
-            diff: self.diff,
-            chart,
-            song: self.p.song.clone(),
-            mods: crate::scenes::game::Mods { no_fail: true, ..Default::default() },
-            start_at: (self.t - 2.0).max(0.0),
-            return_to: Some(Box::new(back)),
-            tutorial: false,
-        };
-        Box::new(crate::scenes::game::Game::new(ctx, launch))
-    }
-
-    /// Dev machines: save, then seal the song folder as `<id>.toki` next to it with the first
-    /// level key baked into this build.
-    fn export(&mut self, ctx: &mut Ctx) {
-        if !crate::dev::dev_machine() {
-            return;
-        }
-        if self.p.dirty() {
-            self.save(ctx);
-        }
-        let Some(key) = crate::level::keyring().0.first() else {
-            self.say("THIS BUILD HAS NO LEVEL KEY (TOKI_LEVEL_KEYS)", CORAL);
-            return;
-        };
-        let dir = self.p.entry.dir.clone();
-        let out = dir.with_extension(toki_level::EXT);
-        let created = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        match toki_level::pack_folder(&dir, &self.p.entry.id, key, "toki studio", created, &out) {
-            Ok((_, report)) => self.say(format!("EXPORTED {} FILES → {}", report.included.len(), out.display()).to_uppercase(), MINT),
-            Err(e) => self.say(format!("EXPORT FAILED: {e}").to_uppercase(), CORAL),
-        }
-    }
-
-    // ------------------------------------------------------------ layout
-
-    /// (top bar, outliner, preview, inspector, sequencer).
-    fn layout(g: &crate::gfx::Gfx) -> (Rect, Rect, Rect, Rect, Rect) {
+    fn layout(&self, g: &crate::gfx::Gfx) -> Layout {
         let (vw, vh) = (g.vw, g.vh);
-        let top = Rect::new(0.0, 0.0, vw, 72.0);
-        let seq_h = (vh * 0.36).clamp(340.0, 520.0);
-        let seq = Rect::new(0.0, vh - seq_h, vw, seq_h);
-        let mid_y = top.h;
-        let mid_h = seq.y - mid_y;
-        let out = Rect::new(0.0, mid_y, 300.0, mid_h);
-        let ins = Rect::new(vw - 400.0, mid_y, 400.0, mid_h);
-        let pre = Rect::new(out.w, mid_y, vw - out.w - ins.w, mid_h);
-        (top, out, pre, ins, seq)
+        let menu = Rect::new(0.0, 0.0, vw, 30.0);
+        let tools = Rect::new(0.0, menu.h, vw, 52.0);
+        let status = Rect::new(0.0, vh - 26.0, vw, 26.0);
+        let tl_h = self.tl_h.clamp(220.0, vh * 0.6);
+        let tl = Rect::new(0.0, status.y - tl_h, vw, tl_h);
+        let top = tools.y + tools.h;
+        let mid_h = tl.y - top;
+        let lw = self.left_w.clamp(220.0, vw * 0.3);
+        let rw = self.right_w.clamp(300.0, vw * 0.35);
+        let left = Rect::new(0.0, top, lw, mid_h);
+        let right = Rect::new(vw - rw, top, rw, mid_h);
+        let view = Rect::new(lw, top, vw - lw - rw, mid_h);
+        Layout { menu, tools, left, view, right, tl, status }
     }
 
-    fn keys(&mut self, ctx: &mut Ctx) {
-        if ctx.ui.typing() {
-            return;
-        }
-        let cmd = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl) || is_key_down(KeyCode::LeftSuper) || is_key_down(KeyCode::RightSuper);
-        let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
-        if is_key_pressed(KeyCode::Space) {
-            self.pending.push(Do::TogglePlay);
-        }
-        if cmd && is_key_pressed(KeyCode::S) {
-            self.pending.push(Do::Save);
-        }
-        if cmd && is_key_pressed(KeyCode::Z) {
-            self.pending.push(if shift { Do::Redo } else { Do::Undo });
-        }
-        if cmd && is_key_pressed(KeyCode::Y) {
-            self.pending.push(Do::Redo);
-        }
-        if is_key_pressed(KeyCode::Escape) {
-            if self.sel != Sel::None {
-                self.sel = Sel::None;
-            } else {
-                self.pending.push(Do::Back);
-            }
-        }
-        if !cmd && is_key_pressed(KeyCode::V) {
-            self.tool = Tool::Select;
-        }
-        if !cmd && is_key_pressed(KeyCode::D) {
-            self.tool = Tool::Draw;
-        }
-        if is_key_pressed(KeyCode::G) {
-            self.snap = (self.snap + 1) % SNAPS.len();
-        }
-        let digits = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
-        for (i, k) in digits.iter().enumerate() {
-            if is_key_pressed(*k) {
-                self.kind = i;
-                // With notes selected, the number changes their kind.
-                if let Sel::Notes(v) = self.sel.clone() {
-                    self.p.checkpoint();
-                    for j in v {
-                        if let Some(n) = self.notes_mut().get_mut(j) {
-                            n.kind = KINDS[i];
-                        }
-                    }
-                }
-            }
-        }
-        if is_key_pressed(KeyCode::Home) {
-            self.pending.push(Do::Seek(0.0));
-        }
-        // Step the playhead by the snap (arrows) when nothing is selected; with notes
-        // selected the arrows nudge them.
-        let step = self.p.beat_len() / self.snap_div() as f64;
-        let left = is_key_pressed(KeyCode::Left);
-        let right = is_key_pressed(KeyCode::Right);
-        match self.sel.clone() {
-            Sel::Notes(v) if left || right || is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::Down) => {
-                self.p.checkpoint();
-                let dt = if left { -step } else if right { step } else { 0.0 };
-                let dx = if is_key_pressed(KeyCode::Up) { 0.05 } else if is_key_pressed(KeyCode::Down) { -0.05 } else { 0.0 };
-                for &j in &v {
-                    if let Some(n) = self.notes_mut().get_mut(j) {
-                        n.t = (n.t + dt).max(0.0);
-                        n.x = (n.x + dx).clamp(-1.0, 1.0);
-                        if let Some(e) = n.end_t.as_mut() {
-                            *e += dt;
-                        }
-                    }
-                }
-                self.sort_notes();
-            }
-            _ if left || right => {
-                let t = self.p.snap(self.t + if left { -step } else { step }, self.snap_div());
-                self.pending.push(Do::Seek(t));
-            }
-            _ => {}
-        }
-        if is_key_pressed(KeyCode::Delete) || is_key_pressed(KeyCode::Backspace) {
-            self.delete_selection();
-        }
-        if cmd && is_key_pressed(KeyCode::C) {
-            if let Sel::Notes(v) = &self.sel {
-                self.clip = v.iter().filter_map(|&i| self.notes().get(i).cloned()).collect();
-                self.say(format!("COPIED {}", self.clip.len()), TEXT_DIM);
-            }
-        }
-        if cmd && is_key_pressed(KeyCode::V) && !self.clip.is_empty() {
-            // Paste at the playhead, keeping the spacing.
-            self.p.checkpoint();
-            let first = self.clip.iter().map(|n| n.t).fold(f64::MAX, f64::min);
-            let at = self.p.snap(self.t, self.snap_div());
-            let pasted: Vec<Note> = self.clip.iter().map(|n| {
-                let mut m = n.clone();
-                m.t = n.t - first + at;
-                if let Some(e) = m.end_t.as_mut() {
-                    *e = *e - first + at;
-                }
-                m
-            }).collect();
-            self.notes_mut().extend(pasted.iter().cloned());
-            self.notes_mut().sort_by(|a, b| a.t.total_cmp(&b.t));
-            let idx = pasted.iter().filter_map(|n| self.notes().iter().position(|m| m == n)).collect();
-            self.sel = Sel::Notes(idx);
-        }
-        if cmd && is_key_pressed(KeyCode::A) {
-            self.sel = Sel::Notes((0..self.notes().len()).collect());
-        }
-        if is_key_pressed(KeyCode::M) {
-            // Mirror the selected notes.
-            if let Sel::Notes(v) = self.sel.clone() {
-                self.p.checkpoint();
-                for j in v {
-                    if let Some(n) = self.notes_mut().get_mut(j) {
-                        n.x = -n.x;
-                        if let Some(e) = n.end_x.as_mut() {
-                            *e = -*e;
-                        }
-                    }
-                }
-            }
-        }
-        if is_key_pressed(KeyCode::K) {
-            self.key_selected_target_here();
-        }
-        if !cmd && is_key_pressed(KeyCode::B) {
-            self.tap();
-        }
-        if is_key_pressed(KeyCode::Enter) {
-            self.pending.push(Do::Test);
-        }
-    }
-
-    fn delete_selection(&mut self) {
-        match self.sel.clone() {
-            Sel::Notes(v) if !v.is_empty() => {
-                self.p.checkpoint();
-                let mut v = v;
-                v.sort_unstable();
-                for j in v.into_iter().rev() {
-                    if j < self.notes().len() {
-                        self.notes_mut().remove(j);
-                    }
-                }
-                self.sel = Sel::None;
-            }
-            Sel::Key { target, prop, idx } => {
-                self.p.checkpoint();
-                if let Some(tr) = panels::props_mut(&mut self.p, &target).and_then(|p| p.get_mut(&prop)) {
-                    if idx < tr.keys.len() {
-                        tr.keys.remove(idx);
-                    }
-                }
-                self.sel = Sel::Target(target);
-            }
-            Sel::Target(Target::Layer(id)) => {
-                self.p.checkpoint();
-                self.p.level.doc.layers.retain(|l| l.id != id);
-                self.sel = Sel::None;
-            }
-            Sel::Modulator(i) if i < self.p.level.doc.modulators.len() => {
-                self.p.checkpoint();
-                self.p.level.doc.modulators.remove(i);
-                self.sel = Sel::None;
-            }
-            Sel::Trigger(i) if i < self.p.level.doc.triggers.len() => {
-                self.p.checkpoint();
-                self.p.level.doc.triggers.remove(i);
-                self.sel = Sel::None;
-            }
-            Sel::Word(i) if i < self.p.level.words.len() => {
-                self.p.checkpoint();
-                self.p.level.words.remove(i);
-                self.sel = Sel::None;
-            }
-            _ => {}
-        }
-    }
-
-    /// K: key every animatable prop of the selected target at the playhead (its current value).
-    fn key_selected_target_here(&mut self) {
-        let target = match &self.sel {
-            Sel::Target(t) | Sel::Key { target: t, .. } => t.clone(),
-            _ => return,
-        };
-        let specs = panels::specs_for(&self.p, &target);
-        let t = self.t;
-        self.p.checkpoint();
-        if let Some(props) = panels::props_mut(&mut self.p, &target) {
-            for (name, def, _, _) in specs {
-                let tr = props.entry(name.to_string()).or_insert_with(|| toki_level::doc::Track::constant(def));
-                let v = tr.sample(t);
-                tr.set_key(t, v, toki_level::doc::Ease::OutCubic, 1e-3);
-            }
-        }
-        self.say("KEYED EVERY PROP AT THE PLAYHEAD", TEXT_DIM);
-    }
-
-    // ------------------------------------------------------------ top bar
-
-    fn draw_top(&mut self, ctx: &mut Ctx, r: Rect) {
-        let acc = ctx.stage.accent;
-        draw_rectangle(r.x, r.y, r.w, r.h, alpha(BG0, 0.96));
-        draw_rectangle(r.x, r.y + r.h - 2.0, r.w, 2.0, alpha(LINE, 1.0));
-        let cy = r.y + r.h / 2.0;
-        if ctx.ui.button(&ctx.gfx, "st_back", Rect::new(14.0, cy - 22.0, 110.0, 44.0), "BACK", false) {
-            self.pending.push(Do::Back);
-        }
-        let title = format!("{}  ·  {}", self.p.entry.meta.title.to_uppercase(), self.p.entry.meta.artist.to_uppercase());
-        let title = draw::fit(&ctx.gfx, F::Hero, &title, 28.0, 0.02, 420.0);
-        draw::text_t(&ctx.gfx, F::Hero, &title, 140.0, cy - 6.0, 28.0, 0.02, WHITE, Align::Left);
-        let dirty = if self.p.dirty() { "UNSAVED CHANGES" } else { "SAVED" };
-        draw::text_t(&ctx.gfx, F::UiBold, dirty, 142.0, cy + 18.0, 12.0, 0.24, if self.p.dirty() { AMBER } else { TEXT_DIM }, Align::Left);
-
-        // Difficulty chips.
-        let mut x = 590.0;
-        for d in Difficulty::WITH_ULTRA {
-            if !self.p.level.has[d.index()] && d != Difficulty::Ultra {
-                continue;
-            }
-            let w = draw::measure(&ctx.gfx, F::UiBold, d.name(), 14.0, 0.14) + 30.0;
-            let on = d == self.diff;
-            let label = if d == Difficulty::Ultra && !self.p.level.has[4] { "+ ULTRA" } else { d.name() };
-            if ctx.ui.chip(&ctx.gfx, &format!("st_d{}", d.index()), Rect::new(x, cy - 18.0, w, 36.0), label, on, d.color()) {
-                if d == Difficulty::Ultra && !self.p.level.has[4] {
-                    self.p.checkpoint();
-                    self.p.level.has[4] = true;
-                }
-                self.diff = d;
-                if matches!(self.sel, Sel::Notes(_)) {
-                    self.sel = Sel::None;
-                }
-            }
-            x += w + 8.0;
-        }
-        x += 18.0;
-        // Tools.
-        for (tool, name, key) in [(Tool::Select, "SELECT", "V"), (Tool::Draw, "DRAW", "D")] {
-            let w = 108.0;
-            if ctx.ui.chip(&ctx.gfx, &format!("st_tool{name}"), Rect::new(x, cy - 18.0, w, 36.0), &format!("{name} {key}"), self.tool == tool, acc) {
-                self.tool = tool;
-            }
-            x += w + 8.0;
-        }
-        // Note kind for DRAW (1-8).
-        let kind_name = format!("{} · {}", self.kind + 1, kind_label(KINDS[self.kind]));
-        if ctx.ui.chip(&ctx.gfx, "st_kind", Rect::new(x, cy - 18.0, 160.0, 36.0), &kind_name, false, kind_color(KINDS[self.kind])) {
-            self.kind = (self.kind + 1) % KINDS.len();
-        }
-        x += 168.0;
-        let snap = format!("SNAP 1/{}", self.snap_div() * 4);
-        if ctx.ui.chip(&ctx.gfx, "st_snap", Rect::new(x, cy - 18.0, 130.0, 36.0), &snap, false, acc) {
-            self.snap = (self.snap + 1) % SNAPS.len();
-        }
-
-        // Transport on the right (the clock is in the sequencer).
-        let rx = r.w - 16.0;
-        if ctx.ui.button(&ctx.gfx, "st_save", Rect::new(rx - 120.0, cy - 22.0, 120.0, 44.0), "SAVE", self.p.dirty()) {
-            self.pending.push(Do::Save);
-        }
-        let pl = if self.playing { "PAUSE" } else { "PLAY" };
-        if ctx.ui.button(&ctx.gfx, "st_play", Rect::new(rx - 250.0, cy - 22.0, 120.0, 44.0), pl, false) {
-            self.pending.push(Do::TogglePlay);
-        }
+    fn is_open(&self, key: &'static str, default: bool) -> bool {
+        *self.open.get(key).unwrap_or(&default)
     }
 }
 
-/// QA (`--shot studio`): a song open in the Studio at 0:30 (`TOKI_SHOT_SONG`, `TOKI_SHOT_SEL`
-/// = camera / lyrics / notes / a layer id).
+/// QA (`--shot studio`): a song open in the Studio. Env: TOKI_SHOT_SONG, TOKI_SHOT_START,
+/// TOKI_SHOT_SEL (camera | lyrics | notes | note | <layer id>), TOKI_SHOT_TOOL (select, draw,
+/// path, …), TOKI_SHOT_VIEW (game | top | side), TOKI_SHOT_PANEL (validate | stats | balls |
+/// history), TOKI_SHOT_MENU (file, edit, balls, …), TOKI_SHOT_PALETTE=1 (+ TOKI_SHOT_QUERY),
+/// TOKI_SHOT_HELP=1.
 pub fn debug_studio(ctx: &mut Ctx) -> Box<dyn Scene> {
     let id = std::env::var("TOKI_SHOT_SONG").unwrap_or_else(|_| "rezadead-pretend".into());
     let e = ctx.lib.find(&id).cloned().or_else(|| ctx.lib.songs.iter().find(|s| !s.protected()).cloned()).expect("songs");
     let (buf, _) = crate::audio::decode_file(&e.audio_path()).expect("decode");
     let a = crate::analysis::analyze(&buf, &|_| {});
     let song = Arc::new(LoadedSong { id: e.id.clone(), buffer: Arc::new(buf), analysis: Arc::new(a) });
+    ctx.cache.push(song.clone());
     let mut st = Studio::new(ctx, e, Difficulty::Hard, song);
-    st.t = std::env::var("TOKI_SHOT_START").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
+    let env = |k: &str| std::env::var(k).unwrap_or_default();
+    st.t = env("TOKI_SHOT_START").parse().unwrap_or(30.0);
     st.tl.t0 = st.t - 3.0;
-    st.sel = match std::env::var("TOKI_SHOT_SEL").unwrap_or_default().as_str() {
+    st.sel = match env("TOKI_SHOT_SEL").as_str() {
         "" => Sel::None,
         "camera" => Sel::Target(Target::Camera),
         "lyrics" => Sel::Lyrics,
-        "notes" => {
+        "notes" | "note" => {
             let t = st.t;
-            Sel::Notes(st.notes().iter().enumerate().filter(|(_, n)| n.t > t && n.t < t + 2.0).map(|(i, _)| i).collect())
+            let v: Vec<usize> = st.notes().iter().enumerate().filter(|(_, n)| n.t > t + 0.2 && n.t < t + 1.4).map(|(i, _)| i).collect();
+            Sel::Notes(if env("TOKI_SHOT_SEL") == "note" { v.into_iter().take(1).collect() } else { v })
         }
         id => Sel::Target(Target::Layer(id.to_string())),
     };
+    if let Some(t) = TOOLS.iter().find(|t| t.2.eq_ignore_ascii_case(&env("TOKI_SHOT_TOOL"))) {
+        st.tool = t.0;
+    }
+    st.view.mode = match env("TOKI_SHOT_VIEW").as_str() {
+        "top" => viewport::Mode::Top,
+        "side" => viewport::Mode::Side,
+        _ => viewport::Mode::Game,
+    };
+    match env("TOKI_SHOT_PANEL").as_str() {
+        "validate" => st.right_tab = 1,
+        "stats" => st.right_tab = 2,
+        "balls" => st.left_tab = 1,
+        "history" => st.left_tab = 2,
+        _ => {}
+    }
+    if env("TOKI_SHOT_PALETTE") == "1" {
+        st.palette = Some((env("TOKI_SHOT_QUERY"), 0));
+    }
+    st.help = env("TOKI_SHOT_HELP") == "1";
+    if let Some((i, _)) = commands::MENUS.iter().enumerate().find(|(_, (_, n))| n.eq_ignore_ascii_case(&env("TOKI_SHOT_MENU"))) {
+        st.view.shot_menu = Some(i);
+    }
     Box::new(st)
 }
 
@@ -612,6 +418,21 @@ pub fn kind_label(k: NoteKind) -> &'static str {
     }
 }
 
+/// What each kind does, for tooltips.
+pub fn kind_hint(k: NoteKind) -> &'static str {
+    match k {
+        NoteKind::Tap => "Tap: catch it",
+        NoteKind::Smash => "Smash: catch it and press Space on impact",
+        NoteKind::Chain => "Chain: small droplet in a stream, just be under it",
+        NoteKind::Spike => "Spike: do NOT be under it",
+        NoteKind::Slide => "Slide: lands, then rides the paddle line to its end",
+        NoteKind::Curve => "Curve: a tap whose flight swerves",
+        NoteKind::Prism => "Prism: splits into coloured balls mid-flight",
+        NoteKind::Comet => "Comet: waits beyond the horizon, then streaks in",
+        NoteKind::Eclipse => "Eclipse: the stage goes dark, its corona is the light",
+    }
+}
+
 pub fn kind_color(k: NoteKind) -> Color {
     match k {
         NoteKind::Tap => hex(0xf2f0ff),
@@ -626,83 +447,77 @@ pub fn kind_color(k: NoteKind) -> Color {
     }
 }
 
+/// A ball as the UI shows it: the game's own sprite (assets/balls). Kinds the game tints by
+/// the level's colours get the Studio's colour code for that kind, so they stay apart.
+pub fn draw_ball(g: &crate::gfx::Gfx, k: NoteKind, c: Vec2, size: f32, a: f32) {
+    let tint = if crate::gfx::balls::tintable(k) { kind_color(k) } else { WHITE };
+    draw::ball_icon(g, k, c, size, Color { a, ..tint });
+}
+
 impl Scene for Studio {
     fn name(&self) -> &'static str {
         "studio"
     }
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
-        if let Some((_, _, t)) = &mut self.msg {
-            *t -= ctx.dt;
-            if *t <= 0.0 {
-                self.msg = None;
-            }
-        }
-        self.keys(ctx);
+        self.confirm = (self.confirm - ctx.dt).max(0.0);
+        self.transport_update(ctx);
         self.poll_lyrics();
-        if self.playing {
-            match ctx.audio.music_time() {
-                Some(mt) => self.t = mt,
-                None => self.t += ctx.dt as f64,
-            }
-            if self.t >= self.p.duration() {
-                self.stop(ctx);
-            }
-        }
+        self.keys(ctx);
+        self.view_update(ctx);
         for d in std::mem::take(&mut self.pending) {
             match d {
-                Do::Save => self.save(ctx),
-                Do::TogglePlay => {
-                    if self.playing {
-                        self.stop(ctx);
-                    } else {
-                        self.play(ctx);
-                    }
-                }
+                Do::Cmd(id) => self.run_cmd(ctx, id),
                 Do::Seek(t) => self.seek(ctx, t),
-                Do::Undo => {
-                    if self.p.undo() {
-                        self.say("UNDO", TEXT_DIM);
-                    }
-                }
-                Do::Redo => {
-                    if self.p.redo() {
-                        self.say("REDO", TEXT_DIM);
-                    }
-                }
                 Do::Back => self.back = true,
-                Do::Generate => self.generate(),
-                Do::Test => return Some(self.test_play(ctx)),
-                Do::Export => self.export(ctx),
             }
         }
-        self.confirm = (self.confirm - ctx.dt).max(0.0);
+        if let Some(next) = self.next.take() {
+            return Some(next);
+        }
+        self.autosave_tick(ctx);
         if std::mem::take(&mut self.back) {
             self.stop(ctx);
             if self.p.dirty() {
                 // Leaving keeps the work: save first.
                 self.save(ctx);
             }
+            self.save_meta();
             return Some(Box::new(crate::scenes::editor::EditorHub::new(ctx)));
         }
         None
     }
 
     fn draw_bg(&mut self, ctx: &mut Ctx) {
-        let look = crate::scenes::menu_look(ctx, 3);
-        ctx.stage.draw(&ctx.gfx, &look);
+        clear_background(hex(0x05040b));
+        let l = self.layout(&ctx.gfx);
+        self.view_render(ctx, l.view);
     }
 
     fn draw(&mut self, ctx: &mut Ctx) {
-        let (top, out, pre, ins, seq) = Self::layout(&ctx.gfx);
-        self.draw_preview(ctx, pre);
-        self.draw_timeline(ctx, seq);
-        self.draw_outliner(ctx, out);
-        self.draw_inspector(ctx, ins);
-        self.draw_top(ctx, top);
-        if let Some((m, c, t)) = &self.msg {
-            let g = &ctx.gfx;
-            draw::text_t(g, F::UiBold, m, pre.x + pre.w / 2.0, pre.y + 26.0, 16.0, 0.2, alpha(*c, clamp01(*t / 0.4)), Align::Center);
+        let l = self.layout(&ctx.gfx);
+        // The palette and the shortcut sheet sit over everything: the panels get no pointer.
+        let held = (self.palette.is_some() || self.help).then(|| {
+            let m = ctx.ui.mouse;
+            let input = ctx.ui.take_input();
+            ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+            (input, m)
+        });
+        self.kit.begin(&mut ctx.ui, ctx.stage.accent);
+        self.draw_viewport(ctx, l.view);
+        self.draw_timeline(ctx, l.tl);
+        self.draw_left(ctx, l.left);
+        self.draw_right(ctx, l.right);
+        self.draw_toolbar(ctx, l.tools);
+        self.draw_menubar(ctx, l.menu);
+        self.draw_status(ctx, l.status);
+        self.draw_splitters(ctx, &l);
+        self.kit.end(&mut ctx.ui, &ctx.gfx);
+        if let Some((input, m)) = held {
+            ctx.ui.put_input(input);
+            ctx.ui.mouse = m;
         }
+        self.draw_palette(ctx);
+        self.draw_help(ctx);
     }
 }

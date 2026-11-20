@@ -47,6 +47,14 @@ pub fn display_count(g: &Gfx) -> usize {
     g.fonts.display.len()
 }
 
+/// A ball for UI (pickers, lists, the inspector): the kind's sprite (assets/balls, the game's
+/// own look) filling a `size` x `size` box centred on `center`. `tint`: for the kinds the game
+/// colours (gfx::balls::tintable: tap, chain, slide, curve) the ball colour, e.g. the level's
+/// accent; for the others a multiplier (WHITE = their own colours). `tint.a` is the opacity.
+pub fn ball_icon(g: &Gfx, kind: crate::chart::NoteKind, center: Vec2, size: f32, tint: Color) {
+    super::balls::icon(g, kind, center, size, tint);
+}
+
 /// Width of [`grade`]'s sprite drawn `h` tall.
 pub fn grade_width(g: &Gfx, grade: &str, h: f32) -> f32 {
     g.tex_grades.iter().find(|(k, _)| *k == grade).map(|(_, t)| t.width() * h * 1.12 / t.height()).unwrap_or(h * 0.8)

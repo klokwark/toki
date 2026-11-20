@@ -1,15 +1,17 @@
-//! The Studio's side panels: the outliner (left: the level, lyrics, camera / lane / stage /
-//! post, layers, modulators, triggers) and the inspector (right: whatever is selected).
+//! The Studio's docks. Left: Scene (level, lyrics, camera / lane / stage / post, layers,
+//! modulators, triggers), Balls (searchable list), History (the undo stack). Right: Inspector
+//! (whatever is selected), Validate, Stats.
 //!
-//! Numbers are After Effects style "scrubby" fields: drag sideways to change them (Shift =
-//! fine), right-click resets. The diamond left of a prop keys it at the playhead (filled = a
-//! key here, outlined = animated elsewhere); once a prop has keys, editing it at the playhead
-//! adds or moves a key there. The MOD chip right of a prop assigns a modulator.
+//! Numbers are scrubby fields (drag sideways, Shift fine, double-click to type, right-click
+//! resets). The diamond left of a prop keys it at the playhead (filled = a key here, outlined =
+//! animated elsewhere); once a prop has keys, editing it at the playhead adds or moves a key
+//! there. The MOD chip right of a prop assigns a modulator.
 
+use super::icons::{self, Icon};
+use super::kit::{self, hair, Num, FIELD, HAIR, HAIR_HI, PANEL, PANEL_HI, ROW};
 use super::*;
-use crate::gfx::Gfx;
-use crate::ui::{FieldOpts, Ui};
-use toki_level::doc::{self, Action, Blend, Ease, Layer, LayerKind, LyricMode, ModRef, Modulator, PropSpec, Props, ShapeKind, Source, Space, Track, Trigger, Value, When};
+use crate::ui::id as uid;
+use toki_level::doc::{self, Action, Blend, Ease, LayerKind, LyricMode, ModRef, PropSpec, Props, ShapeKind, Source, Space, Track, Trigger, Value, When};
 
 // ------------------------------------------------------------------ targets
 
@@ -49,6 +51,21 @@ pub fn default_value(p: &Project, t: &Target, prop: &str) -> Value {
     doc::default_of(&specs_for(p, t), prop)
 }
 
+/// Sets a prop the way the inspector and the gizmos do: with keys, it keys at `at` (keeping
+/// that key's ease); without, it changes the base value.
+pub fn set_prop(p: &mut Project, t: &Target, name: &str, v: Value, at: f64) {
+    let def = default_value(p, t, name);
+    if let Some(props) = props_mut(p, t) {
+        let tr = props.entry(name.to_string()).or_insert_with(|| Track::constant(def));
+        if tr.keys.is_empty() {
+            tr.base = v;
+        } else {
+            let ease = tr.key_at(at, 1e-3).map(|k| tr.keys[k].ease).unwrap_or(Ease::OutCubic);
+            tr.set_key(at, v, ease, 1e-3);
+        }
+    }
+}
+
 /// The name a Pulse trigger uses for a target.
 fn target_key(t: &Target) -> String {
     match t {
@@ -70,26 +87,30 @@ fn target_from_key(k: &str) -> Target {
     }
 }
 
-/// Layer kinds the outliner adds, with their names.
-pub const LAYER_KINDS: [(&str, LayerKind); 11] = [
-    ("RECT", LayerKind::Shape(ShapeKind::Rect)),
-    ("ELLIPSE", LayerKind::Shape(ShapeKind::Ellipse)),
-    ("RING", LayerKind::Shape(ShapeKind::Ring)),
-    ("POLYGON", LayerKind::Shape(ShapeKind::Polygon)),
-    ("STAR", LayerKind::Shape(ShapeKind::Star)),
-    ("LINE", LayerKind::Shape(ShapeKind::Line)),
-    ("TEXT", LayerKind::Text),
-    ("IMAGE", LayerKind::Image),
-    ("PARTICLES", LayerKind::Particles),
-    ("SPECTRUM", LayerKind::Spectrum),
-    ("LASERS", LayerKind::Lasers),
+/// Layer kinds, with names and icons.
+pub const LAYER_KINDS: [(&str, LayerKind, Icon); 11] = [
+    ("Rectangle", LayerKind::Shape(ShapeKind::Rect), Icon::Shape),
+    ("Ellipse", LayerKind::Shape(ShapeKind::Ellipse), Icon::Ball),
+    ("Ring", LayerKind::Shape(ShapeKind::Ring), Icon::Ring),
+    ("Polygon", LayerKind::Shape(ShapeKind::Polygon), Icon::Shape),
+    ("Star", LayerKind::Shape(ShapeKind::Star), Icon::Star),
+    ("Line", LayerKind::Shape(ShapeKind::Line), Icon::Minus),
+    ("Text", LayerKind::Text, Icon::Text),
+    ("Picture", LayerKind::Image, Icon::Image),
+    ("Particles", LayerKind::Particles, Icon::Particles),
+    ("Spectrum", LayerKind::Spectrum, Icon::Spectrum),
+    ("Lasers", LayerKind::Lasers, Icon::Laser),
 ];
 
 pub fn kind_name(k: LayerKind) -> &'static str {
-    LAYER_KINDS.iter().find(|(_, x)| *x == k).map(|(n, _)| *n).unwrap_or("LAYER")
+    LAYER_KINDS.iter().find(|(_, x, _)| *x == k).map(|(n, _, _)| *n).unwrap_or("Layer")
 }
 
-const SOURCES: [&str; 12] = ["KICK", "SNARE", "BASS", "ENERGY", "BEAT PHASE", "BAR PHASE", "SECTION", "LFO", "NOISE", "CATCH", "MISS", "WORD"];
+fn kind_icon(k: LayerKind) -> Icon {
+    LAYER_KINDS.iter().find(|(_, x, _)| *x == k).map(|(_, _, i)| *i).unwrap_or(Icon::Layers)
+}
+
+const SOURCES: [&str; 12] = ["Kick", "Snare", "Bass", "Energy", "Beat phase", "Bar phase", "Section progress", "LFO", "Noise", "Catch", "Miss", "Sung word"];
 
 fn source_idx(s: Source) -> usize {
     match s {
@@ -127,9 +148,10 @@ fn source_of(i: usize, old: Source) -> Source {
     }
 }
 
-const WHENS: [&str; 7] = ["AT TIME", "SECTION STARTS", "KICK", "SNARE", "WORD SUNG", "CATCH", "MISS"];
-const ACTIONS: [&str; 5] = ["EFFECT", "CAMERA KICK", "PARTICLE BURST", "PULSE PROP", "FLIP LANE"];
+const WHENS: [&str; 7] = ["At a time", "A section starts", "Kick drum", "Snare drum", "A word is sung", "A ball is caught", "A ball is missed"];
+const ACTIONS: [&str; 5] = ["Effect", "Camera kick", "Particle burst", "Pulse a prop", "Flip the lane"];
 const FXS: [&str; 7] = ["flash", "shockwave", "lasers", "strobe", "confetti", "title", "blackout"];
+const FX_NAMES: [&str; 7] = ["Flash", "Shockwave", "Lasers", "Strobe", "Confetti", "Title card", "Blackout"];
 const SECTION_KEYS: [&str; 7] = ["intro", "calm", "build", "drop", "groove", "break", "outro"];
 
 fn when_idx(w: &When) -> usize {
@@ -154,102 +176,41 @@ fn action_idx(a: &Action) -> usize {
     }
 }
 
-fn trigger_summary(tr: &Trigger) -> String {
+fn trigger_summary(tr: &Trigger) -> (String, String) {
     let w = match &tr.when {
-        When::Time(t) => format!("@{}", fmt_clock(*t)),
-        When::Section(s) => s.to_uppercase(),
-        When::Kick => "KICK".into(),
-        When::Snare => "SNARE".into(),
-        When::Word(w) => format!("\"{w}\""),
-        When::Catch => "CATCH".into(),
-        When::Miss => "MISS".into(),
+        When::Time(t) => format!("At {}", fmt_clock(*t)),
+        When::Section(s) => format!("{} starts", s.to_uppercase()),
+        When::Kick => "Kick".into(),
+        When::Snare => "Snare".into(),
+        When::Word(w) => format!("Word \"{w}\""),
+        When::Catch => "Catch".into(),
+        When::Miss => "Miss".into(),
     };
     let a = match &tr.then {
-        Action::Fx { fx, .. } => fx.to_uppercase(),
-        Action::CameraKick { .. } => "CAM KICK".into(),
-        Action::Burst { .. } => "BURST".into(),
-        Action::Pulse { prop, .. } => format!("PULSE {}", prop.to_uppercase()),
-        Action::Flip { .. } => "FLIP".into(),
+        Action::Fx { fx, .. } => FXS.iter().position(|f| f == fx).map(|i| FX_NAMES[i].to_string()).unwrap_or_else(|| fx.clone()),
+        Action::CameraKick { .. } => "Camera kick".into(),
+        Action::Burst { .. } => "Burst".into(),
+        Action::Pulse { prop, .. } => format!("Pulse {prop}"),
+        Action::Flip { .. } => "Flip".into(),
     };
-    format!("{w}  >  {a}")
+    (w, a)
 }
 
-// ------------------------------------------------------------------ widgets
-
-fn shift_down() -> bool {
-    is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift)
-}
-
-fn fmt_num(v: f32, range: f32) -> String {
-    if range >= 100.0 {
-        format!("{v:.1}")
-    } else if range >= 4.0 {
-        format!("{v:.2}")
-    } else {
-        format!("{v:.3}")
-    }
-}
-
-/// A scrubby number: drag sideways (Shift = fine), right-click resets to `def`.
-#[allow(clippy::too_many_arguments)]
-fn scrub(ui: &mut Ui, g: &Gfx, grab: &mut f32, key: &str, r: Rect, label: &str, v: &mut f32, (min, max, per_px, def): (f32, f32, f32, f32), acc: Color) -> bool {
-    let id = crate::ui::id(key);
-    let over = ui.hover(r);
-    let old = *v;
-    if over && ui.pressed && !ui.consumed {
-        ui.consumed = true;
-        ui.active = id;
-        *grab = ui.mouse.x;
-    }
-    let on = ui.active == id && ui.down;
-    if on {
-        let dx = ui.mouse.x - *grab;
-        *grab = ui.mouse.x;
-        *v += dx * per_px * if shift_down() { 0.1 } else { 1.0 };
-    }
-    if over && ui.rpressed {
-        *v = def;
-    }
-    *v = v.clamp(min, max);
-    draw_rectangle(r.x, r.y, r.w, r.h, alpha(if on { BG2 } else { BG1 }, if over || on { 0.95 } else { 0.7 }));
-    let k = clamp01((*v - min) / (max - min).max(1e-6));
-    let (a, b) = if min < 0.0 && max > 0.0 {
-        let z = clamp01(-min / (max - min));
-        (z.min(k), z.max(k))
-    } else {
-        (0.0, k)
-    };
-    draw_rectangle(r.x + r.w * a, r.y + r.h - 3.0, (r.w * (b - a)).max(1.0), 3.0, alpha(acc, if on { 1.0 } else { 0.7 }));
-    if !label.is_empty() {
-        draw::text_t(g, F::UiSemi, label, r.x + 8.0, r.y + r.h / 2.0, 13.0, 0.08, TEXT_DIM, Align::Left);
-    }
-    let x = if label.is_empty() { r.x + r.w / 2.0 } else { r.x + r.w - 8.0 };
-    draw::text_t(g, F::Mono, &fmt_num(*v, max - min), x, r.y + r.h / 2.0, 14.0, 0.0, if on { WHITE } else { TEXT }, if label.is_empty() { Align::Center } else { Align::Right });
-    if on || over {
-        ui.hot = id;
-    }
-    (*v - old).abs() > 1e-7
-}
-
-/// A section title in a panel.
-fn heading(g: &Gfx, r: Rect, text: &str, col: Color) {
-    draw::text_t(g, F::UiBold, text, r.x + 2.0, r.y + r.h / 2.0 + 2.0, 13.0, 0.28, col, Align::Left);
-    draw_rectangle(r.x, r.y + r.h - 2.0, r.w, 1.0, alpha(LINE, 0.8));
-}
+// ------------------------------------------------------------------ layout helper
 
 /// A column of rows with scrolling: rows outside the panel aren't drawn or clickable.
 pub(super) struct Col {
-    x: f32,
-    y: f32,
-    w: f32,
-    top: f32,
-    bottom: f32,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub top: f32,
+    pub bottom: f32,
 }
 
 impl Col {
     pub(super) fn next(&mut self, h: f32) -> Option<Rect> {
         let r = Rect::new(self.x, self.y, self.w, h);
-        self.y += h + 6.0;
+        self.y += h + 4.0;
         (r.y >= self.top && r.y + r.h <= self.bottom).then_some(r)
     }
     pub(super) fn gap(&mut self, h: f32) {
@@ -257,231 +218,447 @@ impl Col {
     }
 }
 
-/// A selectable list row; returns true when clicked.
-fn list_row(ui: &mut Ui, g: &Gfx, r: Rect, label: &str, sub: &str, selected: bool, col: Color) -> bool {
+/// A selectable list row; returns (clicked, right-clicked).
+#[allow(clippy::too_many_arguments)]
+fn list_row(ui: &mut crate::ui::Ui, g: &crate::gfx::Gfx, r: Rect, icon: Option<Icon>, label: &str, sub: &str, selected: bool, acc: Color) -> (bool, bool) {
     let over = ui.hover(r);
     let clicked = over && ui.pressed && !ui.consumed;
+    let rclicked = over && ui.rpressed;
     if clicked {
         ui.consumed = true;
-        ui.sounds.push(Sfx::UiToggle);
     }
-    draw_rectangle(r.x, r.y, r.w, r.h, alpha(if selected { col } else { BG1 }, if selected { 0.28 } else if over { 0.9 } else { 0.55 }));
     if selected {
-        draw_rectangle(r.x, r.y, 3.0, r.h, col);
+        draw_rectangle(r.x, r.y, r.w, r.h, alpha(acc, 0.22));
+        draw_rectangle(r.x, r.y, 2.0, r.h, acc);
+    } else if over {
+        draw_rectangle(r.x, r.y, r.w, r.h, PANEL_HI);
     }
-    let lab = draw::fit(g, F::UiBold, label, 14.0, 0.06, r.w - 110.0);
-    draw::text_t(g, F::UiBold, &lab, r.x + 14.0, r.y + r.h / 2.0, 14.0, 0.06, if selected { WHITE } else { TEXT }, Align::Left);
+    let mut x = r.x + 10.0;
+    if let Some(i) = icon {
+        icons::draw(i, vec2(x + 7.0, r.y + r.h / 2.0), 15.0, if selected { brighten(acc, 0.3) } else { TEXT_DIM });
+        x += 22.0;
+    }
+    let sub_w = if sub.is_empty() { 0.0 } else { draw::measure(g, F::Ui, sub, 12.0, 0.0) + 14.0 };
+    let lab = draw::fit(g, F::UiSemi, label, 14.0, 0.02, r.x + r.w - x - sub_w - 6.0);
+    draw::text_t(g, F::UiSemi, &lab, x, r.y + r.h / 2.0 + 1.0, 14.0, 0.02, if selected { WHITE } else { TEXT }, Align::Left);
     if !sub.is_empty() {
-        draw::text_t(g, F::UiSemi, sub, r.x + r.w - 10.0, r.y + r.h / 2.0, 11.0, 0.16, TEXT_FAINT, Align::Right);
+        draw::text_t(g, F::Ui, sub, r.x + r.w - 8.0, r.y + r.h / 2.0 + 1.0, 12.0, 0.0, TEXT_FAINT, Align::Right);
     }
-    clicked
+    (clicked, rclicked)
 }
 
-/// Layer visibility: a dot that is filled while the layer shows.
-fn eye(ui: &mut Ui, r: Rect, on: bool, col: Color) -> bool {
-    let over = ui.hover(r);
-    let clicked = over && ui.pressed && !ui.consumed;
-    if clicked {
-        ui.consumed = true;
-        ui.sounds.push(Sfx::UiToggle);
-    }
-    let c = vec2(r.x + r.w / 2.0, r.y + r.h / 2.0);
-    draw_circle_lines(c.x, c.y, 7.0, 1.5, alpha(if on { col } else { TEXT_FAINT }, if over { 1.0 } else { 0.8 }));
-    if on {
-        draw_circle(c.x, c.y, 4.0, col);
-    }
-    clicked
-}
-
-/// A small square button (icons, +, arrows).
-fn mini(ui: &mut Ui, g: &Gfx, r: Rect, label: &str, col: Color) -> bool {
-    let over = ui.hover(r);
-    let clicked = over && ui.pressed && !ui.consumed;
-    if clicked {
-        ui.consumed = true;
-        ui.sounds.push(Sfx::UiToggle);
-    }
-    draw_rectangle(r.x, r.y, r.w, r.h, alpha(if over { BG2 } else { BG1 }, 0.95));
-    draw_rectangle_lines(r.x, r.y, r.w, r.h, 1.0, alpha(col, if over { 0.9 } else { 0.4 }));
-    draw::text_t(g, F::UiBold, label, r.x + r.w / 2.0, r.y + r.h / 2.0, (r.h * 0.5).min(14.0), 0.06, col, Align::Center);
-    clicked
-}
-
-// ------------------------------------------------------------------ outliner
+const LAYER_MENU: &str = "outliner_add_layer";
+const ROW_MENU: &str = "outliner_row_menu";
 
 impl Studio {
-    /// Undo step per click / drag in a panel (dropped when nothing changed).
-    fn panel_checkpoint(&mut self, ctx: &Ctx, r: Rect) {
+    /// One undo step per click / drag in a dock (dropped when nothing changed).
+    fn dock_checkpoint(&mut self, ctx: &Ctx, r: Rect) {
         if (ctx.ui.pressed || ctx.ui.rpressed) && r.contains(ctx.ui.mouse) && !ctx.ui.consumed {
             self.p.checkpoint();
         }
     }
 
-    pub(super) fn draw_outliner(&mut self, ctx: &mut Ctx, area: Rect) {
-        let acc = ctx.stage.accent;
-        draw_rectangle(area.x, area.y, area.w, area.h, alpha(hex(0x0a0818), 0.96));
-        draw_rectangle(area.x + area.w - 2.0, area.y, 2.0, area.h, LINE);
-        self.panel_checkpoint(ctx, area);
-        if area.contains(ctx.ui.mouse) && ctx.ui.wheel != 0.0 {
-            self.out_scroll = (self.out_scroll - ctx.ui.wheel * 40.0).max(0.0);
-        }
-        let mut c = Col { x: area.x + 12.0, y: area.y + 12.0 - self.out_scroll, w: area.w - 26.0, top: area.y + 4.0, bottom: area.y + area.h - 4.0 };
-        let g = &ctx.gfx;
-        let ui = &mut ctx.ui;
+    // ============================================================== left dock
 
-        if let Some(r) = c.next(26.0) {
-            heading(g, r, "LEVEL", TEXT_DIM);
+    pub(super) fn draw_left(&mut self, ctx: &mut Ctx, r: Rect) {
+        kit::panel(r);
+        let tabs = Rect::new(r.x, r.y, r.w, 36.0);
+        draw_rectangle(tabs.x, tabs.y, tabs.w, tabs.h, kit::PANEL_HEAD);
+        let mut t = self.left_tab;
+        if self.kit.tabs(&mut ctx.ui, &ctx.gfx, "left_tabs", tabs, &[(Icon::Layers, "SCENE"), (Icon::Ball, "BALLS"), (Icon::History, "HISTORY")], &mut t) {
+            self.left_tab = t;
+            self.out_scroll = 0.0;
         }
-        if let Some(r) = c.next(34.0) {
-            if list_row(ui, g, r, "TIMING & CHARTS", "BPM", self.sel == Sel::None, acc) {
-                self.sel = Sel::None;
+        let body = Rect::new(r.x, tabs.y + tabs.h, r.w, r.h - tabs.h);
+        if self.left_tab == 0 {
+            self.dock_checkpoint(ctx, body);
+        }
+        match self.left_tab {
+            0 => self.draw_outliner(ctx, body),
+            1 => self.draw_ball_list(ctx, body),
+            _ => self.draw_history(ctx, body),
+        }
+    }
+
+    fn draw_outliner(&mut self, ctx: &mut Ctx, area: Rect) {
+        let acc = ctx.stage.accent;
+        // Menus picked last frame.
+        if let Some(i) = self.kit.menu_pick(uid(LAYER_MENU)) {
+            if let Some((_, k, _)) = LAYER_KINDS.get(i as usize) {
+                self.add_layer(*k);
             }
         }
-        if let Some(r) = c.next(34.0) {
-            let n = self.p.level.words.len();
-            if list_row(ui, g, r, "LYRICS", &format!("{n} WORDS"), self.sel == Sel::Lyrics, acc) {
-                self.sel = Sel::Lyrics;
+        if let Some(i) = self.kit.menu_pick(uid(ROW_MENU)) {
+            self.row_menu_action(i);
+        }
+        let mut c = Col { x: area.x + 8.0, y: area.y + 8.0 - self.out_scroll, w: area.w - 18.0, top: area.y + 2.0, bottom: area.y + area.h - 2.0 };
+        // LEVEL
+        let mut open = self.is_open("o_level", true);
+        if let Some(r) = c.next(26.0) {
+            if self.kit.section(&mut ctx.ui, &ctx.gfx, "o_level", r, "LEVEL", &mut open) {
+                self.open.insert("o_level", open);
             }
         }
-        c.gap(8.0);
-        if let Some(r) = c.next(26.0) {
-            heading(g, r, "SCENE", TEXT_DIM);
-        }
-        for (t, sub) in [(Target::Camera, "VIEW"), (Target::Lane, "TRACK"), (Target::Stage, "BACKDROP"), (Target::Post, "SHADERS")] {
-            if let Some(r) = c.next(34.0) {
-                let on = matches!(&self.sel, Sel::Target(x) | Sel::Key { target: x, .. } if *x == t);
-                let animated = props(&self.p, &t).is_some_and(|p| p.values().any(|tr| !tr.keys.is_empty()));
-                let sub = if animated { "ANIMATED" } else { sub };
-                if list_row(ui, g, r, &t.label(&self.p), sub, on, acc) {
-                    self.sel = Sel::Target(t);
+        if open {
+            if let Some(r) = c.next(ROW) {
+                let (cl, _) = list_row(&mut ctx.ui, &ctx.gfx, r, Some(Icon::Gear), "Timing & charts", &format!("{:.0} BPM", self.p.level.bpm), self.sel == Sel::None, acc);
+                if cl {
+                    self.sel = Sel::None;
+                    self.right_tab = 0;
+                }
+            }
+            if let Some(r) = c.next(ROW) {
+                let (cl, _) = list_row(&mut ctx.ui, &ctx.gfx, r, Some(Icon::Mic), "Lyrics", &format!("{} words", self.p.level.words.len()), self.sel == Sel::Lyrics, acc);
+                if cl {
+                    self.sel = Sel::Lyrics;
+                    self.right_tab = 0;
                 }
             }
         }
-        c.gap(8.0);
-
-        // Layers, front first (the document draws them last to first).
+        c.gap(6.0);
+        // SCENE
+        let mut open = self.is_open("o_scene", true);
         if let Some(r) = c.next(26.0) {
-            heading(g, r, "LAYERS", TEXT_DIM);
-            if mini(ui, g, Rect::new(r.x + r.w - 60.0, r.y, 60.0, 22.0), if self.add_open { "CLOSE" } else { "+ ADD" }, acc) {
-                self.add_open = !self.add_open;
+            if self.kit.section(&mut ctx.ui, &ctx.gfx, "o_scene", r, "SCENE", &mut open) {
+                self.open.insert("o_scene", open);
             }
         }
-        if self.add_open {
-            for row in LAYER_KINDS.chunks(3) {
-                if let Some(r) = c.next(28.0) {
-                    let w = (r.w - 12.0) / 3.0;
-                    for (i, (name, kind)) in row.iter().enumerate() {
-                        if mini(ui, g, Rect::new(r.x + i as f32 * (w + 6.0), r.y, w, r.h), name, TEXT) {
-                            self.add_layer(*kind);
-                        }
+        if open {
+            for (t, icon, sub) in [(Target::Camera, Icon::Camera, "view"), (Target::Lane, Icon::Lane, "track"), (Target::Stage, Icon::Stage, "backdrop"), (Target::Post, Icon::Post, "shaders")] {
+                if let Some(r) = c.next(ROW) {
+                    let on = matches!(&self.sel, Sel::Target(x) | Sel::Key { target: x, .. } if *x == t);
+                    let animated = props(&self.p, &t).is_some_and(|p| p.values().any(|tr| !tr.keys.is_empty()));
+                    let label = t.label(&self.p);
+                    let label = format!("{}{}", &label[..1], label[1..].to_lowercase());
+                    let (cl, _) = list_row(&mut ctx.ui, &ctx.gfx, r, Some(icon), &label, if animated { "animated" } else { sub }, on, acc);
+                    if animated {
+                        draw::diamond(vec2(r.x + r.w - 72.0, r.y + r.h / 2.0), 3.5, acc);
+                    }
+                    if cl {
+                        self.sel = Sel::Target(t);
+                        self.right_tab = 0;
                     }
                 }
             }
         }
-        let n = self.p.level.doc.layers.len();
-        if n == 0 {
-            if let Some(r) = c.next(22.0) {
-                draw::text_t(g, F::Ui, "No layers yet: + ADD", r.x + 4.0, r.y + 11.0, 13.0, 0.0, TEXT_FAINT, Align::Left);
-            }
-        }
-        let mut swap: Option<(usize, usize)> = None;
-        for i in (0..n).rev() {
-            let Some(r) = c.next(34.0) else { continue };
-            let l = &self.p.level.doc.layers[i];
-            let t = Target::Layer(l.id.clone());
-            let on = matches!(&self.sel, Sel::Target(x) | Sel::Key { target: x, .. } if *x == t);
-            let name = if l.name.is_empty() { l.id.to_uppercase() } else { l.name.to_uppercase() };
-            let hidden = l.hidden;
-            let kind = kind_name(l.kind);
-            let row = Rect::new(r.x + 30.0, r.y, r.w - 30.0, r.h);
-            if list_row(ui, g, row, &name, kind, on, acc) {
-                self.sel = Sel::Target(t);
-            }
-            if eye(ui, Rect::new(r.x, r.y + 5.0, 24.0, 24.0), !hidden, acc) {
-                if let Some(l) = self.p.level.doc.layers.get_mut(i) {
-                    l.hidden = !l.hidden;
-                }
-            }
-            if on {
-                // Reorder: up = towards the front.
-                if i + 1 < n && mini(ui, g, Rect::new(row.x + row.w - 150.0, r.y + 6.0, 32.0, 22.0), "UP", TEXT) {
-                    swap = Some((i, i + 1));
-                }
-                if i > 0 && mini(ui, g, Rect::new(row.x + row.w - 114.0, r.y + 6.0, 32.0, 22.0), "DN", TEXT) {
-                    swap = Some((i, i - 1));
-                }
-            }
-        }
-        if let Some((a, b)) = swap {
-            self.p.level.doc.layers.swap(a, b);
-        }
-        c.gap(8.0);
-
+        c.gap(6.0);
+        // LAYERS
+        let mut open = self.is_open("o_layers", true);
         if let Some(r) = c.next(26.0) {
-            heading(g, r, "MODULATORS", TEXT_DIM);
-            if mini(ui, g, Rect::new(r.x + r.w - 60.0, r.y, 60.0, 22.0), "+ ADD", acc) {
-                let id = (1..).map(|i| format!("m{i}")).find(|id| !self.p.level.doc.modulators.iter().any(|m| m.id == *id)).unwrap_or_default();
-                self.p.level.doc.modulators.push(Modulator { id, source: Source::Kick, attack: 0.0, decay: 0.25 });
-                self.sel = Sel::Modulator(self.p.level.doc.modulators.len() - 1);
+            let n = self.p.level.doc.layers.len();
+            if self.kit.section(&mut ctx.ui, &ctx.gfx, "o_layers", Rect::new(r.x, r.y, r.w - 30.0, r.h), &format!("LAYERS  {n}"), &mut open) {
+                self.open.insert("o_layers", open);
+            }
+            if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, "o_add_layer", Rect::new(r.x + r.w - 26.0, r.y, 26.0, 26.0), Icon::Plus, "Add a layer", "", false, true) {
+                let items = LAYER_KINDS.iter().enumerate().map(|(i, (n, _, ic))| kit::MenuItem::new(i as u32, *n).icon(*ic)).collect();
+                self.kit.open_menu(uid(LAYER_MENU), vec2(r.x + r.w - 26.0, r.y + r.h), items);
             }
         }
-        for i in 0..self.p.level.doc.modulators.len() {
-            let Some(r) = c.next(34.0) else { continue };
-            let m = &self.p.level.doc.modulators[i];
-            let label = m.id.to_uppercase();
-            let sub = SOURCES[source_idx(m.source)];
-            if list_row(ui, g, r, &label, sub, self.sel == Sel::Modulator(i), IRIS) {
-                self.sel = Sel::Modulator(i);
+        if open {
+            let n = self.p.level.doc.layers.len();
+            if n == 0 {
+                if let Some(r) = c.next(22.0) {
+                    draw::text_t(&ctx.gfx, F::Ui, "No layers yet. + adds one.", r.x + 10.0, r.y + 11.0, 13.0, 0.0, TEXT_FAINT, Align::Left);
+                }
+            }
+            // Front first (the document draws them last to first). Drag a row to reorder.
+            let mut drop_at: Option<(usize, usize)> = None;
+            for i in (0..n).rev() {
+                let Some(r) = c.next(ROW) else { continue };
+                let l = self.p.level.doc.layers[i].clone();
+                let t = Target::Layer(l.id.clone());
+                let on = matches!(&self.sel, Sel::Target(x) | Sel::Key { target: x, .. } if *x == t);
+                let name = if l.name.is_empty() { l.id.clone() } else { l.name.clone() };
+                let row = Rect::new(r.x + 24.0, r.y, r.w - 24.0, r.h);
+                let sub = match l.space {
+                    Space::Screen => "screen",
+                    Space::Backdrop => "backdrop",
+                    Space::World => "world",
+                };
+                let (cl, rcl) = list_row(&mut ctx.ui, &ctx.gfx, row, Some(kind_icon(l.kind)), &name, sub, on, acc);
+                if l.hidden {
+                    draw_rectangle(row.x, row.y, row.w, row.h, alpha(PANEL, 0.5));
+                }
+                if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, &format!("o_eye_{}", l.id), Rect::new(r.x, r.y + 2.0, 22.0, r.h - 4.0), if l.hidden { Icon::EyeOff } else { Icon::Eye }, if l.hidden { "Show layer" } else { "Hide layer" }, "", false, true) {
+                    if let Some(m) = self.p.level.doc.layers.get_mut(i) {
+                        m.hidden = !m.hidden;
+                    }
+                }
+                if cl {
+                    self.sel = Sel::Target(t.clone());
+                    self.right_tab = 0;
+                    self.view.reorder = Some((i, ctx.ui.mouse.y));
+                }
+                if rcl {
+                    self.sel = Sel::Target(t.clone());
+                    let items = vec![
+                        kit::MenuItem::new(0, "Duplicate").icon(Icon::Duplicate),
+                        kit::MenuItem::new(1, "Move forward").icon(Icon::Up).enabled(i + 1 < n),
+                        kit::MenuItem::new(2, "Move backward").icon(Icon::Down).enabled(i > 0),
+                        kit::MenuItem::new(3, if l.hidden { "Show" } else { "Hide" }).icon(Icon::Eye),
+                        kit::MenuItem::new(4, "Key every prop here").icon(Icon::Key).keys("K"),
+                        kit::MenuItem::new(5, "Delete").icon(Icon::Trash).keys("Delete").sep(),
+                    ];
+                    self.kit.open_menu(uid(ROW_MENU), ctx.ui.mouse, items);
+                }
+                if let Some((from, y0)) = self.view.reorder {
+                    let m = ctx.ui.mouse;
+                    if (m.y - y0).abs() > 6.0 && from != i && m.y >= r.y && m.y < r.y + r.h {
+                        if ctx.ui.down {
+                            draw_rectangle(r.x, r.y - 2.0, r.w, 2.0, acc);
+                        } else {
+                            drop_at = Some((from, i));
+                        }
+                    }
+                }
+            }
+            if !ctx.ui.down {
+                if let Some((from, to)) = drop_at {
+                    self.p.checkpoint_named("Reorder layers");
+                    let l = self.p.level.doc.layers.remove(from);
+                    self.p.level.doc.layers.insert(to.min(self.p.level.doc.layers.len()), l);
+                }
+                self.view.reorder = None;
             }
         }
-        c.gap(8.0);
-
+        c.gap(6.0);
+        // MODULATORS
+        let mut open = self.is_open("o_mods", true);
         if let Some(r) = c.next(26.0) {
-            heading(g, r, "TRIGGERS", TEXT_DIM);
-            if mini(ui, g, Rect::new(r.x + r.w - 60.0, r.y, 60.0, 22.0), "+ ADD", acc) {
-                self.p.level.doc.triggers.push(Trigger { when: When::Kick, then: Action::CameraKick { shake: 6.0, zoom: 0.03 }, from: None, until: None, difficulties: Vec::new() });
-                self.sel = Sel::Trigger(self.p.level.doc.triggers.len() - 1);
+            if self.kit.section(&mut ctx.ui, &ctx.gfx, "o_mods", Rect::new(r.x, r.y, r.w - 30.0, r.h), &format!("MODULATORS  {}", self.p.level.doc.modulators.len()), &mut open) {
+                self.open.insert("o_mods", open);
+            }
+            if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, "o_add_mod", Rect::new(r.x + r.w - 26.0, r.y, 26.0, 26.0), Icon::Plus, "Add a modulator (a signal from the music that can drive any prop)", "", false, true) {
+                self.pending.push(Do::Cmd("add_mod"));
             }
         }
-        for i in 0..self.p.level.doc.triggers.len() {
-            let Some(r) = c.next(34.0) else { continue };
-            let label = trigger_summary(&self.p.level.doc.triggers[i]);
-            if list_row(ui, g, r, &label, "", self.sel == Sel::Trigger(i), AMBER) {
-                self.sel = Sel::Trigger(i);
+        if open {
+            for i in 0..self.p.level.doc.modulators.len() {
+                let Some(r) = c.next(ROW) else { continue };
+                let m = &self.p.level.doc.modulators[i];
+                let label = m.id.clone();
+                let sub = SOURCES[source_idx(m.source)];
+                let (cl, _) = list_row(&mut ctx.ui, &ctx.gfx, r, Some(Icon::Sine), &label, sub, self.sel == Sel::Modulator(i), IRIS);
+                if cl {
+                    self.sel = Sel::Modulator(i);
+                    self.right_tab = 0;
+                }
             }
         }
-        // Clamp the scroll to the content.
-        let content = c.y + self.out_scroll - area.y;
-        self.out_scroll = self.out_scroll.min((content - area.h + 20.0).max(0.0));
+        c.gap(6.0);
+        // TRIGGERS
+        let mut open = self.is_open("o_trig", true);
+        if let Some(r) = c.next(26.0) {
+            if self.kit.section(&mut ctx.ui, &ctx.gfx, "o_trig", Rect::new(r.x, r.y, r.w - 30.0, r.h), &format!("TRIGGERS  {}", self.p.level.doc.triggers.len()), &mut open) {
+                self.open.insert("o_trig", open);
+            }
+            if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, "o_add_trig", Rect::new(r.x + r.w - 26.0, r.y, 26.0, 26.0), Icon::Plus, "Add a trigger (when something happens, do something)", "", false, true) {
+                self.pending.push(Do::Cmd("add_trigger"));
+            }
+        }
+        if open {
+            for i in 0..self.p.level.doc.triggers.len() {
+                let Some(r) = c.next(ROW) else { continue };
+                let (w, a) = trigger_summary(&self.p.level.doc.triggers[i]);
+                let (cl, _) = list_row(&mut ctx.ui, &ctx.gfx, r, Some(Icon::Bolt), &w, &a, self.sel == Sel::Trigger(i), AMBER);
+                if cl {
+                    self.sel = Sel::Trigger(i);
+                    self.right_tab = 0;
+                }
+            }
+        }
+        let content = c.y + self.out_scroll - area.y + 10.0;
+        self.kit.scroll(&mut ctx.ui, area, &mut self.out_scroll, content);
     }
 
-    fn add_layer(&mut self, kind: LayerKind) {
-        let id = self.p.level.doc.new_id();
-        let count = self.p.level.doc.layers.iter().filter(|l| l.kind == kind).count() + 1;
-        let mut l = Layer { id: id.clone(), name: format!("{} {count}", kind_name(kind)), kind, ..Layer::default() };
-        match kind {
-            LayerKind::Text => l.text = "TEXT".into(),
-            LayerKind::Shape(ShapeKind::Line) => {
-                l.props.insert("h".into(), Track::constant(Value::F(6.0)));
+    fn row_menu_action(&mut self, i: u32) {
+        let Sel::Target(Target::Layer(id)) = self.sel.clone() else { return };
+        let Some(idx) = self.p.level.doc.layers.iter().position(|l| l.id == id) else { return };
+        match i {
+            0 => {
+                self.p.checkpoint_named("Duplicate layer");
+                let mut copy = self.p.level.doc.layers[idx].clone();
+                copy.id = self.p.level.doc.new_id();
+                copy.name = format!("{} copy", copy.name);
+                let nid = copy.id.clone();
+                self.p.level.doc.layers.insert(idx + 1, copy);
+                self.sel = Sel::Target(Target::Layer(nid));
             }
-            LayerKind::Particles | LayerKind::Lasers => l.blend = Blend::Add,
+            1 if idx + 1 < self.p.level.doc.layers.len() => {
+                self.p.checkpoint_named("Reorder layers");
+                self.p.level.doc.layers.swap(idx, idx + 1);
+            }
+            2 if idx > 0 => {
+                self.p.checkpoint_named("Reorder layers");
+                self.p.level.doc.layers.swap(idx, idx - 1);
+            }
+            3 => {
+                self.p.checkpoint_named("Layer visibility");
+                let l = &mut self.p.level.doc.layers[idx];
+                l.hidden = !l.hidden;
+            }
+            4 => self.key_selected_target_here(),
+            5 => self.delete_selection(),
             _ => {}
         }
-        self.p.level.doc.layers.push(l);
-        self.sel = Sel::Target(Target::Layer(id));
-        self.add_open = false;
     }
 
-    // -------------------------------------------------------------- inspector
-
-    pub(super) fn draw_inspector(&mut self, ctx: &mut Ctx, area: Rect) {
-        draw_rectangle(area.x, area.y, area.w, area.h, alpha(hex(0x0a0818), 0.96));
-        draw_rectangle(area.x, area.y, 2.0, area.h, LINE);
-        self.panel_checkpoint(ctx, area);
-        if area.contains(ctx.ui.mouse) && ctx.ui.wheel != 0.0 {
-            self.ins_scroll = (self.ins_scroll - ctx.ui.wheel * 40.0).max(0.0);
+    fn draw_ball_list(&mut self, ctx: &mut Ctx, area: Rect) {
+        let acc = ctx.stage.accent;
+        let sr = Rect::new(area.x + 8.0, area.y + 8.0, area.w - 16.0, 28.0);
+        let mut q = std::mem::take(&mut self.view.ball_query);
+        self.kit.text(&mut ctx.ui, &ctx.gfx, "balls_search", sr, "", &mut q, "Filter: kind, bar 12, path, speed");
+        icons::draw(Icon::Search, vec2(sr.x + sr.w - 14.0, sr.y + sr.h / 2.0), 13.0, TEXT_FAINT);
+        let ql = q.to_lowercase();
+        self.view.ball_query = q;
+        let notes = self.notes().clone();
+        let matches: Vec<usize> = notes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| {
+                if ql.is_empty() {
+                    return true;
+                }
+                let (bar, _, _) = self.p.bar_beat(n.t + 1e-6);
+                let mut tags = format!("{} bar {bar} ", kind_label(n.kind).to_lowercase());
+                if n.from.is_some() || n.curve.is_some() || n.swing.is_some() || n.bank.is_some() || n.arc.is_some() {
+                    tags.push_str(" path");
+                }
+                if n.speed.is_some() {
+                    tags.push_str(" speed");
+                }
+                ql.split_whitespace().all(|w| tags.contains(w))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let head = Rect::new(area.x + 8.0, sr.y + sr.h + 8.0, area.w - 16.0, 18.0);
+        draw::text_t(&ctx.gfx, F::UiBold, &format!("{} OF {} BALLS  ·  {}", matches.len(), notes.len(), self.diff.name()), head.x + 2.0, head.y + 9.0, 11.0, 0.18, TEXT_DIM, Align::Left);
+        let list = Rect::new(area.x, head.y + head.h + 4.0, area.w, area.y + area.h - head.y - head.h - 4.0);
+        let row = 26.0;
+        let content = matches.len() as f32 * row;
+        self.kit.scroll(&mut ctx.ui, list, &mut self.view.ball_scroll, content);
+        let first = (self.view.ball_scroll / row) as usize;
+        let sel = self.sel_notes();
+        let mut clicked: Option<usize> = None;
+        for (k, &i) in matches.iter().enumerate().skip(first) {
+            let y = list.y + k as f32 * row - self.view.ball_scroll;
+            if y + row > list.y + list.h {
+                break;
+            }
+            let r = Rect::new(list.x + 6.0, y, list.w - 16.0, row - 2.0);
+            let n = &notes[i];
+            let on = sel.binary_search(&i).is_ok();
+            let over = ctx.ui.hover(r);
+            if on {
+                draw_rectangle(r.x, r.y, r.w, r.h, alpha(acc, 0.22));
+            } else if over {
+                draw_rectangle(r.x, r.y, r.w, r.h, PANEL_HI);
+            }
+            draw_ball(&ctx.gfx, n.kind, vec2(r.x + 12.0, r.y + r.h / 2.0), 14.0, 1.0);
+            let (bar, beat, _) = self.p.bar_beat(n.t + 1e-6);
+            draw::text_t(&ctx.gfx, F::Mono, &fmt_clock(n.t), r.x + 26.0, r.y + r.h / 2.0 + 1.0, 13.0, 0.0, TEXT, Align::Left);
+            draw::text_t(&ctx.gfx, F::Mono, &format!("{bar}.{beat}"), r.x + 104.0, r.y + r.h / 2.0 + 1.0, 12.0, 0.0, TEXT_DIM, Align::Left);
+            draw::text_t(&ctx.gfx, F::Mono, &format!("{:+.2}", n.x), r.x + 156.0, r.y + r.h / 2.0 + 1.0, 12.0, 0.0, TEXT_DIM, Align::Left);
+            let mut bx = r.x + r.w - 6.0;
+            if let Some(s) = n.speed {
+                let t = format!("{s:.1}x");
+                draw::text_t(&ctx.gfx, F::Mono, &t, bx, r.y + r.h / 2.0 + 1.0, 11.0, 0.0, AMBER, Align::Right);
+                bx -= draw::measure(&ctx.gfx, F::Mono, &t, 11.0, 0.0) + 8.0;
+            }
+            if n.from.is_some() || n.curve.is_some() || n.swing.is_some() || n.bank.is_some() || n.arc.is_some() {
+                icons::draw(Icon::Path, vec2(bx - 7.0, r.y + r.h / 2.0), 13.0, CYAN);
+            }
+            if over && ctx.ui.pressed && !ctx.ui.consumed {
+                ctx.ui.consumed = true;
+                clicked = Some(i);
+            }
         }
-        let mut c = Col { x: area.x + 16.0, y: area.y + 12.0 - self.ins_scroll, w: area.w - 30.0, top: area.y + 4.0, bottom: area.y + area.h - 4.0 };
+        if let Some(i) = clicked {
+            let mut v = self.sel_notes();
+            if kit::shift() && !v.is_empty() {
+                let last = *v.last().unwrap_or(&i);
+                let (a, b) = (last.min(i), last.max(i));
+                v.extend(matches.iter().copied().filter(|&j| j >= a && j <= b));
+                v.sort_unstable();
+                v.dedup();
+            } else if kit::ctrl() {
+                match v.binary_search(&i) {
+                    Ok(k) => {
+                        v.remove(k);
+                    }
+                    Err(k) => v.insert(k, i),
+                }
+            } else {
+                v = vec![i];
+                let t = (self.notes()[i].t - 1.0).max(0.0);
+                self.pending.push(Do::Seek(t));
+            }
+            self.sel = Sel::Notes(v);
+            self.right_tab = 0;
+        }
+    }
+
+    fn draw_history(&mut self, ctx: &mut Ctx, area: Rect) {
+        let acc = ctx.stage.accent;
+        let (undo, redo) = self.p.history();
+        let (undo, redo): (Vec<String>, Vec<String>) = (undo.iter().map(|s| s.to_string()).collect(), redo.iter().map(|s| s.to_string()).collect());
+        let row = 26.0;
+        let total = undo.len() + 1 + redo.len();
+        let list = Rect::new(area.x, area.y + 6.0, area.w, area.h - 6.0);
+        self.kit.scroll(&mut ctx.ui, list, &mut self.out_scroll, total as f32 * row + 10.0);
+        let mut jump: Option<usize> = None;
+        let rows = std::iter::once(("Opened the level".to_string(), 0usize, false)).chain(undo.iter().enumerate().map(|(i, l)| (l.clone(), i + 1, false))).chain(redo.iter().enumerate().map(|(i, l)| (l.clone(), undo.len() + 1 + i, true)));
+        for (k, (label, n, future)) in rows.enumerate() {
+            let y = list.y + k as f32 * row - self.out_scroll;
+            if y < list.y - 1.0 || y + row > list.y + list.h {
+                continue;
+            }
+            let r = Rect::new(list.x + 6.0, y, list.w - 16.0, row - 2.0);
+            let current = n == undo.len();
+            let over = ctx.ui.hover(r);
+            if current {
+                draw_rectangle(r.x, r.y, r.w, r.h, alpha(acc, 0.22));
+                draw_rectangle(r.x, r.y, 2.0, r.h, acc);
+            } else if over {
+                draw_rectangle(r.x, r.y, r.w, r.h, PANEL_HI);
+            }
+            icons::draw(if future { Icon::Redo } else { Icon::History }, vec2(r.x + 14.0, r.y + r.h / 2.0), 13.0, if future { TEXT_FAINT } else { TEXT_DIM });
+            draw::text_t(&ctx.gfx, F::UiSemi, &label, r.x + 30.0, r.y + r.h / 2.0 + 1.0, 13.0, 0.02, if future { TEXT_FAINT } else { TEXT }, Align::Left);
+            if over && ctx.ui.pressed && !ctx.ui.consumed {
+                ctx.ui.consumed = true;
+                jump = Some(n);
+            }
+        }
+        if let Some(n) = jump {
+            self.p.go_to_history(n);
+            self.fix_selection();
+        }
+    }
+
+    // ============================================================== right dock
+
+    pub(super) fn draw_right(&mut self, ctx: &mut Ctx, r: Rect) {
+        kit::panel(r);
+        let tabs = Rect::new(r.x, r.y, r.w, 36.0);
+        draw_rectangle(tabs.x, tabs.y, tabs.w, tabs.h, kit::PANEL_HEAD);
+        let mut t = self.right_tab;
+        if self.kit.tabs(&mut ctx.ui, &ctx.gfx, "right_tabs", tabs, &[(Icon::Info, "INSPECTOR"), (Icon::Shield, "VALIDATE"), (Icon::Chart, "STATS")], &mut t) {
+            self.right_tab = t;
+            self.ins_scroll = 0.0;
+        }
+        let body = Rect::new(r.x, tabs.y + tabs.h, r.w, r.h - tabs.h);
+        if self.right_tab == 0 {
+            self.dock_checkpoint(ctx, body);
+        }
+        match self.right_tab {
+            0 => self.draw_inspector(ctx, body),
+            1 => self.draw_validate(ctx, body),
+            _ => self.draw_stats(ctx, body),
+        }
+    }
+
+    fn draw_inspector(&mut self, ctx: &mut Ctx, area: Rect) {
+        let mut c = Col { x: area.x + 12.0, y: area.y + 10.0 - self.ins_scroll, w: area.w - 26.0, top: area.y + 2.0, bottom: area.y + area.h - 2.0 };
         match self.sel.clone() {
             Sel::None => self.ins_level(ctx, &mut c),
             Sel::Lyrics => self.ins_lyrics(ctx, &mut c),
@@ -495,237 +672,396 @@ impl Studio {
             Sel::Word(i) => self.ins_word(ctx, &mut c, i),
             Sel::Modulator(i) => self.ins_modulator(ctx, &mut c, i),
             Sel::Trigger(i) => self.ins_trigger(ctx, &mut c, i),
+            Sel::Marker(i) => self.ins_marker(ctx, &mut c, i),
         }
-        let content = c.y + self.ins_scroll - area.y;
-        self.ins_scroll = self.ins_scroll.min((content - area.h + 20.0).max(0.0));
+        let content = c.y + self.ins_scroll - area.y + 16.0;
+        self.kit.scroll(&mut ctx.ui, area, &mut self.ins_scroll, content);
     }
 
-    /// A scrub row; returns the new value when it changed.
-    pub(super) fn num(&mut self, ctx: &mut Ctx, c: &mut Col, key: &str, label: &str, v: f32, range: (f32, f32, f32, f32)) -> Option<f32> {
-        let r = c.next(30.0)?;
-        let mut x = v;
-        let acc = ctx.stage.accent;
-        scrub(&mut ctx.ui, &ctx.gfx, &mut self.grab, key, r, label, &mut x, range, acc).then_some(x)
-    }
+    // ---- small helpers (shared with lyrics_panel.rs)
 
-    pub(super) fn btn(ctx: &mut Ctx, c: &mut Col, key: &str, label: &str, primary: bool) -> bool {
-        match c.next(40.0) {
-            Some(r) => ctx.ui.button(&ctx.gfx, key, r, label, primary),
-            None => false,
+    pub(super) fn title(ctx: &Ctx, c: &mut Col, icon: Icon, text: &str) {
+        c.gap(4.0);
+        if let Some(r) = c.next(26.0) {
+            icons::draw(icon, vec2(r.x + 8.0, r.y + 12.0), 15.0, ctx.stage.accent);
+            draw::text_t(&ctx.gfx, F::UiBold, text, r.x + 24.0, r.y + 13.0, 12.0, 0.22, TEXT, Align::Left);
+            draw_rectangle(r.x, r.y + r.h - 1.0, r.w, 1.0, HAIR);
         }
-    }
-
-    /// Two buttons side by side.
-    pub(super) fn btn2(ctx: &mut Ctx, c: &mut Col, keys: [(&str, &str); 2]) -> (bool, bool) {
-        let Some(r) = c.next(40.0) else { return (false, false) };
-        let w = (r.w - 8.0) / 2.0;
-        let a = ctx.ui.button(&ctx.gfx, keys[0].0, Rect::new(r.x, r.y, w, r.h), keys[0].1, false);
-        let b = ctx.ui.button(&ctx.gfx, keys[1].0, Rect::new(r.x + w + 8.0, r.y, w, r.h), keys[1].1, false);
-        (a, b)
-    }
-
-    pub(super) fn cyc(ctx: &mut Ctx, c: &mut Col, key: &str, label: &str, opts: &[&str], idx: usize) -> Option<usize> {
-        let r = c.next(36.0)?;
-        let mut i = idx.min(opts.len() - 1);
-        ctx.ui.cycle(&ctx.gfx, key, r, label, opts, &mut i).then_some(i)
     }
 
     pub(super) fn note_line(ctx: &Ctx, c: &mut Col, text: &str, col: Color) {
-        let lines = crate::ui::wrap_text(&ctx.gfx, F::Ui, text, 14.0, 0.0, c.w);
-        for l in lines {
-            if let Some(r) = c.next(16.0) {
-                draw::text_t(&ctx.gfx, F::Ui, &l, r.x, r.y + 8.0, 14.0, 0.0, col, Align::Left);
+        for l in crate::ui::wrap_text(&ctx.gfx, F::Ui, text, 13.0, 0.0, c.w - 4.0) {
+            if let Some(r) = c.next(15.0) {
+                draw::text_t(&ctx.gfx, F::Ui, &l, r.x + 2.0, r.y + 8.0, 13.0, 0.0, col, Align::Left);
             }
         }
     }
 
-    pub(super) fn title(ctx: &Ctx, c: &mut Col, text: &str) {
-        if let Some(r) = c.next(30.0) {
-            heading(&ctx.gfx, r, text, ctx.stage.accent);
+    pub(super) fn num(&mut self, ctx: &mut Ctx, c: &mut Col, key: &str, label: &str, v: f32, n: Num) -> Option<f32> {
+        let r = c.next(ROW)?;
+        let mut x = v;
+        self.kit.number(&mut ctx.ui, &ctx.gfx, key, r, label, &mut x, n).then_some(x)
+    }
+
+    pub(super) fn drop(&mut self, ctx: &mut Ctx, c: &mut Col, key: &str, label: &str, opts: &[&str], idx: usize) -> Option<usize> {
+        let r = c.next(ROW)?;
+        let mut i = idx.min(opts.len().saturating_sub(1));
+        self.kit.dropdown(&mut ctx.ui, &ctx.gfx, key, r, label, opts, &mut i).then_some(i)
+    }
+
+    pub(super) fn btn(&mut self, ctx: &mut Ctx, c: &mut Col, key: &str, label: &str, icon: Option<Icon>, primary: bool) -> bool {
+        match c.next(32.0) {
+            Some(r) => self.kit.button(&mut ctx.ui, &ctx.gfx, key, r, label, icon, primary, true),
+            None => false,
         }
     }
 
-    // ---- level: timing, charts, play-test
+    pub(super) fn btn2(&mut self, ctx: &mut Ctx, c: &mut Col, a: (&str, &str, Icon), b: (&str, &str, Icon)) -> (bool, bool) {
+        let Some(r) = c.next(32.0) else { return (false, false) };
+        let w = (r.w - 6.0) / 2.0;
+        let x = self.kit.button(&mut ctx.ui, &ctx.gfx, a.0, Rect::new(r.x, r.y, w, r.h), a.1, Some(a.2), false, true);
+        let y = self.kit.button(&mut ctx.ui, &ctx.gfx, b.0, Rect::new(r.x + w + 6.0, r.y, w, r.h), b.1, Some(b.2), false, true);
+        (x, y)
+    }
+
+    fn text_row(&mut self, ctx: &mut Ctx, c: &mut Col, key: &str, label: &str, v: &str, placeholder: &str) -> Option<String> {
+        let r = c.next(ROW)?;
+        let mut s = v.to_string();
+        self.kit.text(&mut ctx.ui, &ctx.gfx, key, r, label, &mut s, placeholder).then_some(s)
+    }
+
+    pub(super) fn color_row(&mut self, ctx: &mut Ctx, c: &mut Col, key: &str, label: &str, v: [f32; 4]) -> Option<[f32; 4]> {
+        let r = c.next(ROW)?;
+        let mut x = v;
+        self.kit.color(&mut ctx.ui, &ctx.gfx, key, r, label, &mut x).then_some(x)
+    }
+
+    // ---- level: timing, charts
 
     fn ins_level(&mut self, ctx: &mut Ctx, c: &mut Col) {
-        Self::title(ctx, c, "TIMING");
-        if let Some(v) = self.num(ctx, c, "lv_bpm", "BPM", self.p.level.bpm as f32, (30.0, 300.0, 0.02, self.p.entry.meta.bpm as f32)) {
+        Self::title(ctx, c, Icon::Metronome, "TIMING");
+        if let Some(v) = self.num(ctx, c, "lv_bpm", "BPM", self.p.level.bpm as f32, Num::new(30.0, 300.0, self.p.entry.meta.bpm as f32).per_px(0.02).decimals(2)) {
             self.p.level.bpm = (v as f64 * 100.0).round() / 100.0;
         }
-        if let Some(v) = self.num(ctx, c, "lv_off", "FIRST BEAT (S)", self.p.level.offset as f32, (-2.0, 4.0, 0.0005, self.p.entry.meta.offset as f32)) {
+        if let Some(v) = self.num(ctx, c, "lv_off", "First beat", self.p.level.offset as f32, Num::new(-2.0, 4.0, self.p.entry.meta.offset as f32).per_px(0.0005).decimals(3).unit(" s")) {
             self.p.level.offset = (v as f64 * 1000.0).round() / 1000.0;
         }
-        let (tap, here) = Self::btn2(ctx, c, [("lv_tap", "TAP TEMPO  B"), ("lv_here", "SET BEAT 1 HERE")]);
+        let (tap, here) = self.btn2(ctx, c, ("lv_tap", "TAP TEMPO", Icon::Metronome), ("lv_here", "BEAT 1 HERE", Icon::Marker));
         if tap {
             self.tap();
         }
         if here {
             self.p.level.offset = (self.t * 1000.0).round() / 1000.0;
         }
-        c.gap(10.0);
-        Self::title(ctx, c, "CHARTS");
+        Self::title(ctx, c, Icon::Ball, "CHARTS");
         for d in Difficulty::WITH_ULTRA {
             let i = d.index();
             if !self.p.level.has[i] {
                 continue;
             }
-            if let Some(r) = c.next(26.0) {
+            if let Some(r) = c.next(ROW) {
                 let notes = &self.p.level.notes[i];
                 let lvl = crate::chart::rate_notes(notes, d);
                 let on = d == self.diff;
-                draw::text_t(&ctx.gfx, F::UiBold, d.name(), r.x, r.y + 13.0, 14.0, 0.14, if on { d.color() } else { TEXT_DIM }, Align::Left);
-                draw::text_t(&ctx.gfx, F::Mono, &format!("{} BALLS  ·  LV {lvl}", notes.len()), r.x + r.w, r.y + 13.0, 14.0, 0.0, if on { WHITE } else { TEXT_DIM }, Align::Right);
+                let over = ctx.ui.hover(r);
+                if on {
+                    draw_rectangle(r.x, r.y, r.w, r.h, alpha(d.color(), 0.14));
+                } else if over {
+                    draw_rectangle(r.x, r.y, r.w, r.h, PANEL_HI);
+                }
+                draw_rectangle(r.x, r.y + 4.0, 3.0, r.h - 8.0, d.color());
+                draw::text_t(&ctx.gfx, F::UiBold, d.name(), r.x + 12.0, r.y + r.h / 2.0 + 1.0, 13.0, 0.14, if on { WHITE } else { TEXT_DIM }, Align::Left);
+                let shaped = notes.iter().filter(|n| n.has_flight()).count();
+                draw::text_t(&ctx.gfx, F::Mono, &format!("{} balls · {} shaped · LV {lvl}", notes.len(), shaped), r.x + r.w - 8.0, r.y + r.h / 2.0 + 1.0, 12.0, 0.0, if on { TEXT } else { TEXT_DIM }, Align::Right);
+                if over && ctx.ui.pressed && !ctx.ui.consumed {
+                    ctx.ui.consumed = true;
+                    self.diff = d;
+                }
             }
         }
-        let gen_label = if self.confirm > 0.0 { "CLICK AGAIN TO REPLACE".to_string() } else { format!("GENERATE {}", self.diff.name()) };
-        if Self::btn(ctx, c, "lv_gen", &gen_label, false) {
-            self.pending.push(Do::Generate);
+        let gen = if self.confirm > 0.0 { "AGAIN TO REPLACE" } else { "GENERATE" };
+        let (g, cl) = self.btn2(ctx, c, ("lv_gen", gen, Icon::Wand), ("lv_clear", "CLEAR", Icon::Trash));
+        if g {
+            self.pending.push(Do::Cmd("generate"));
         }
-        if Self::btn(ctx, c, "lv_test", "PLAY-TEST FROM HERE  ENTER", true) {
-            self.pending.push(Do::Test);
+        if cl {
+            self.pending.push(Do::Cmd("clear_chart"));
         }
-        if crate::dev::dev_machine() && Self::btn(ctx, c, "lv_export", "EXPORT .TOKI", false) {
-            self.pending.push(Do::Export);
+        if self.btn(ctx, c, "lv_test", "PLAY-TEST FROM HERE", Some(Icon::Test), true) {
+            self.pending.push(Do::Cmd("test"));
         }
-        c.gap(10.0);
-        Self::title(ctx, c, "SHORTCUTS");
-        Self::note_line(
-            ctx,
-            c,
-            "Space play · drag the ruler to scrub · wheel scrolls, Ctrl+wheel zooms · V select, D draw, 1-9 ball kind, G snap · arrows nudge · M mirror · K keys the selection's props · Ctrl+Z / Ctrl+Shift+Z · Ctrl+S save",
-            TEXT_DIM,
-        );
-    }
-
-    pub(super) fn tap(&mut self) {
-        let now = get_time();
-        self.taps.retain(|t| now - t < 3.0);
-        self.taps.push(now);
-        if self.taps.len() >= 4 {
-            let span = self.taps[self.taps.len() - 1] - self.taps[0];
-            let bpm = 60.0 * (self.taps.len() - 1) as f64 / span;
-            self.p.checkpoint();
-            self.p.level.bpm = (bpm * 10.0).round() / 10.0;
-            self.say(format!("TAP TEMPO {:.1} BPM", bpm), TEXT_DIM);
+        if crate::dev::dev_machine() && self.btn(ctx, c, "lv_export", "EXPORT .TOKI", Some(Icon::Export), false) {
+            self.pending.push(Do::Cmd("export"));
+        }
+        Self::title(ctx, c, Icon::Info, "SONG");
+        let m = self.p.entry.meta.clone();
+        for (k, v) in [("Title", m.title.clone()), ("Artist", m.artist.clone()), ("Length", fmt_clock(self.p.duration())), ("Folder", self.p.entry.id.clone())] {
+            if let Some(r) = c.next(20.0) {
+                draw::text_t(&ctx.gfx, F::UiSemi, k, r.x + 2.0, r.y + 10.0, 13.0, 0.0, TEXT_DIM, Align::Left);
+                let v = draw::fit(&ctx.gfx, F::Ui, &v, 13.0, 0.0, r.w * 0.6);
+                draw::text_t(&ctx.gfx, F::Ui, &v, r.x + r.w, r.y + 10.0, 13.0, 0.0, TEXT, Align::Right);
+            }
         }
     }
 
-    // ---- lyrics: style (the Whisper tools are in lyrics_panel.rs)
+    // ---- lyrics
 
     fn ins_lyrics(&mut self, ctx: &mut Ctx, c: &mut Col) {
         self.lyrics_tools(ctx, c);
-        c.gap(10.0);
-        Self::title(ctx, c, "LYRICS ON SCREEN");
+        Self::title(ctx, c, Icon::Text, "LYRICS ON SCREEN");
         let st = self.p.level.doc.lyrics.clone();
-        let modes = ["OFF", "LINE", "WORD BY WORD"];
         let mi = match st.mode {
             LyricMode::Off => 0,
             LyricMode::Line => 1,
             LyricMode::Words => 2,
         };
-        if let Some(i) = Self::cyc(ctx, c, "ly_mode", "SHOW", &modes, mi) {
+        if let Some(i) = self.drop(ctx, c, "ly_mode", "Show", &["Off", "The current line", "Word by word"], mi) {
             self.p.level.doc.lyrics.mode = [LyricMode::Off, LyricMode::Line, LyricMode::Words][i];
         }
-        if let Some(v) = self.num(ctx, c, "ly_y", "HEIGHT", st.y, (-540.0, 540.0, 1.0, -300.0)) {
+        if let Some(v) = self.num(ctx, c, "ly_y", "Height", st.y, Num::new(-540.0, 540.0, -300.0).per_px(1.0).decimals(0)) {
             self.p.level.doc.lyrics.y = v.round();
         }
-        if let Some(v) = self.num(ctx, c, "ly_size", "SIZE", st.size, (12.0, 240.0, 0.3, 64.0)) {
+        if let Some(v) = self.num(ctx, c, "ly_size", "Size", st.size, Num::new(12.0, 240.0, 64.0).per_px(0.3).decimals(0)) {
             self.p.level.doc.lyrics.size = v;
         }
-        if let Some(v) = self.num(ctx, c, "ly_pop", "POP", st.pop, (0.0, 2.0, 0.004, 0.5)) {
+        if let Some(v) = self.num(ctx, c, "ly_pop", "Pop", st.pop, Num::new(0.0, 2.0, 0.5)) {
             self.p.level.doc.lyrics.pop = v;
         }
-        if let Some(col) = self.color_row(ctx, c, "ly_col", "COLOUR", st.color) {
+        if let Some(col) = self.color_row(ctx, c, "ly_col", "Colour", st.color) {
             self.p.level.doc.lyrics.color = col;
         }
-        if let Some(col) = self.color_row(ctx, c, "ly_hi", "SUNG WORD", st.highlight) {
+        if let Some(col) = self.color_row(ctx, c, "ly_hi", "Sung word", st.highlight) {
             self.p.level.doc.lyrics.highlight = col;
         }
-    }
-
-    /// Swatch + R G B A scrubs; returns the new colour when it changed.
-    pub(super) fn color_row(&mut self, ctx: &mut Ctx, c: &mut Col, key: &str, label: &str, v: [f32; 4]) -> Option<[f32; 4]> {
-        let r = c.next(30.0)?;
-        let g = &ctx.gfx;
-        draw::text_t(g, F::UiSemi, label, r.x + 8.0, r.y + r.h / 2.0, 13.0, 0.08, TEXT_DIM, Align::Left);
-        let sw = Rect::new(r.x + r.w * 0.36, r.y + 4.0, 22.0, r.h - 8.0);
-        draw_rectangle(sw.x, sw.y, sw.w, sw.h, Color::new(v[0], v[1], v[2], 1.0));
-        draw_rectangle_lines(sw.x, sw.y, sw.w, sw.h, 1.0, alpha(WHITE, 0.4));
-        let x0 = sw.x + sw.w + 6.0;
-        let w = (r.x + r.w - x0 - 9.0) / 4.0;
-        let mut out = v;
-        let mut changed = false;
-        for (i, ch) in ["R", "G", "B", "A"].iter().enumerate() {
-            let cr = Rect::new(x0 + i as f32 * (w + 3.0), r.y, w, r.h);
-            let tint = [CORAL, MINT, CYAN, TEXT][i];
-            changed |= scrub(&mut ctx.ui, &ctx.gfx, &mut self.grab, &format!("{key}{ch}"), cr, "", &mut out[i], (0.0, 1.0, 0.003, v[i]), tint);
-        }
-        changed.then_some(out)
     }
 
     // ---- balls
 
     fn ins_notes(&mut self, ctx: &mut Ctx, c: &mut Col, v: &[usize]) {
-        let v: Vec<usize> = v.iter().copied().filter(|&i| i < self.notes().len()).collect();
-        Self::title(ctx, c, &format!("{} BALL{}", v.len(), if v.len() == 1 { "" } else { "S" }));
+        let n_all = self.notes().len();
+        let v: Vec<usize> = v.iter().copied().filter(|&i| i < n_all).collect();
         if v.is_empty() {
-            Self::note_line(ctx, c, "Nothing selected. Click balls in the sequencer, Shift-click to add, drag on empty space to box-select.", TEXT_DIM);
+            Self::title(ctx, c, Icon::Ball, "BALLS");
+            Self::note_line(ctx, c, "Nothing selected. Click balls in the viewport or the timeline; Shift adds; drag on empty space to box-select.", TEXT_DIM);
             return;
         }
-        let first = self.notes()[v[0]].clone();
-        let names: Vec<&str> = KINDS.iter().map(|k| kind_label(*k)).collect();
-        let ki = KINDS.iter().position(|k| *k == first.kind).unwrap_or(0);
-        if let Some(i) = Self::cyc(ctx, c, "nt_kind", "KIND", &names, ki) {
-            let beat = self.p.beat_len();
-            for &j in &v {
-                let n = &mut self.p.level.notes[self.diff.index()][j];
-                n.kind = KINDS[i];
-                if KINDS[i] == NoteKind::Slide && n.end_t.is_none() {
-                    n.end_t = Some(n.t + beat);
-                    n.end_x = Some(n.x);
+        let first = self.notes()[v[0]];
+        let multi = v.len() > 1;
+        c.gap(4.0);
+        if let Some(r) = c.next(44.0) {
+            draw_rectangle(r.x, r.y, r.w, r.h, alpha(FIELD, 0.6));
+            hair(r, HAIR);
+            draw_ball(&ctx.gfx, first.kind, vec2(r.x + 24.0, r.y + r.h / 2.0), 28.0, 1.0);
+            let title = if multi { format!("{} BALLS", v.len()) } else { kind_label(first.kind).to_string() };
+            draw::text_t(&ctx.gfx, F::UiBold, &title, r.x + 48.0, r.y + 16.0, 15.0, 0.12, WHITE, Align::Left);
+            let sub = if multi {
+                let b = self.notes()[*v.last().unwrap_or(&v[0])].end();
+                format!("{} – {}", fmt_clock(first.t), fmt_clock(b))
+            } else {
+                let (bar, beat, _) = self.p.bar_beat(first.t + 1e-6);
+                format!("{}  ·  bar {bar}.{beat}", fmt_clock(first.t))
+            };
+            draw::text_t(&ctx.gfx, F::Mono, &sub, r.x + 48.0, r.y + 32.0, 12.0, 0.0, TEXT_DIM, Align::Left);
+        }
+        // Kind picker.
+        if let Some(r) = c.next(36.0) {
+            let w = r.w / KINDS.len() as f32;
+            for (i, k) in KINDS.iter().enumerate() {
+                let br = Rect::new(r.x + i as f32 * w, r.y, w - 2.0, r.h);
+                let on = v.iter().all(|&j| self.notes()[j].kind == *k);
+                let over = ctx.ui.hover(br);
+                if on {
+                    draw_rectangle(br.x, br.y, br.w, br.h, alpha(kind_color(*k), 0.2));
+                    hair(br, kind_color(*k));
+                } else if over {
+                    draw_rectangle(br.x, br.y, br.w, br.h, PANEL_HI);
+                }
+                draw_ball(&ctx.gfx, *k, vec2(br.x + br.w / 2.0, br.y + br.h / 2.0), 20.0, if on || over { 1.0 } else { 0.6 });
+                if over {
+                    self.kit.tip(uid(&format!("ins_kind{i}")), br, kind_hint(*k), &format!("{}", i + 1));
+                    if ctx.ui.pressed && !ctx.ui.consumed {
+                        ctx.ui.consumed = true;
+                        self.pick_kind_for(&v, i);
+                    }
                 }
             }
         }
-        if v.len() == 1 {
+        Self::title(ctx, c, Icon::Clock, "LANDING");
+        if !multi {
             let j = v[0];
-            if let Some(t) = self.num(ctx, c, "nt_t", "TIME", first.t as f32, (0.0, self.p.duration() as f32, 0.002, first.t as f32)) {
+            let dur = self.p.duration() as f32;
+            if let Some(t) = self.num(ctx, c, "nt_t", "Lands at", first.t as f32, Num::new(0.0, dur, first.t as f32).per_px(0.002).decimals(3).unit(" s")) {
                 let d = t as f64 - first.t;
-                let n = &mut self.p.level.notes[self.diff.index()][j];
+                let n = &mut self.notes_mut()[j];
                 n.t = t as f64;
                 if let Some(e) = n.end_t.as_mut() {
                     *e += d;
                 }
+                self.sort_notes();
             }
-            if let Some(x) = self.num(ctx, c, "nt_x", "LANE POSITION", first.x, (-1.0, 1.0, 0.004, 0.0)) {
-                self.p.level.notes[self.diff.index()][j].x = x;
+            if let Some(x) = self.num(ctx, c, "nt_x", "Lane position", first.x, Num::new(-1.0, 1.0, 0.0).per_px(0.004).decimals(2)) {
+                self.notes_mut()[j].x = x;
             }
             if let (Some(et), Some(ex)) = (first.end_t, first.end_x) {
-                if let Some(t) = self.num(ctx, c, "nt_et", "END TIME", et as f32, (first.t as f32, self.p.duration() as f32, 0.002, et as f32)) {
-                    self.p.level.notes[self.diff.index()][j].end_t = Some(t as f64);
+                if let Some(t) = self.num(ctx, c, "nt_et", "Slide ends at", et as f32, Num::new(first.t as f32, dur, et as f32).per_px(0.002).decimals(3).unit(" s")) {
+                    self.notes_mut()[j].end_t = Some(t as f64);
                 }
-                if let Some(x) = self.num(ctx, c, "nt_ex", "END POSITION", ex, (-1.0, 1.0, 0.004, ex)) {
-                    self.p.level.notes[self.diff.index()][j].end_x = Some(x);
+                if let Some(x) = self.num(ctx, c, "nt_ex", "Slide end position", ex, Num::new(-1.0, 1.0, ex).per_px(0.004).decimals(2)) {
+                    self.notes_mut()[j].end_x = Some(x);
                 }
+            }
+        } else {
+            let span = self.notes()[*v.last().unwrap_or(&v[0])].t - first.t;
+            Self::note_line(ctx, c, &format!("{} balls over {:.2} s. Edits below apply to all of them.", v.len(), span), TEXT_DIM);
+        }
+        // Flight.
+        Self::title(ctx, c, Icon::Path, "FLIGHT PATH");
+        if let Some(r) = c.next(150.0) {
+            self.path_diagram(ctx, r, &v);
+        }
+        type Get = fn(&Note) -> Option<f32>;
+        type Set = fn(&mut Note, Option<f32>);
+        let fields: [(&str, &str, f32, f32, f32, Get, Set); 4] = [
+            ("nt_from", "Launch point", -1.0, 1.0, 0.0, |n| n.from, |n, v| n.from = v),
+            ("nt_curve", "Curve", crate::chart::CURVE_RANGE.0, crate::chart::CURVE_RANGE.1, 0.0, |n| n.curve, |n, v| n.curve = v),
+            ("nt_swing", "Swing", crate::chart::CURVE_RANGE.0, crate::chart::CURVE_RANGE.1, 0.0, |n| n.swing, |n, v| n.swing = v),
+            ("nt_arc", "Lob height", crate::chart::ARC_RANGE.0, crate::chart::ARC_RANGE.1, 0.26, |n| n.arc, |n, v| n.arc = v),
+        ];
+        for (key, label, lo, hi, def, get, set) in fields {
+            let cur = get(&first);
+            let is_mixed = v.iter().any(|&j| get(&self.notes()[j]) != cur);
+            let Some(r) = c.next(ROW) else { continue };
+            let auto_r = Rect::new(r.x + r.w - 54.0, r.y, 54.0, r.h);
+            let field = Rect::new(r.x, r.y, r.w - 60.0, r.h);
+            let mut x = cur.unwrap_or(def);
+            if self.kit.number(&mut ctx.ui, &ctx.gfx, key, field, label, &mut x, Num::new(lo, hi, def).per_px((hi - lo) / 400.0).decimals(2)) {
+                self.set_notes(&v, |n| set(n, Some(x)));
+            }
+            if is_mixed {
+                draw::text_t(&ctx.gfx, F::UiBold, "MIXED", field.x + field.w * 0.42 + 8.0, r.y + r.h / 2.0 + 1.0, 10.0, 0.14, AMBER, Align::Left);
+            }
+            let auto = cur.is_none() && !is_mixed;
+            if self.kit.pill(&mut ctx.ui, &ctx.gfx, &format!("{key}_auto"), auto_r, "AUTO", auto) && !auto {
+                self.set_notes(&v, |n| set(n, None));
+            }
+            if ctx.ui.hover(auto_r) {
+                self.kit.tip(uid(&format!("{key}_autotip")), auto_r, "AUTO: the game picks it (varies per song). Set a value to control it.", "");
             }
         }
-        let (mirror, del) = Self::btn2(ctx, c, [("nt_mirror", "MIRROR  M"), ("nt_del", "DELETE")]);
-        if mirror {
-            for &j in &v {
-                let n = &mut self.p.level.notes[self.diff.index()][j];
-                n.x = -n.x;
-                if let Some(e) = n.end_x.as_mut() {
-                    *e = -*e;
-                }
+        let bank = first.bank;
+        let bank_mixed = v.iter().any(|&j| self.notes()[j].bank != bank);
+        let bi = match bank {
+            None => 0,
+            Some(b) if b < -0.5 => 2,
+            Some(b) if b > 0.5 => 3,
+            _ => 1,
+        };
+        let opts = [if bank_mixed { "Mixed" } else { "Auto" }, "Straight", "Off the left wall", "Off the right wall"];
+        if let Some(i) = self.drop(ctx, c, "nt_bank", "Wall bounce", &opts, bi) {
+            let b = [None, Some(0.0), Some(-1.0), Some(1.0)][i];
+            self.set_notes(&v, |n| n.bank = b);
+        }
+        Self::title(ctx, c, Icon::Speed, "SPEED");
+        let sp = first.speed;
+        let sp_mixed = v.iter().any(|&j| self.notes()[j].speed != sp);
+        if let Some(r) = c.next(ROW) {
+            let auto_r = Rect::new(r.x + r.w - 54.0, r.y, 54.0, r.h);
+            let field = Rect::new(r.x, r.y, r.w - 60.0, r.h);
+            let mut x = sp.unwrap_or(1.0);
+            if self.kit.number(&mut ctx.ui, &ctx.gfx, "nt_speed", field, "Flight speed", &mut x, Num::new(crate::chart::SPEED_RANGE.0, crate::chart::SPEED_RANGE.1, 1.0).per_px(0.004).decimals(2).unit("x")) {
+                let x = (x * 100.0).round() / 100.0;
+                self.set_notes(&v, |n| n.speed = if (x - 1.0).abs() < 1e-3 { None } else { Some(x) });
             }
+            if sp_mixed {
+                draw::text_t(&ctx.gfx, F::UiBold, "MIXED", field.x + field.w * 0.42 + 8.0, r.y + r.h / 2.0 + 1.0, 10.0, 0.14, AMBER, Align::Left);
+            }
+            let auto = sp.is_none() && !sp_mixed;
+            if self.kit.pill(&mut ctx.ui, &ctx.gfx, "nt_speed_auto", auto_r, "1X", auto) && !auto {
+                self.set_notes(&v, |n| n.speed = None);
+            }
+        }
+        let ft = first.flight_time(self.diff.approach());
+        Self::note_line(ctx, c, &format!("In the air for {:.2} s ({:.1} beats) on {}. Faster balls appear later.", ft, ft / self.p.beat_len(), self.diff.name()), TEXT_DIM);
+        Self::title(ctx, c, Icon::Wand, "ACTIONS");
+        let (mir, del) = self.btn2(ctx, c, ("nt_mirror", "MIRROR", Icon::Mirror), ("nt_del", "DELETE", Icon::Trash));
+        if mir {
+            self.pending.push(Do::Cmd("mirror"));
         }
         if del {
-            self.delete_selection();
-        } else {
-            self.sort_notes();
+            self.pending.push(Do::Cmd("delete"));
+        }
+        let (clear, same) = self.btn2(ctx, c, ("nt_clear", "CLEAR PATH", Icon::Close), ("nt_same", "SAME KIND", Icon::Select));
+        if clear {
+            self.set_notes(&v, |n| {
+                n.from = None;
+                n.curve = None;
+                n.swing = None;
+                n.bank = None;
+                n.arc = None;
+                n.speed = None;
+            });
+        }
+        if same {
+            self.pending.push(Do::Cmd("sel_kind"));
         }
     }
 
-    // ---- a target's props (camera, lane, stage, post, a layer)
+    /// Applies `f` to the given balls (the dock's checkpoint makes it one undo step).
+    fn set_notes(&mut self, v: &[usize], f: impl Fn(&mut Note)) {
+        for &j in v {
+            if let Some(n) = self.notes_mut().get_mut(j) {
+                f(n);
+            }
+        }
+    }
+
+    fn pick_kind_for(&mut self, v: &[usize], i: usize) {
+        let beat = self.p.beat_len();
+        self.kind = i;
+        self.set_notes(v, |n| {
+            n.kind = KINDS[i];
+            if n.kind == NoteKind::Slide && n.end_t.is_none() {
+                n.end_t = Some(n.t + beat);
+                n.end_x = Some(n.x);
+            } else if n.kind != NoteKind::Slide {
+                n.end_t = None;
+                n.end_x = None;
+            }
+        });
+    }
+
+    /// A small top view of the selected balls' flights.
+    fn path_diagram(&mut self, ctx: &mut Ctx, r: Rect, v: &[usize]) {
+        draw_rectangle(r.x, r.y, r.w, r.h, FIELD);
+        hair(r, HAIR);
+        let rail = crate::chart::RAIL;
+        let pad = 14.0;
+        let lane = Rect::new(r.x + r.w / 2.0 - (r.h - pad * 2.0) * 0.36, r.y + pad, (r.h - pad * 2.0) * 0.72, r.h - pad * 2.0);
+        let xs = |x: f32| lane.x + lane.w / 2.0 + x / rail * lane.w / 2.0;
+        let ys = |p: f32| lane.y + p * lane.h;
+        draw_rectangle(lane.x, lane.y, lane.w, lane.h, alpha(BG1, 0.9));
+        draw_rectangle(lane.x - 1.0, lane.y, 2.0, lane.h, alpha(CYAN, 0.5));
+        draw_rectangle(lane.x + lane.w - 1.0, lane.y, 2.0, lane.h, alpha(CYAN, 0.5));
+        draw_rectangle(lane.x, lane.y + lane.h - 1.0, lane.w, 2.0, alpha(WHITE, 0.7));
+        let fl = self.flights();
+        for &j in v.iter().take(24) {
+            let n = self.notes()[j];
+            let Some(fj) = fl.get(j) else { continue };
+            let pts: Vec<Vec2> = (0..=28)
+                .map(|k| {
+                    let p = k as f32 / 28.0;
+                    vec2(xs(viewport::fx(&n, fj, p)), ys(p))
+                })
+                .collect();
+            draw::outline(&pts, 2.0, alpha(kind_color(n.kind), 0.85), false);
+            draw_ball(&ctx.gfx, n.kind, *pts.last().unwrap_or(&vec2(0.0, 0.0)), 12.0, 1.0);
+        }
+        draw::text_t(&ctx.gfx, F::UiBold, "FAR WALL", r.x + 8.0, r.y + 12.0, 9.0, 0.2, TEXT_FAINT, Align::Left);
+        draw::text_t(&ctx.gfx, F::UiBold, "PADDLE", r.x + 8.0, r.y + r.h - 10.0, 9.0, 0.2, TEXT_FAINT, Align::Left);
+        draw::text_t(&ctx.gfx, F::Ui, "Path tool (P): drag handles", r.x + r.w - 8.0, r.y + r.h - 10.0, 10.0, 0.0, TEXT_FAINT, Align::Right);
+    }
+
+    // ---- a target's props
 
     fn ins_target(&mut self, ctx: &mut Ctx, c: &mut Col, t: &Target) {
         if let Target::Layer(id) = t {
@@ -735,7 +1071,15 @@ impl Studio {
             }
             self.ins_layer(ctx, c, id);
         }
-        Self::title(ctx, c, &format!("{}  PROPS", t.label(&self.p)));
+        let icon = match t {
+            Target::Camera => Icon::Camera,
+            Target::Lane => Icon::Lane,
+            Target::Stage => Icon::Stage,
+            Target::Post => Icon::Post,
+            Target::Layer(_) => Icon::Key,
+        };
+        Self::title(ctx, c, icon, &format!("{}  ·  PROPS", t.label(&self.p)));
+        Self::note_line(ctx, c, "The diamond keys a prop at the playhead. MOD links it to the music.", TEXT_FAINT);
         let specs = specs_for(&self.p, t);
         for (name, def, min, max) in specs {
             self.prop_row(ctx, c, t, name, def, min, max);
@@ -744,19 +1088,15 @@ impl Studio {
 
     fn ins_layer(&mut self, ctx: &mut Ctx, c: &mut Col, id: &str) {
         let Some(l) = self.p.level.doc.layer(id).cloned() else { return };
-        Self::title(ctx, c, &format!("LAYER  {}", l.id.to_uppercase()));
-        if let Some(r) = c.next(40.0) {
-            let mut name = l.name.clone();
-            ctx.ui.text_field_ex(&ctx.gfx, &format!("ly_name{id}"), r, "NAME", &mut name, &FieldOpts { max_chars: 40, ..FieldOpts::default() });
-            if name != l.name {
-                if let Some(m) = self.p.level.doc.layer_mut(id) {
-                    m.name = name;
-                }
+        Self::title(ctx, c, kind_icon(l.kind), &format!("LAYER  ·  {}", kind_name(l.kind).to_uppercase()));
+        if let Some(name) = self.text_row(ctx, c, &format!("ly_name{id}"), "Name", &l.name, "Layer name") {
+            if let Some(m) = self.p.level.doc.layer_mut(id) {
+                m.name = name;
             }
         }
-        let names: Vec<&str> = LAYER_KINDS.iter().map(|(n, _)| *n).collect();
-        let ki = LAYER_KINDS.iter().position(|(_, k)| *k == l.kind).unwrap_or(0);
-        if let Some(i) = Self::cyc(ctx, c, "ly_kind", "KIND", &names, ki) {
+        let names: Vec<&str> = LAYER_KINDS.iter().map(|(n, _, _)| *n).collect();
+        let ki = LAYER_KINDS.iter().position(|(_, k, _)| *k == l.kind).unwrap_or(0);
+        if let Some(i) = self.drop(ctx, c, "ly_kind", "Kind", &names, ki) {
             if let Some(m) = self.p.level.doc.layer_mut(id) {
                 m.kind = LAYER_KINDS[i].1;
             }
@@ -766,60 +1106,70 @@ impl Studio {
             Space::Backdrop => 1,
             Space::World => 2,
         };
-        if let Some(i) = Self::cyc(ctx, c, "ly_space", "SPACE", &["SCREEN", "BACKDROP", "WORLD"], si) {
+        if let Some(i) = self.drop(ctx, c, "ly_space", "Space", &["Screen (over everything)", "Backdrop (behind the lane)", "World (in the lane)"], si) {
             if let Some(m) = self.p.level.doc.layer_mut(id) {
                 m.space = [Space::Screen, Space::Backdrop, Space::World][i];
             }
         }
         let bi = if l.blend == Blend::Add { 1 } else { 0 };
-        if let Some(i) = Self::cyc(ctx, c, "ly_blend", "BLEND", &["NORMAL", "ADD (GLOW)"], bi) {
+        if let Some(i) = self.drop(ctx, c, "ly_blend", "Blend", &["Normal", "Add (glow)"], bi) {
             if let Some(m) = self.p.level.doc.layer_mut(id) {
                 m.blend = if i == 1 { Blend::Add } else { Blend::Normal };
             }
         }
         match l.kind {
             LayerKind::Text => {
-                if let Some(r) = c.next(40.0) {
-                    let mut text = l.text.clone();
-                    ctx.ui.text_field_ex(&ctx.gfx, &format!("ly_text{id}"), r, "TEXT", &mut text, &FieldOpts { max_chars: 200, placeholder: "{lyric} {word} {title} {artist}", ..FieldOpts::default() });
-                    if text != l.text {
-                        if let Some(m) = self.p.level.doc.layer_mut(id) {
-                            m.text = text;
-                        }
+                if let Some(text) = self.text_row(ctx, c, &format!("ly_text{id}"), "Text", &l.text, "{lyric} {word} {title} {artist}") {
+                    if let Some(m) = self.p.level.doc.layer_mut(id) {
+                        m.text = text;
+                    }
+                }
+                let fonts: Vec<&str> = crate::scenes::datalevel::FONTS.iter().map(|(n, _)| *n).collect();
+                let cur = if l.asset.is_empty() { "hero" } else { l.asset.as_str() };
+                let fi = fonts.iter().position(|f| *f == cur).unwrap_or(0);
+                if let Some(i) = self.drop(ctx, c, "ly_font", "Font", &fonts, fi) {
+                    if let Some(m) = self.p.level.doc.layer_mut(id) {
+                        m.asset = fonts[i].to_string();
                     }
                 }
             }
             LayerKind::Image => {
                 let pics = self.pictures();
                 if pics.is_empty() {
-                    Self::note_line(ctx, c, "Put a .png or .jpg in the song folder to use it here.", TEXT_DIM);
+                    Self::note_line(ctx, c, "Put a .png or .jpg in the song folder (File > Show the song folder) to use it here.", AMBER);
                 } else {
                     let opts: Vec<&str> = pics.iter().map(|s| s.as_str()).collect();
                     let cur = pics.iter().position(|p| *p == l.asset).unwrap_or(0);
-                    let picked = Self::cyc(ctx, c, "ly_asset", "PICTURE", &opts, cur);
-                    let want = picked.map(|i| pics[i].clone()).or_else(|| l.asset.is_empty().then(|| pics[0].clone()));
-                    if let Some(a) = want {
+                    if let Some(i) = self.drop(ctx, c, "ly_asset", "Picture", &opts, cur) {
                         if let Some(m) = self.p.level.doc.layer_mut(id) {
-                            m.asset = a;
+                            m.asset = pics[i].clone();
                         }
                     }
                 }
             }
             _ => {}
         }
+        if let Some(r) = c.next(ROW) {
+            let mut vis = !l.hidden;
+            if self.kit.checkbox(&mut ctx.ui, &ctx.gfx, "ly_vis", r, "Visible", &mut vis) {
+                if let Some(m) = self.p.level.doc.layer_mut(id) {
+                    m.hidden = !vis;
+                }
+            }
+        }
         let dur = self.p.duration() as f32;
-        if let Some(v) = self.num(ctx, c, "ly_in", "IN", l.t_in as f32, (0.0, dur, 0.005, 0.0)) {
+        if let Some(v) = self.num(ctx, c, "ly_in", "Shows from", l.t_in as f32, Num::new(0.0, dur, 0.0).per_px(0.005).decimals(2).unit(" s")) {
             if let Some(m) = self.p.level.doc.layer_mut(id) {
                 m.t_in = v as f64;
             }
         }
         let out = if l.t_out < 0.0 { dur } else { l.t_out as f32 };
-        if let Some(v) = self.num(ctx, c, "ly_out", "OUT", out, (0.0, dur, 0.005, dur)) {
+        if let Some(v) = self.num(ctx, c, "ly_out", "Until", out, Num::new(0.0, dur, dur).per_px(0.005).decimals(2).unit(" s")) {
             if let Some(m) = self.p.level.doc.layer_mut(id) {
                 m.t_out = if v >= dur - 0.01 { -1.0 } else { v as f64 };
             }
         }
-        let (a, b) = Self::btn2(ctx, c, [("ly_inh", "IN = PLAYHEAD"), ("ly_outh", "OUT = PLAYHEAD")]);
+        let (a, b) = self.btn2(ctx, c, ("ly_inh", "IN AT PLAYHEAD", Icon::Left), ("ly_outh", "OUT AT PLAYHEAD", Icon::Right));
         let t = self.t;
         if let Some(m) = self.p.level.doc.layer_mut(id) {
             if a {
@@ -829,66 +1179,40 @@ impl Studio {
                 m.t_out = t;
             }
         }
-        let (dup, del) = Self::btn2(ctx, c, [("ly_dup", "DUPLICATE"), ("ly_del", "DELETE LAYER")]);
+        let (dup, del) = self.btn2(ctx, c, ("ly_dup", "DUPLICATE", Icon::Duplicate), ("ly_del", "DELETE", Icon::Trash));
         if dup {
-            let mut copy = l.clone();
-            copy.id = self.p.level.doc.new_id();
-            copy.name = format!("{} COPY", l.name);
-            let at = self.p.level.doc.layers.iter().position(|x| x.id == l.id).map(|i| i + 1).unwrap_or(self.p.level.doc.layers.len());
-            let new_id = copy.id.clone();
-            self.p.level.doc.layers.insert(at, copy);
-            self.sel = Sel::Target(Target::Layer(new_id));
+            self.row_menu_action(0);
         }
         if del {
-            self.p.level.doc.layers.retain(|x| x.id != l.id);
-            self.sel = Sel::None;
+            self.delete_selection();
         }
-        c.gap(6.0);
-    }
-
-    /// Pictures in the song folder an image layer can show.
-    fn pictures(&self) -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(&self.p.entry.dir)
-            .map(|rd| {
-                rd.filter_map(|e| e.ok())
-                    .map(|e| e.file_name().to_string_lossy().to_string())
-                    .filter(|n| {
-                        let l = n.to_lowercase();
-                        (l.ends_with(".png") || l.ends_with(".jpg") || l.ends_with(".jpeg")) && !l.starts_with("cover")
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        v.sort();
-        v
     }
 
     /// One prop: key diamond, value, modulator chip (+ a row per assigned modulator).
     #[allow(clippy::too_many_arguments)]
     fn prop_row(&mut self, ctx: &mut Ctx, c: &mut Col, t: &Target, name: &str, def: Value, min: f32, max: f32) {
-        let Some(r) = c.next(30.0) else {
-            // Keep the rows below in place even when this one is scrolled away.
-            let mods = props(&self.p, t).and_then(|p| p.get(name)).map(|tr| tr.mods.len()).unwrap_or(0);
-            c.gap(mods as f32 * 36.0);
+        let track = props(&self.p, t).and_then(|p| p.get(name)).cloned();
+        let Some(r) = c.next(ROW) else {
+            c.gap(track.map(|tr| tr.mods.len()).unwrap_or(0) as f32 * (ROW + 4.0));
             return;
         };
         let acc = ctx.stage.accent;
-        let track = props(&self.p, t).and_then(|p| p.get(name)).cloned();
         let now = self.t;
         let cur = track.as_ref().map(|tr| tr.sample(now)).unwrap_or(def);
         let key_here = track.as_ref().and_then(|tr| tr.key_at(now, 1e-3));
         let animated = track.as_ref().is_some_and(|tr| !tr.keys.is_empty());
         let selected_key = matches!(&self.sel, Sel::Key { target, prop, .. } if target == t && prop == name);
-
         // Key toggle.
-        let kr = Rect::new(r.x, r.y + 3.0, 24.0, 24.0);
+        let kr = Rect::new(r.x, r.y + 2.0, 22.0, r.h - 4.0);
         let over = ctx.ui.hover(kr);
-        let p = vec2(kr.x + 12.0, kr.y + 12.0);
+        let p = vec2(kr.x + 11.0, kr.y + kr.h / 2.0);
         if key_here.is_some() {
-            draw::diamond(p, 8.0, if selected_key { WHITE } else { acc });
+            draw::diamond(p, 7.0, if selected_key { WHITE } else { acc });
         } else {
-            draw::diamond(p, 8.0, alpha(if animated { acc } else { TEXT_FAINT }, if over { 0.9 } else { 0.35 }));
-            draw::diamond(p, 4.5, BG0);
+            draw::diamond_line(p, 6.5, 1.5, alpha(if animated { acc } else { TEXT_FAINT }, if over { 1.0 } else { 0.6 }));
+        }
+        if over {
+            self.kit.tip(uid(&format!("keytog_{}_{name}", target_key(t))), kr, if key_here.is_some() { "Remove the key at the playhead" } else { "Key this prop at the playhead" }, "");
         }
         if over && ctx.ui.pressed && !ctx.ui.consumed {
             ctx.ui.consumed = true;
@@ -899,51 +1223,48 @@ impl Studio {
                     Some(k) => {
                         tr.keys.remove(k);
                     }
-                    None => {
-                        tr.set_key(now, cur, Ease::OutCubic, 1e-3);
-                    }
+                    None => tr.set_key(now, cur, Ease::OutCubic, 1e-3),
                 }
             }
         }
-
         // Value.
-        let mods_names: Vec<String> = self.p.level.doc.modulators.iter().map(|m| m.id.clone()).collect();
-        let vr = Rect::new(r.x + 30.0, r.y, r.w - 30.0 - 52.0, r.h);
-        let label = name.to_uppercase();
+        let vr = Rect::new(r.x + 26.0, r.y, r.w - 26.0 - 52.0, r.h);
+        let label = prop_label(name);
+        let key = format!("pr_{}_{name}", target_key(t));
         let new = match cur {
             Value::F(v) => {
                 let mut x = v;
-                let per_px = (max - min) / 500.0;
-                let d = def.f();
-                scrub(&mut ctx.ui, &ctx.gfx, &mut self.grab, &format!("pr_{}_{name}", target_key(t)), vr, &label, &mut x, (min, max, per_px, d), acc).then_some(Value::F(x))
+                let num = Num::new(min, max, def.f()).per_px((max - min) / 500.0);
+                self.kit.number(&mut ctx.ui, &ctx.gfx, &key, vr, &label, &mut x, num).then_some(Value::F(x))
             }
             Value::C(col) => {
-                let mut sub = Col { x: vr.x, y: vr.y, w: vr.w, top: vr.y - 1.0, bottom: vr.y + vr.h + 1.0 };
-                self.color_row(ctx, &mut sub, &format!("pr_{}_{name}", target_key(t)), &label, col).map(Value::C)
+                let mut x = col;
+                self.kit.color(&mut ctx.ui, &ctx.gfx, &key, vr, &label, &mut x).then_some(Value::C(x))
             }
         };
         if let Some(v) = new {
-            if let Some(props) = props_mut(&mut self.p, t) {
-                let tr = props.entry(name.to_string()).or_insert_with(|| Track::constant(def));
-                if tr.keys.is_empty() {
-                    tr.base = v;
-                } else {
-                    let ease = tr.key_at(now, 1e-3).map(|k| tr.keys[k].ease).unwrap_or(Ease::OutCubic);
-                    tr.set_key(now, v, ease, 1e-3);
-                }
-            }
+            set_prop(&mut self.p, t, name, v, now);
         }
-
-        // Modulator chip: cycles none → m1 → m2 … → none.
-        let mr = Rect::new(r.x + r.w - 46.0, r.y + 3.0, 46.0, 24.0);
-        let first = track.as_ref().and_then(|tr| tr.mods.first()).map(|m| m.id.clone());
-        let label = first.as_ref().map(|m| m.to_uppercase()).unwrap_or_else(|| "MOD".into());
-        if mini(&mut ctx.ui, &ctx.gfx, mr, &label, if first.is_some() { IRIS } else { TEXT_FAINT }) {
+        // Modulator chip: cycles none, m1, m2, …
+        let mods_names: Vec<String> = self.p.level.doc.modulators.iter().map(|m| m.id.clone()).collect();
+        let mr = Rect::new(r.x + r.w - 48.0, r.y + 2.0, 48.0, r.h - 4.0);
+        let firstm = track.as_ref().and_then(|tr| tr.mods.first()).map(|m| m.id.clone());
+        let chip = firstm.clone().unwrap_or_else(|| "MOD".into());
+        let mover = ctx.ui.hover(mr);
+        draw_rectangle(mr.x, mr.y, mr.w, mr.h, if firstm.is_some() { alpha(IRIS, 0.25) } else if mover { PANEL_HI } else { FIELD });
+        hair(mr, if firstm.is_some() { IRIS } else { HAIR_HI });
+        let chip = draw::fit(&ctx.gfx, F::UiBold, &chip, 10.0, 0.1, mr.w - 6.0);
+        draw::text_t(&ctx.gfx, F::UiBold, &chip, mr.x + mr.w / 2.0, mr.y + mr.h / 2.0 + 1.0, 10.0, 0.1, if firstm.is_some() { WHITE } else { TEXT_DIM }, Align::Center);
+        if mover {
+            self.kit.tip(uid(&format!("modchip_{}_{name}", target_key(t))), mr, "Drive this prop with a modulator (click to cycle)", "");
+        }
+        if mover && ctx.ui.pressed && !ctx.ui.consumed {
+            ctx.ui.consumed = true;
             if mods_names.is_empty() {
-                self.say("ADD A MODULATOR FIRST (OUTLINER)", AMBER);
+                self.say("Add a modulator first (left dock, MODULATORS +)", AMBER);
             } else if let Some(props) = props_mut(&mut self.p, t) {
                 let tr = props.entry(name.to_string()).or_insert_with(|| Track::constant(def));
-                let next = match &first {
+                let next = match &firstm {
                     None => Some(mods_names[0].clone()),
                     Some(id) => mods_names.iter().position(|m| m == id).and_then(|i| mods_names.get(i + 1)).cloned(),
                 };
@@ -954,14 +1275,17 @@ impl Studio {
                 }
             }
         }
-        // Amount per assigned modulator.
-        let mods = track.map(|tr| tr.mods).unwrap_or_default();
-        for (i, m) in mods.iter().enumerate() {
+        for (i, m) in track.map(|tr| tr.mods).unwrap_or_default().iter().enumerate() {
             let range = if matches!(def, Value::C(_)) { 1.0 } else { max - min };
             let key = format!("pm_{}_{name}_{i}", target_key(t));
-            if let Some(a) = self.num(ctx, c, &key, &format!("   {} AMOUNT", m.id.to_uppercase()), m.amount, (-range, range, range / 500.0, 0.0)) {
-                if let Some(mr) = props_mut(&mut self.p, t).and_then(|p| p.get_mut(name)).and_then(|tr| tr.mods.get_mut(i)) {
-                    mr.amount = a;
+            if let Some(r) = c.next(ROW) {
+                let rr = Rect::new(r.x + 26.0, r.y, r.w - 26.0 - 52.0, r.h);
+                icons::draw(Icon::Sine, vec2(r.x + 14.0, r.y + r.h / 2.0), 13.0, IRIS);
+                let mut a = m.amount;
+                if self.kit.number(&mut ctx.ui, &ctx.gfx, &key, rr, &format!("{} amount", m.id), &mut a, Num::new(-range, range, 0.0).per_px(range / 500.0)) {
+                    if let Some(mr) = props_mut(&mut self.p, t).and_then(|p| p.get_mut(name)).and_then(|tr| tr.mods.get_mut(i)) {
+                        mr.amount = a;
+                    }
                 }
             }
         }
@@ -974,29 +1298,22 @@ impl Studio {
             self.sel = Sel::Target(t.clone());
             return;
         };
-        Self::title(ctx, c, &format!("KEY  {} · {}", t.label(&self.p), prop.to_uppercase()));
-        let names: Vec<&str> = Ease::NAMED.iter().map(|e| e.name()).collect();
-        let ei = Ease::NAMED.iter().position(|e| *e == key.ease).unwrap_or(0);
-        if let Some(i) = Self::cyc(ctx, c, "key_ease", "EASE TO NEXT", &names, ei) {
-            if let Some(k) = props_mut(&mut self.p, t).and_then(|p| p.get_mut(prop)).and_then(|tr| tr.keys.get_mut(idx)) {
-                k.ease = Ease::NAMED[i];
+        Self::title(ctx, c, Icon::Key, &format!("KEY  ·  {} {}", t.label(&self.p), prop_label(prop).to_uppercase()));
+        if let Some(r) = c.next(ROW) {
+            let mut e = key.ease;
+            if self.kit.ease(&mut ctx.ui, &ctx.gfx, "key_ease", r, "Ease to next", &mut e) {
+                self.p.checkpoint_named("Key ease");
+                if let Some(k) = props_mut(&mut self.p, t).and_then(|p| p.get_mut(prop)).and_then(|tr| tr.keys.get_mut(idx)) {
+                    k.ease = e;
+                }
             }
         }
-        // The easing curve.
-        if let Some(r) = c.next(70.0) {
-            draw_rectangle(r.x, r.y, r.w, r.h, alpha(BG1, 0.7));
-            let ease = key.ease;
-            let n = 48;
-            let pt = |i: usize| {
-                let k = i as f32 / n as f32;
-                vec2(r.x + 8.0 + k * (r.w - 16.0), r.y + r.h - 8.0 - ease.apply(k) * (r.h - 16.0))
-            };
-            for i in 0..n {
-                let (a, b) = (pt(i), pt(i + 1));
-                draw_line(a.x, a.y, b.x, b.y, 2.0, ctx.stage.accent);
-            }
+        if let Some(r) = c.next(64.0) {
+            draw_rectangle(r.x, r.y, r.w, r.h, FIELD);
+            hair(r, HAIR);
+            kit::curve(Rect::new(r.x + 10.0, r.y + 8.0, r.w - 20.0, r.h - 16.0), key.ease, ctx.stage.accent, 2.0);
         }
-        if let Some(v) = self.num(ctx, c, "key_t", "TIME", key.t as f32, (0.0, self.p.duration() as f32, 0.002, key.t as f32)) {
+        if let Some(v) = self.num(ctx, c, "key_t", "Time", key.t as f32, Num::new(0.0, self.p.duration() as f32, key.t as f32).per_px(0.002).decimals(3).unit(" s")) {
             if let Some(tr) = props_mut(&mut self.p, t).and_then(|p| p.get_mut(prop)) {
                 tr.keys[idx].t = v as f64;
                 let moved = tr.keys[idx];
@@ -1005,14 +1322,13 @@ impl Studio {
                 self.sel = Sel::Key { target: t.clone(), prop: prop.to_string(), idx: ni };
             }
         }
-        let (go, del) = Self::btn2(ctx, c, [("key_go", "GO TO KEY"), ("key_del", "DELETE KEY")]);
+        let (go, del) = self.btn2(ctx, c, ("key_go", "GO TO KEY", Icon::Right), ("key_del", "DELETE KEY", Icon::Trash));
         if go {
             self.pending.push(Do::Seek(key.t));
         }
         if del {
             self.delete_selection();
         }
-        c.gap(8.0);
     }
 
     // ---- sections
@@ -1022,15 +1338,15 @@ impl Studio {
             self.sel = Sel::None;
             return;
         };
-        Self::title(ctx, c, "SECTION");
+        Self::title(ctx, c, Icon::Section, "SECTION");
         let names: Vec<&str> = timeline::SECTIONS.iter().map(|s| timeline::section_name(*s)).collect();
         let si = timeline::SECTIONS.iter().position(|s| *s == part.section).unwrap_or(0);
-        if let Some(k) = Self::cyc(ctx, c, "sec_kind", "TYPE", &names, si) {
+        if let Some(k) = self.drop(ctx, c, "sec_kind", "Type", &names, si) {
             self.p.level.show.parts[i].section = timeline::SECTIONS[k];
         }
-        Self::note_line(ctx, c, &format!("{}  →  {}   ({:.1} s)", fmt_clock(part.t), fmt_clock(part.end), part.end - part.t), TEXT);
-        Self::note_line(ctx, c, "The section type drives the built-in look (calm, build-up, drop …) and SECTION triggers. Drag edges in the sequencer, double-click to split, right-click to change the type.", TEXT_DIM);
-        let (split, merge) = Self::btn2(ctx, c, [("sec_split", "SPLIT AT PLAYHEAD"), ("sec_merge", "MERGE WITH LEFT")]);
+        Self::note_line(ctx, c, &format!("{}  to  {}   ({:.1} s)", fmt_clock(part.t), fmt_clock(part.end), part.end - part.t), TEXT);
+        Self::note_line(ctx, c, "The type drives the built-in look (calm, build-up, drop…) and SECTION triggers. In the timeline: drag edges, double-click to split, right-click to change the type.", TEXT_DIM);
+        let (split, merge) = self.btn2(ctx, c, ("sec_split", "SPLIT HERE", Icon::Knife), ("sec_merge", "MERGE LEFT", Icon::Left));
         if split && self.t > part.t + 0.2 && self.t < part.end - 0.2 {
             let at = self.t;
             self.p.level.show.parts[i].end = at;
@@ -1042,6 +1358,11 @@ impl Studio {
             self.p.level.show.parts.remove(i);
             self.sel = Sel::Section(i - 1);
         }
+        if self.btn(ctx, c, "sec_loop", "LOOP THIS SECTION", Some(Icon::Loop), false) {
+            self.loop_in = part.t;
+            self.loop_out = part.end;
+            self.looping = true;
+        }
     }
 
     // ---- a sung word
@@ -1051,33 +1372,29 @@ impl Studio {
             self.sel = Sel::Lyrics;
             return;
         };
-        Self::title(ctx, c, "WORD");
-        if let Some(r) = c.next(40.0) {
-            let mut text = w.w.clone();
-            ctx.ui.text_field_ex(&ctx.gfx, &format!("wd_{i}"), r, "WORD", &mut text, &FieldOpts { max_chars: 40, ..FieldOpts::default() });
-            if text != w.w {
-                self.p.level.words[i].w = text;
-            }
+        Self::title(ctx, c, Icon::Mic, "WORD");
+        if let Some(text) = self.text_row(ctx, c, &format!("wd_{i}"), "Word", &w.w, "") {
+            self.p.level.words[i].w = text;
         }
         let dur = self.p.duration() as f32;
-        if let Some(v) = self.num(ctx, c, "wd_t", "START", w.t as f32, (0.0, dur, 0.002, w.t as f32)) {
+        if let Some(v) = self.num(ctx, c, "wd_t", "Starts", w.t as f32, Num::new(0.0, dur, w.t as f32).per_px(0.002).decimals(3).unit(" s")) {
             let len = w.e - w.t;
             self.p.level.words[i].t = v as f64;
             self.p.level.words[i].e = v as f64 + len;
         }
-        if let Some(v) = self.num(ctx, c, "wd_e", "END", w.e as f32, (w.t as f32 + 0.02, dur, 0.002, w.e as f32)) {
+        if let Some(v) = self.num(ctx, c, "wd_e", "Ends", w.e as f32, Num::new(w.t as f32 + 0.02, dur, w.e as f32).per_px(0.002).decimals(3).unit(" s")) {
             self.p.level.words[i].e = v as f64;
         }
-        if let Some(v) = self.num(ctx, c, "wd_l", "LINE", w.l as f32, (0.0, 999.0, 0.05, w.l as f32)) {
+        if let Some(v) = self.num(ctx, c, "wd_l", "Line", w.l as f32, Num::new(0.0, 999.0, w.l as f32).per_px(0.05).decimals(0)) {
             self.p.level.words[i].l = v.round() as u32;
         }
-        if let Some(r) = c.next(36.0) {
+        if let Some(r) = c.next(ROW) {
             let mut b = w.b;
-            if ctx.ui.toggle(&ctx.gfx, "wd_b", r, "BACKING VOCAL", &mut b) {
+            if self.kit.checkbox(&mut ctx.ui, &ctx.gfx, "wd_b", r, "Backing vocal", &mut b) {
                 self.p.level.words[i].b = b;
             }
         }
-        let (start, del) = Self::btn2(ctx, c, [("wd_here", "START = PLAYHEAD"), ("wd_del", "DELETE WORD")]);
+        let (start, del) = self.btn2(ctx, c, ("wd_here", "START HERE", Icon::Marker), ("wd_del", "DELETE", Icon::Trash));
         if start {
             let len = w.e - w.t;
             self.p.level.words[i].t = self.t;
@@ -1095,32 +1412,32 @@ impl Studio {
             self.sel = Sel::None;
             return;
         };
-        Self::title(ctx, c, &format!("MODULATOR  {}", m.id.to_uppercase()));
-        if let Some(k) = Self::cyc(ctx, c, "md_src", "SOURCE", &SOURCES, source_idx(m.source)) {
+        Self::title(ctx, c, Icon::Sine, &format!("MODULATOR  ·  {}", m.id.to_uppercase()));
+        if let Some(k) = self.drop(ctx, c, "md_src", "Source", &SOURCES, source_idx(m.source)) {
             self.p.level.doc.modulators[i].source = source_of(k, m.source);
         }
         match m.source {
             Source::Lfo(b) => {
-                if let Some(v) = self.num(ctx, c, "md_lfo", "PERIOD (BEATS)", b, (0.25, 64.0, 0.02, 4.0)) {
+                if let Some(v) = self.num(ctx, c, "md_lfo", "Period", b, Num::new(0.25, 64.0, 4.0).per_px(0.02).decimals(2).unit(" beats")) {
                     self.p.level.doc.modulators[i].source = Source::Lfo(v);
                 }
             }
             Source::Noise(s) => {
-                if let Some(v) = self.num(ctx, c, "md_noise", "SPEED", s, (0.05, 20.0, 0.01, 1.0)) {
+                if let Some(v) = self.num(ctx, c, "md_noise", "Speed", s, Num::new(0.05, 20.0, 1.0).per_px(0.01)) {
                     self.p.level.doc.modulators[i].source = Source::Noise(v);
                 }
             }
             _ => {}
         }
-        if let Some(v) = self.num(ctx, c, "md_a", "ATTACK (S)", m.attack, (0.0, 2.0, 0.001, 0.0)) {
+        if let Some(v) = self.num(ctx, c, "md_a", "Attack", m.attack, Num::new(0.0, 2.0, 0.0).per_px(0.001).decimals(3).unit(" s")) {
             self.p.level.doc.modulators[i].attack = v;
         }
-        if let Some(v) = self.num(ctx, c, "md_d", "DECAY (S)", m.decay, (0.0, 4.0, 0.002, 0.25)) {
+        if let Some(v) = self.num(ctx, c, "md_d", "Decay", m.decay, Num::new(0.0, 4.0, 0.25).per_px(0.002).decimals(3).unit(" s")) {
             self.p.level.doc.modulators[i].decay = v;
         }
-        let users: Vec<String> = self.mod_users(&m.id);
-        Self::note_line(ctx, c, &if users.is_empty() { "Not used yet: press MOD next to a prop to assign it.".to_string() } else { format!("Drives: {}", users.join(", ")) }, TEXT_DIM);
-        if Self::btn(ctx, c, "md_del", "DELETE MODULATOR", false) {
+        let users = self.mod_users(&m.id);
+        Self::note_line(ctx, c, &if users.is_empty() { "Not used yet: press MOD next to a prop to link it.".to_string() } else { format!("Drives: {}", users.join(", ")) }, TEXT_DIM);
+        if self.btn(ctx, c, "md_del", "DELETE MODULATOR", Some(Icon::Trash), false) {
             self.delete_selection();
         }
     }
@@ -1133,7 +1450,7 @@ impl Studio {
             if let Some(p) = props(&self.p, &t) {
                 for (name, tr) in p {
                     if tr.mods.iter().any(|m| m.id == id) {
-                        out.push(format!("{} {}", t.label(&self.p), name.to_uppercase()));
+                        out.push(format!("{} {}", t.label(&self.p), prop_label(name)));
                     }
                 }
             }
@@ -1148,8 +1465,8 @@ impl Studio {
             self.sel = Sel::None;
             return;
         };
-        Self::title(ctx, c, "TRIGGER");
-        if let Some(k) = Self::cyc(ctx, c, "tg_when", "WHEN", &WHENS, when_idx(&tr.when)) {
+        Self::title(ctx, c, Icon::Bolt, "TRIGGER");
+        if let Some(k) = self.drop(ctx, c, "tg_when", "When", &WHENS, when_idx(&tr.when)) {
             self.p.level.doc.triggers[i].when = match k {
                 0 => When::Time(self.t),
                 1 => When::Section("drop".into()),
@@ -1162,33 +1479,28 @@ impl Studio {
         }
         match &tr.when {
             When::Time(at) => {
-                if let Some(v) = self.num(ctx, c, "tg_t", "AT", *at as f32, (0.0, self.p.duration() as f32, 0.002, *at as f32)) {
+                if let Some(v) = self.num(ctx, c, "tg_t", "At", *at as f32, Num::new(0.0, self.p.duration() as f32, *at as f32).per_px(0.002).decimals(3).unit(" s")) {
                     self.p.level.doc.triggers[i].when = When::Time(v as f64);
                 }
-                if Self::btn(ctx, c, "tg_th", "AT = PLAYHEAD", false) {
+                if self.btn(ctx, c, "tg_th", "AT THE PLAYHEAD", Some(Icon::Marker), false) {
                     self.p.level.doc.triggers[i].when = When::Time(self.t);
                 }
             }
             When::Section(s) => {
                 let si = SECTION_KEYS.iter().position(|k| k == s).unwrap_or(3);
                 let names: Vec<&str> = timeline::SECTIONS.iter().map(|s| timeline::section_name(*s)).collect();
-                if let Some(k) = Self::cyc(ctx, c, "tg_sec", "SECTION", &names, si) {
+                if let Some(k) = self.drop(ctx, c, "tg_sec", "Section", &names, si) {
                     self.p.level.doc.triggers[i].when = When::Section(SECTION_KEYS[k].into());
                 }
             }
             When::Word(w) => {
-                if let Some(r) = c.next(40.0) {
-                    let mut text = w.clone();
-                    ctx.ui.text_field_ex(&ctx.gfx, &format!("tg_word{i}"), r, "WORD (* = ANY)", &mut text, &FieldOpts { max_chars: 40, ..FieldOpts::default() });
-                    if text != *w {
-                        self.p.level.doc.triggers[i].when = When::Word(text);
-                    }
+                if let Some(text) = self.text_row(ctx, c, &format!("tg_word{i}"), "Word", w, "* = any word") {
+                    self.p.level.doc.triggers[i].when = When::Word(text);
                 }
             }
             _ => {}
         }
-        c.gap(6.0);
-        if let Some(k) = Self::cyc(ctx, c, "tg_then", "DO", &ACTIONS, action_idx(&tr.then)) {
+        if let Some(k) = self.drop(ctx, c, "tg_then", "Do", &ACTIONS, action_idx(&tr.then)) {
             let first_particles = self.p.level.doc.layers.iter().find(|l| l.kind == LayerKind::Particles).map(|l| l.id.clone()).unwrap_or_default();
             self.p.level.doc.triggers[i].then = match k {
                 0 => Action::Fx { fx: "flash".into(), dur: 0.3 },
@@ -1201,38 +1513,36 @@ impl Studio {
         match tr.then.clone() {
             Action::Fx { fx, dur } => {
                 let fi = FXS.iter().position(|f| *f == fx).unwrap_or(0);
-                let up: Vec<String> = FXS.iter().map(|f| f.to_uppercase()).collect();
-                let names: Vec<&str> = up.iter().map(|s| s.as_str()).collect();
-                if let Some(k) = Self::cyc(ctx, c, "tg_fx", "EFFECT", &names, fi) {
+                if let Some(k) = self.drop(ctx, c, "tg_fx", "Effect", &FX_NAMES, fi) {
                     self.p.level.doc.triggers[i].then = Action::Fx { fx: FXS[k].into(), dur };
                 }
-                if let Some(v) = self.num(ctx, c, "tg_fxd", "LENGTH (S)", dur as f32, (0.05, 10.0, 0.005, 0.3)) {
+                if let Some(v) = self.num(ctx, c, "tg_fxd", "Length", dur as f32, Num::new(0.05, 10.0, 0.3).per_px(0.005).unit(" s")) {
                     self.p.level.doc.triggers[i].then = Action::Fx { fx, dur: v as f64 };
                 }
             }
             Action::CameraKick { shake, zoom } => {
-                if let Some(v) = self.num(ctx, c, "tg_sh", "SHAKE", shake, (0.0, 60.0, 0.05, 6.0)) {
+                if let Some(v) = self.num(ctx, c, "tg_sh", "Shake", shake, Num::new(0.0, 60.0, 6.0).per_px(0.05)) {
                     self.p.level.doc.triggers[i].then = Action::CameraKick { shake: v, zoom };
                 }
-                if let Some(v) = self.num(ctx, c, "tg_zm", "ZOOM PUNCH", zoom, (-0.5, 0.5, 0.0005, 0.03)) {
+                if let Some(v) = self.num(ctx, c, "tg_zm", "Zoom punch", zoom, Num::new(-0.5, 0.5, 0.03).per_px(0.0005).decimals(3)) {
                     self.p.level.doc.triggers[i].then = Action::CameraKick { shake, zoom: v };
                 }
             }
             Action::Burst { layer, count } => {
                 let ids: Vec<String> = self.p.level.doc.layers.iter().filter(|l| l.kind == LayerKind::Particles).map(|l| l.id.clone()).collect();
                 if ids.is_empty() {
-                    Self::note_line(ctx, c, "Add a PARTICLES layer to burst.", AMBER);
+                    Self::note_line(ctx, c, "Add a particles layer to burst.", AMBER);
                 } else {
                     let labels: Vec<String> = ids.iter().map(|id| Target::Layer(id.clone()).label(&self.p)).collect();
                     let names: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
                     let li = ids.iter().position(|x| *x == layer).unwrap_or(0);
-                    if let Some(k) = Self::cyc(ctx, c, "tg_bl", "LAYER", &names, li) {
+                    if let Some(k) = self.drop(ctx, c, "tg_bl", "Layer", &names, li) {
                         self.p.level.doc.triggers[i].then = Action::Burst { layer: ids[k].clone(), count };
                     } else if layer.is_empty() {
                         self.p.level.doc.triggers[i].then = Action::Burst { layer: ids[0].clone(), count };
                     }
                 }
-                if let Some(v) = self.num(ctx, c, "tg_bc", "COUNT", count as f32, (1.0, 500.0, 0.5, 30.0)) {
+                if let Some(v) = self.num(ctx, c, "tg_bc", "Count", count as f32, Num::new(1.0, 500.0, 30.0).per_px(0.5).decimals(0)) {
                     if let Action::Burst { count, .. } = &mut self.p.level.doc.triggers[i].then {
                         *count = v.round() as u32;
                     }
@@ -1245,47 +1555,45 @@ impl Studio {
                 let names: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
                 let cur_t = target_from_key(&target);
                 let ti = targets.iter().position(|t| *t == cur_t).unwrap_or(0);
-                if let Some(k) = Self::cyc(ctx, c, "tg_pt", "TARGET", &names, ti) {
+                if let Some(k) = self.drop(ctx, c, "tg_pt", "Target", &names, ti) {
                     let specs = specs_for(&self.p, &targets[k]);
                     let first = specs.iter().find(|s| matches!(s.1, Value::F(_))).map(|s| s.0).unwrap_or("opacity");
                     self.p.level.doc.triggers[i].then = Action::Pulse { target: target_key(&targets[k]), prop: first.into(), delta, dur };
                 }
                 let specs: Vec<PropSpec> = specs_for(&self.p, &cur_t).into_iter().filter(|s| matches!(s.1, Value::F(_))).collect();
                 if !specs.is_empty() {
-                    let up: Vec<String> = specs.iter().map(|s| s.0.to_uppercase()).collect();
-                    let names: Vec<&str> = up.iter().map(|s| s.as_str()).collect();
+                    let labels: Vec<String> = specs.iter().map(|s| prop_label(s.0)).collect();
+                    let names: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
                     let pi = specs.iter().position(|s| s.0 == prop).unwrap_or(0);
-                    if let Some(k) = Self::cyc(ctx, c, "tg_pp", "PROP", &names, pi) {
+                    if let Some(k) = self.drop(ctx, c, "tg_pp", "Prop", &names, pi) {
                         if let Action::Pulse { prop, .. } = &mut self.p.level.doc.triggers[i].then {
                             *prop = specs[k].0.into();
                         }
                     }
                     let range = specs.get(pi).map(|s| s.3 - s.2).unwrap_or(1.0);
-                    if let Some(v) = self.num(ctx, c, "tg_pd", "BY", delta, (-range, range, range / 500.0, 0.0)) {
+                    if let Some(v) = self.num(ctx, c, "tg_pd", "By", delta, Num::new(-range, range, 0.0).per_px(range / 500.0)) {
                         if let Action::Pulse { delta, .. } = &mut self.p.level.doc.triggers[i].then {
                             *delta = v;
                         }
                     }
                 }
-                if let Some(v) = self.num(ctx, c, "tg_pdur", "LENGTH (S)", dur as f32, (0.02, 8.0, 0.004, 0.25)) {
+                if let Some(v) = self.num(ctx, c, "tg_pdur", "Length", dur as f32, Num::new(0.02, 8.0, 0.25).per_px(0.004).unit(" s")) {
                     if let Action::Pulse { dur, .. } = &mut self.p.level.doc.triggers[i].then {
                         *dur = v as f64;
                     }
                 }
             }
             Action::Flip { dur } => {
-                if let Some(v) = self.num(ctx, c, "tg_fl", "LENGTH (S)", dur as f32, (0.2, 30.0, 0.01, 2.0)) {
+                if let Some(v) = self.num(ctx, c, "tg_fl", "Length", dur as f32, Num::new(0.2, 30.0, 2.0).per_px(0.01).unit(" s")) {
                     self.p.level.doc.triggers[i].then = Action::Flip { dur: v as f64 };
                 }
-                Self::note_line(ctx, c, "Keep the lane clear of balls while it's flipped.", TEXT_DIM);
+                Self::note_line(ctx, c, "Keep the lane clear of balls while it's flipped (Validate checks this).", TEXT_DIM);
             }
         }
-        c.gap(6.0);
-        // Window and difficulties.
         let windowed = tr.from.is_some() || tr.until.is_some();
-        if let Some(r) = c.next(36.0) {
+        if let Some(r) = c.next(ROW) {
             let mut on = windowed;
-            if ctx.ui.toggle(&ctx.gfx, "tg_win", r, "ONLY IN A TIME WINDOW", &mut on) {
+            if self.kit.checkbox(&mut ctx.ui, &ctx.gfx, "tg_win", r, "Only in a time window", &mut on) {
                 let t = &mut self.p.level.doc.triggers[i];
                 if on {
                     t.from = Some(self.t);
@@ -1299,19 +1607,27 @@ impl Studio {
         if windowed {
             let dur = self.p.duration() as f32;
             let (f, u) = (tr.from.unwrap_or(0.0) as f32, tr.until.unwrap_or(dur as f64) as f32);
-            if let Some(v) = self.num(ctx, c, "tg_from", "FROM", f, (0.0, dur, 0.005, f)) {
+            if let Some(v) = self.num(ctx, c, "tg_from", "From", f, Num::new(0.0, dur, f).per_px(0.005).unit(" s")) {
                 self.p.level.doc.triggers[i].from = Some(v as f64);
             }
-            if let Some(v) = self.num(ctx, c, "tg_until", "UNTIL", u, (0.0, dur, 0.005, u)) {
+            if let Some(v) = self.num(ctx, c, "tg_until", "Until", u, Num::new(0.0, dur, u).per_px(0.005).unit(" s")) {
                 self.p.level.doc.triggers[i].until = Some(v as f64);
             }
         }
-        if let Some(r) = c.next(32.0) {
-            let w = (r.w - 16.0) / 5.0;
+        if let Some(r) = c.next(ROW) {
+            draw::text_t(&ctx.gfx, F::UiSemi, "Difficulties", r.x + 2.0, r.y + r.h / 2.0 + 1.0, 13.0, 0.04, TEXT_DIM, Align::Left);
+            let x0 = r.x + r.w * 0.42;
+            let w = (r.w * 0.58 - 8.0) / 5.0;
             for (k, d) in Difficulty::WITH_ULTRA.iter().enumerate() {
                 let key = d.name().to_lowercase();
                 let on = tr.difficulties.is_empty() || tr.difficulties.contains(&key);
-                if ctx.ui.chip(&ctx.gfx, &format!("tg_d{k}"), Rect::new(r.x + k as f32 * (w + 4.0), r.y, w, r.h), &d.name()[..1], on, d.color()) {
+                let br = Rect::new(x0 + k as f32 * (w + 2.0), r.y + 2.0, w, r.h - 4.0);
+                let over = ctx.ui.hover(br);
+                draw_rectangle(br.x, br.y, br.w, br.h, if on { alpha(d.color(), 0.3) } else if over { PANEL_HI } else { FIELD });
+                hair(br, if on { d.color() } else { HAIR });
+                draw::text_t(&ctx.gfx, F::UiBold, &d.name()[..1], br.x + br.w / 2.0, br.y + br.h / 2.0 + 1.0, 12.0, 0.0, if on { WHITE } else { TEXT_FAINT }, Align::Center);
+                if over && ctx.ui.pressed && !ctx.ui.consumed {
+                    ctx.ui.consumed = true;
                     let ds = &mut self.p.level.doc.triggers[i].difficulties;
                     if ds.is_empty() {
                         *ds = Difficulty::WITH_ULTRA.iter().map(|d| d.name().to_lowercase()).collect();
@@ -1327,8 +1643,242 @@ impl Studio {
                 }
             }
         }
-        if Self::btn(ctx, c, "tg_del", "DELETE TRIGGER", false) {
+        if self.btn(ctx, c, "tg_del", "DELETE TRIGGER", Some(Icon::Trash), false) {
             self.delete_selection();
+        }
+    }
+
+    // ---- markers
+
+    fn ins_marker(&mut self, ctx: &mut Ctx, c: &mut Col, i: usize) {
+        let Some(m) = self.markers.get(i).cloned() else {
+            self.sel = Sel::None;
+            return;
+        };
+        Self::title(ctx, c, Icon::Marker, "MARKER");
+        if let Some(name) = self.text_row(ctx, c, &format!("mk_name{i}"), "Name", &m.name, "") {
+            self.markers[i].name = name;
+        }
+        if let Some(v) = self.num(ctx, c, "mk_t", "Time", m.t as f32, Num::new(0.0, self.p.duration() as f32, m.t as f32).per_px(0.002).decimals(3).unit(" s")) {
+            self.markers[i].t = v as f64;
+        }
+        let (go, del) = self.btn2(ctx, c, ("mk_go", "GO TO", Icon::Right), ("mk_del", "DELETE", Icon::Trash));
+        if go {
+            self.pending.push(Do::Seek(m.t));
+        }
+        if del {
+            self.delete_selection();
+        }
+    }
+
+    // ---- validate / stats
+
+    /// The current issues (recomputed at most every 0.6 s; cheap enough for the status bar).
+    pub(super) fn issues(&mut self) -> &[super::validate::Issue] {
+        let now = get_time();
+        if now - self.issues_at > 0.6 {
+            self.issues_at = now;
+            let c = super::validate::Check { diff: self.diff, duration: self.p.duration(), bpm: self.p.level.bpm, offset: self.p.level.offset, show: &self.p.level.show, doc: &self.p.level.doc, song_dir: &self.p.entry.dir };
+            let mut v = super::validate::check_chart(self.notes(), &c);
+            v.extend(super::validate::check_doc(&c));
+            v.sort_by(|a, b| a.severity.cmp(&b.severity).then(a.t.total_cmp(&b.t)));
+            self.issues = v;
+        }
+        &self.issues
+    }
+
+    fn draw_validate(&mut self, ctx: &mut Ctx, area: Rect) {
+        use super::validate::Severity;
+        let issues = self.issues().to_vec();
+        let count = |s: Severity| issues.iter().filter(|i| i.severity == s).count();
+        let (ne, nw, nh) = (count(Severity::Error), count(Severity::Warning), count(Severity::Hint));
+        let head = Rect::new(area.x + 12.0, area.y + 10.0, area.w - 24.0, 52.0);
+        draw_rectangle(head.x, head.y, head.w, head.h, FIELD);
+        hair(head, HAIR);
+        let cw = head.w / 3.0;
+        for (k, (n, label, col, icon)) in [(ne, "ERRORS", CORAL, Icon::Error), (nw, "WARNINGS", AMBER, Icon::Warning), (nh, "HINTS", TEXT_DIM, Icon::Info)].iter().enumerate() {
+            let x = head.x + k as f32 * cw;
+            icons::draw(*icon, vec2(x + 20.0, head.y + 26.0), 18.0, if *n > 0 { *col } else { TEXT_FAINT });
+            draw::text_t(&ctx.gfx, F::Mono, &format!("{n}"), x + 38.0, head.y + 20.0, 20.0, 0.0, if *n > 0 { WHITE } else { TEXT_FAINT }, Align::Left);
+            draw::text_t(&ctx.gfx, F::UiBold, label, x + 38.0, head.y + 38.0, 10.0, 0.2, TEXT_DIM, Align::Left);
+        }
+        let fixable = issues.iter().filter(|i| i.fix.is_some() && i.severity != Severity::Hint).count();
+        let br = Rect::new(area.x + 12.0, head.y + head.h + 8.0, area.w - 24.0, 30.0);
+        if self.kit.button(&mut ctx.ui, &ctx.gfx, "val_fixall", br, &format!("FIX ALL ({fixable})"), Some(Icon::Wand), fixable > 0, fixable > 0) {
+            self.p.checkpoint_named("Fix all");
+            let c = super::validate::Check { diff: self.diff, duration: self.p.duration(), bpm: self.p.level.bpm, offset: self.p.level.offset, show: &self.p.level.show.clone(), doc: &self.p.level.doc.clone(), song_dir: &self.p.entry.dir.clone() };
+            let mut notes = self.notes().clone();
+            let n = super::validate::fix_all(&mut notes, &c, Severity::Warning);
+            *self.notes_mut() = notes;
+            self.sel = Sel::None;
+            self.issues_at = 0.0;
+            self.say(format!("Applied {n} fixes. Ctrl+Z undoes them"), MINT);
+        }
+        let list = Rect::new(area.x, br.y + br.h + 8.0, area.w, area.y + area.h - br.y - br.h - 8.0);
+        if issues.is_empty() {
+            icons::draw(Icon::Shield, vec2(list.x + list.w / 2.0, list.y + 60.0), 40.0, MINT);
+            draw::text_t(&ctx.gfx, F::UiBold, "NO PROBLEMS FOUND", list.x + list.w / 2.0, list.y + 104.0, 13.0, 0.2, TEXT, Align::Center);
+            draw::text_t(&ctx.gfx, F::Ui, &format!("{} is ready to play.", self.diff.name()), list.x + list.w / 2.0, list.y + 126.0, 13.0, 0.0, TEXT_DIM, Align::Center);
+            return;
+        }
+        // Rows: icon, time, message (two lines), fix button.
+        let row = 54.0;
+        self.kit.scroll(&mut ctx.ui, list, &mut self.ins_scroll, issues.len() as f32 * row);
+        let mut go: Option<usize> = None;
+        let mut fix: Option<usize> = None;
+        for (k, is) in issues.iter().enumerate() {
+            let y = list.y + k as f32 * row - self.ins_scroll;
+            if y < list.y - 1.0 || y + row > list.y + list.h {
+                continue;
+            }
+            let r = Rect::new(list.x + 8.0, y, list.w - 20.0, row - 4.0);
+            let over = ctx.ui.hover(r);
+            draw_rectangle(r.x, r.y, r.w, r.h, if over { PANEL_HI } else { alpha(FIELD, 0.5) });
+            let (col, icon) = match is.severity {
+                Severity::Error => (CORAL, Icon::Error),
+                Severity::Warning => (AMBER, Icon::Warning),
+                Severity::Hint => (TEXT_DIM, Icon::Info),
+            };
+            draw_rectangle(r.x, r.y, 2.0, r.h, col);
+            icons::draw(icon, vec2(r.x + 16.0, r.y + 16.0), 15.0, col);
+            draw::text_t(&ctx.gfx, F::Mono, &fmt_clock(is.t), r.x + 32.0, r.y + 15.0, 12.0, 0.0, TEXT_DIM, Align::Left);
+            let fix_w = if is.fix.is_some() { 98.0 } else { 0.0 };
+            let lines = crate::ui::wrap_text(&ctx.gfx, F::Ui, &is.message, 13.0, 0.0, r.w - 40.0 - fix_w);
+            for (li, l) in lines.iter().take(2).enumerate() {
+                draw::text_t(&ctx.gfx, F::Ui, l, r.x + 32.0, r.y + 31.0 + li as f32 * 15.0, 13.0, 0.0, TEXT, Align::Left);
+            }
+            if let Some(f) = &is.fix {
+                let fr = Rect::new(r.x + r.w - fix_w - 4.0, r.y + 8.0, fix_w, 26.0);
+                if self.kit.button(&mut ctx.ui, &ctx.gfx, &format!("val_fix{k}"), fr, &f.label().to_uppercase(), None, false, true) {
+                    fix = Some(k);
+                }
+            }
+            if over && ctx.ui.pressed && !ctx.ui.consumed {
+                ctx.ui.consumed = true;
+                go = Some(k);
+            }
+        }
+        if let Some(k) = fix {
+            if let Some(f) = issues[k].fix.clone() {
+                self.p.checkpoint_named("Fix");
+                let mut notes = self.notes().clone();
+                super::validate::apply_fix(&mut notes, &f);
+                *self.notes_mut() = notes;
+                self.sel = Sel::None;
+                self.issues_at = 0.0;
+            }
+        } else if let Some(k) = go {
+            let is = &issues[k];
+            if !is.notes.is_empty() {
+                self.sel = Sel::Notes(is.notes.clone());
+            }
+            let t = (is.t - 1.0).max(0.0);
+            self.pending.push(Do::Seek(t));
+            self.tl.t0 = is.t - 2.0;
+        }
+    }
+
+    fn draw_stats(&mut self, ctx: &mut Ctx, area: Rect) {
+        let st = super::stats::compute(self.notes(), self.diff, self.p.duration(), &self.p.level.show);
+        let mut c = Col { x: area.x + 12.0, y: area.y + 10.0 - self.ins_scroll, w: area.w - 26.0, top: area.y + 2.0, bottom: area.y + area.h - 2.0 };
+        // Headline numbers.
+        if let Some(r) = c.next(58.0) {
+            draw_rectangle(r.x, r.y, r.w, r.h, FIELD);
+            hair(r, HAIR);
+            let cw = r.w / 4.0;
+            for (k, (v, l)) in [(format!("{}", st.count), "BALLS"), (format!("{}", st.level), "LEVEL"), (format!("{:.1}", st.peak_nps), "PEAK / S"), (format!("{:.1}", st.avg_nps), "AVG / S")].iter().enumerate() {
+                let x = r.x + k as f32 * cw + cw / 2.0;
+                draw::text_t(&ctx.gfx, F::Mono, v, x, r.y + 22.0, 20.0, 0.0, if k == 1 { self.diff.color() } else { WHITE }, Align::Center);
+                draw::text_t(&ctx.gfx, F::UiBold, l, x, r.y + 44.0, 10.0, 0.2, TEXT_DIM, Align::Center);
+            }
+        }
+        Self::title(ctx, &mut c, Icon::Chart, "DENSITY (BALLS PER SECOND)");
+        if let Some(r) = c.next(110.0) {
+            draw_rectangle(r.x, r.y, r.w, r.h, FIELD);
+            hair(r, HAIR);
+            let dur = self.p.duration().max(1.0);
+            for part in &self.p.level.show.parts {
+                let (a, b) = (r.x + (part.t / dur) as f32 * r.w, r.x + (part.end / dur) as f32 * r.w);
+                draw_rectangle(a, r.y + 1.0, (b - a - 1.0).max(1.0), r.h - 2.0, alpha(timeline::section_color(part.section), 0.12));
+            }
+            let maxv = st.nps.iter().copied().fold(1.0f32, f32::max);
+            let bw = r.w / st.nps.len().max(1) as f32;
+            for (i, v) in st.nps.iter().enumerate() {
+                let h = v / maxv * (r.h - 12.0);
+                draw_rectangle(r.x + i as f32 * bw, r.y + r.h - 4.0 - h, bw.max(1.0) - 0.5, h, alpha(self.diff.color(), 0.85));
+            }
+            let px = r.x + (self.t / dur) as f32 * r.w;
+            draw_rectangle(px, r.y, 1.5, r.h, WHITE);
+            draw::text_t(&ctx.gfx, F::Mono, &format!("max {maxv:.0}"), r.x + r.w - 6.0, r.y + 10.0, 10.0, 0.0, TEXT_FAINT, Align::Right);
+        }
+        Self::title(ctx, &mut c, Icon::Ball, "BALL KINDS");
+        let maxk = st.per_kind.iter().map(|(_, n)| *n).max().unwrap_or(1).max(1);
+        for (k, n) in st.per_kind.iter().filter(|(_, n)| *n > 0) {
+            if let Some(r) = c.next(22.0) {
+                draw_ball(&ctx.gfx, *k, vec2(r.x + 10.0, r.y + 11.0), 14.0, 1.0);
+                draw::text_t(&ctx.gfx, F::UiSemi, kind_label(*k), r.x + 24.0, r.y + 12.0, 12.0, 0.1, TEXT, Align::Left);
+                let bx = r.x + 110.0;
+                let bw = (r.w - 160.0) * *n as f32 / maxk as f32;
+                draw_rectangle(bx, r.y + 6.0, bw.max(2.0), 10.0, alpha(kind_color(*k), 0.8));
+                draw::text_t(&ctx.gfx, F::Mono, &format!("{n}"), r.x + r.w, r.y + 12.0, 12.0, 0.0, TEXT_DIM, Align::Right);
+            }
+        }
+        Self::title(ctx, &mut c, Icon::Section, "SECTIONS");
+        for s in &st.sections {
+            if let Some(r) = c.next(20.0) {
+                draw_rectangle(r.x, r.y + 3.0, 3.0, r.h - 6.0, timeline::section_color(s.section));
+                draw::text_t(&ctx.gfx, F::UiBold, timeline::section_name(s.section), r.x + 10.0, r.y + 11.0, 11.0, 0.18, TEXT, Align::Left);
+                draw::text_t(&ctx.gfx, F::Mono, &format!("{}–{}", fmt_clock(s.t0), fmt_clock(s.t1)), r.x + 92.0, r.y + 11.0, 11.0, 0.0, TEXT_DIM, Align::Left);
+                draw::text_t(&ctx.gfx, F::Mono, &format!("{} · {:.1}/s", s.count, s.nps), r.x + r.w, r.y + 11.0, 11.0, 0.0, TEXT, Align::Right);
+            }
+        }
+        Self::title(ctx, &mut c, Icon::Path, "SHAPE");
+        for (k, v) in [("Balls with a custom path", format!("{}", st.with_path)), ("Balls with a custom speed", format!("{}", st.with_speed)), ("Biggest jump", format!("{:.2} lane", st.max_jump)), ("Average gap", format!("{:.3} s", st.mean_gap))] {
+            if let Some(r) = c.next(20.0) {
+                draw::text_t(&ctx.gfx, F::Ui, k, r.x + 2.0, r.y + 10.0, 13.0, 0.0, TEXT_DIM, Align::Left);
+                draw::text_t(&ctx.gfx, F::Mono, &v, r.x + r.w, r.y + 10.0, 12.0, 0.0, TEXT, Align::Right);
+            }
+        }
+        Self::title(ctx, &mut c, Icon::Layers, "ALL DIFFICULTIES");
+        for d in Difficulty::WITH_ULTRA {
+            if !self.p.level.has[d.index()] {
+                continue;
+            }
+            let ns = &self.p.level.notes[d.index()];
+            let s = super::stats::compute(ns, d, self.p.duration(), &self.p.level.show);
+            if let Some(r) = c.next(22.0) {
+                draw_rectangle(r.x, r.y + 3.0, 3.0, r.h - 6.0, d.color());
+                draw::text_t(&ctx.gfx, F::UiBold, d.name(), r.x + 10.0, r.y + 11.0, 11.0, 0.16, if d == self.diff { WHITE } else { TEXT_DIM }, Align::Left);
+                draw::text_t(&ctx.gfx, F::Mono, &format!("{} balls · LV {} · peak {:.1}/s", s.count, s.level, s.peak_nps), r.x + r.w, r.y + 11.0, 11.0, 0.0, TEXT, Align::Right);
+            }
+        }
+        let content = c.y + self.ins_scroll - area.y + 16.0;
+        self.kit.scroll(&mut ctx.ui, area, &mut self.ins_scroll, content);
+    }
+}
+
+/// "zoomblur" -> "Zoom blur", "sx" -> "Scale X" …
+pub fn prop_label(name: &str) -> String {
+    match name {
+        "x" => "Position X".into(),
+        "y" => "Position Y".into(),
+        "z" => "Depth".into(),
+        "rot" => "Rotation".into(),
+        "sx" => "Scale X".into(),
+        "sy" => "Scale Y".into(),
+        "w" => "Width".into(),
+        "h" => "Height".into(),
+        "zoomblur" => "Zoom blur".into(),
+        "desat" => "Desaturate".into(),
+        "chroma" => "Chromatic split".into(),
+        "sides" => "Sides".into(),
+        "inner" => "Inner radius".into(),
+        n => {
+            let mut s = n.to_string();
+            if let Some(f) = s.get_mut(0..1) {
+                f.make_ascii_uppercase();
+            }
+            s
         }
     }
 }

@@ -109,6 +109,12 @@ Header:
 
 What goes in (`toki_level::packable`): `song.json`, the audio file it names, `easy/normal/hard/
 expert/ultra/tutorial.json`, `show.json`, `lyrics.words.json`, `*.lrc`, `cover.png|jpg`,
-`loop.ogg`, `credits.txt`. Background videos aren't supported in packages yet.
+`loop.ogg`, `credits.txt`, the level document `level.json` (docs/LEVEL_V2.md) and the pictures
+its image layers show (any `*.png`, `*.jpg`, `*.jpeg` in the folder). Background videos aren't
+supported in packages yet.
+
+`level.json` and pictures are ordinary entries, so the format version stays 1: a game from before
+data levels opens such a package and plays it with its classic look (it never asks for the extra
+entries).
 
 Newer formats bump the version; a reader refuses formats it doesn't know with "update the game".

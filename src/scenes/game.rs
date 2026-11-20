@@ -8,7 +8,8 @@ use std::sync::Arc;
 use crate::analysis::BANDS;
 use crate::app::{Ctx, Scene};
 use crate::audio::MusicOpts;
-use crate::chart::{Chart, Difficulty, Note, NoteKind, DASH_SPEED, PADDLE_SPEED};
+use crate::chart::{flight_pos, flights, Chart, Difficulty, Flight, Note, NoteKind, DASH_SPEED, PADDLE_SPEED};
+use crate::gfx::balls;
 use crate::gfx::draw::{self, Align, F};
 use crate::gfx::stage::StageLook;
 use crate::gfx::Gfx;
@@ -29,7 +30,6 @@ use crate::input::is_key_pressed;
 const LEN: f32 = 3.3;
 /// RESUME, RESTART, SETTINGS, QUIT.
 const PAUSE_ITEMS: usize = 4;
-const RAIL: f32 = 1.08;
 /// The giant LED stage screen behind the court (same framing as the 2D original).
 const WALL_Z: f32 = LEN + 0.15;
 const CATCH_DELAY: f64 = 0.006;
@@ -56,7 +56,13 @@ fn set_horizon(vh: f32) {
 
 /// Project a court point (x across, y height, z depth) to virtual screen space.
 fn proj2d(cx: f32, p: Vec3) -> (Vec2, f32) {
-    let (yaw, lift, dolly) = COURT_CAM.with(|c| c.get());
+    let (q, s, _) = proj_cam(cx, HORIZON_Y.with(|h| h.get()), COURT_CAM.with(|c| c.get()), p);
+    (q, s)
+}
+
+/// [`proj2d`] for a given horizon height and theme camera move (yaw, lift, dolly); also returns
+/// the point's depth in front of the eye (the drawing clamps it at 0.35).
+fn proj_cam(cx: f32, horizon: f32, (yaw, lift, dolly): (f32, f32, f32), p: Vec3) -> (Vec2, f32, f32) {
     let p = if yaw != 0.0 {
         let (sn, cs) = yaw.sin_cos();
         let dz = p.z - YAW_PIVOT;
@@ -64,9 +70,50 @@ fn proj2d(cx: f32, p: Vec3) -> (Vec2, f32) {
     } else {
         p
     };
-    let z = (p.z + CAM_BACK + dolly).max(0.35);
-    let s = FOCAL / z;
-    (vec2(cx + p.x * s, HORIZON_Y.with(|h| h.get()) + (CAM_H + lift - p.y) * s), s)
+    let depth = p.z + CAM_BACK + dolly;
+    let s = FOCAL / depth.max(0.35);
+    (vec2(cx + p.x * s, horizon + (CAM_H + lift - p.y) * s), s, depth)
+}
+
+/// The Studio preview's frame: virtual units, 16:9, whatever the texture's pixel size.
+pub const FRAME: Vec2 = vec2(1920.0, 1080.0);
+
+/// A ball in the Studio's preview, in frame units ([`FRAME`]).
+#[derive(Clone, Debug)]
+pub struct BallMark {
+    /// Index in the chart's notes.
+    pub src: usize,
+    pub kind: NoteKind,
+    /// The ball's centre now (in the air), or its centre at landing when it isn't in the air.
+    pub pos: Vec2,
+    /// Its on-screen radius.
+    pub r: f32,
+    /// Its landing spot on the paddle line (on the floor: `studio_lane_at(_, 0.0)` inverts it).
+    pub land: Vec2,
+    /// Its launch spot at the far wall (on the floor: `studio_lane_at(_, studio_court_len())`
+    /// inverts it). Prism shards: the group's.
+    pub far: Vec2,
+    /// 24 samples of the ball's centre over its whole flight, far wall to paddle line.
+    pub path: Vec<Vec2>,
+}
+
+/// The camera of the Studio preview's last rendered frame (what [`BallMark`]s map through).
+#[derive(Clone, Copy)]
+struct StudioView {
+    shake: Vec2,
+    zoom: f32,
+    /// Roll in degrees.
+    rot: f32,
+    flip: f32,
+    court: (f32, f32, f32),
+    /// Visual song time of the frame.
+    tj: f64,
+}
+
+impl Default for StudioView {
+    fn default() -> Self {
+        StudioView { shake: Vec2::ZERO, zoom: 1.0, rot: 0.0, flip: 1.0, court: (0.0, 0.0, 0.0), tj: 0.0 }
+    }
 }
 
 /// [`proj2d`] with the court camera at rest (song select draws the level worlds with it).
@@ -252,13 +299,14 @@ enum NState {
 #[derive(Clone)]
 struct NoteRt {
     n: Note,
+    /// The ball's index in the chart it was built from (`chart.notes`).
+    src: usize,
+    /// Its flight: launch point, path shape, seconds in the air (chart::flights).
+    f: Flight,
     state: NState,
     press: Option<f64>,
     judged_at: f64,
     smashed: bool,
-    x_far: f32,
-    bank: f32,
-    curve: f32,
     out_x: f32,
     hit_u: f32,
     sound: Option<u64>,
@@ -351,6 +399,8 @@ pub struct Game {
     t: f64,
     started: bool,
     approach: f64,
+    /// The longest flight of any ball (seconds): how far ahead of a ball's landing to look.
+    max_fly: f64,
     beat_len: f64,
     end_time: f64,
 
@@ -483,35 +533,40 @@ pub struct Game {
     studio_playing: bool,
     /// Hit sounds to cancel on the next update (a chart hot-reload has no audio at hand).
     stale_sounds: Vec<u64>,
+    /// The Studio preview's last frame: its camera and time (studio_balls & co. map onto it).
+    view: StudioView,
+    /// The Studio asked for the HUD over its preview.
+    studio_hud: bool,
+    /// Virtual size of the last frame drawn (the Studio preview's FRAME, or the window's).
+    drawn_size: Vec2,
 }
 
-/// The chart's balls, ready to fly: mirrored if asked, with their far-end launch points, banks,
-/// curves and prism groups (each group splits on the beat nearest mid-flight).
+/// The chart's balls, ready to fly: mirrored if asked, with their flights (chart::flights: the
+/// seeded launch points, banks and curves, or the chart's own flight controls) and prism groups
+/// (each group splits on the beat nearest mid-flight and flies at its first ball's speed). Balls
+/// before `start_at` are left out; the flights are always those of the whole chart, so a ball
+/// flies the same way however far into the song a run starts.
 fn build_notes(entry: &SongEntry, diff: Difficulty, chart: &Chart, mods: &Mods, approach: f64, start_at: f64) -> Vec<NoteRt> {
+    let mut all = chart.notes.clone();
+    if mods.mirror {
+        for n in all.iter_mut() {
+            n.mirror();
+        }
+    }
+    let fl = flights(&entry.id, diff, &all, approach);
     let mut notes: Vec<NoteRt> = Vec::new();
-    let mut rng = Rng::new(hash_str(&entry.id) ^ diff as u64);
-    let bank_ok = matches!(diff, Difficulty::Hard | Difficulty::Expert);
-    for n in chart.notes.iter() {
+    for (src, (n, f)) in all.into_iter().zip(fl).enumerate() {
         if n.t < start_at - 0.01 {
             continue;
         }
-        let mut n = *n;
-        if mods.mirror {
-            n.x = -n.x;
-            n.end_x = n.end_x.map(|v| -v);
-        }
-        let x_far = (n.x * 0.35 + rng.range(-0.55, 0.55)).clamp(-0.85, 0.85);
-        let bank = if bank_ok && n.kind == NoteKind::Tap && n.x.abs() > 0.25 && rng.chance(0.2) { n.x.signum() } else { 0.0 };
-        let curve = if n.kind == NoteKind::Curve { rng.range(0.45, 0.75) * if n.x > 0.0 { -1.0 } else { 1.0 } } else { 0.0 };
         notes.push(NoteRt {
             n,
+            src,
+            f,
             state: NState::Pending,
             press: None,
             judged_at: 0.0,
             smashed: false,
-            x_far,
-            bank,
-            curve,
             out_x: 0.0,
             hit_u: 0.0,
             sound: None,
@@ -535,21 +590,23 @@ fn build_notes(entry: &SongEntry, diff: Difficulty, chart: &Chart, mods: &Mods, 
         }
         let t_first = notes[i].n.t;
         let off = entry.meta.offset;
+        // The whole group flies at its first ball's speed.
+        let fly = notes[i].f.time;
         // Split on the last beat that still leaves time to read the shards.
-        let latest = t_first - (approach * 0.45).max(0.42);
+        let latest = t_first - (fly * 0.45).max(0.42);
         let grid = beat_len / 2.0;
         let mut ts = off + ((latest - off) / grid).floor() * grid;
-        if ts < t_first - approach * 0.85 {
+        if ts < t_first - fly * 0.85 {
             ts = latest;
         }
         let mean = notes[i..j].iter().map(|n| n.n.x).sum::<f32>() / (j - i) as f32;
-        let x_far = notes[i].x_far;
-        let p_s = (1.0 - (t_first - ts) / approach) as f32;
+        let x_far = notes[i].f.x_far;
+        let p_s = (1.0 - (t_first - ts) / fly) as f32;
         let xs = lerp(x_far, mean, p_s.clamp(0.0, 1.0));
+        let arc = notes[i].f.arc;
         for k in i..j {
             notes[k].prism = Some(PrismGrp { idx: (k - i) as u8, n: (j - i) as u8, t_first, ts, xs, x_far });
-            notes[k].curve = 0.0;
-            notes[k].bank = 0.0;
+            notes[k].f = Flight { x_far, bank: 0.0, curve: 0.0, swing: 0.0, arc, time: fly };
         }
         i = j;
     }
@@ -558,7 +615,7 @@ fn build_notes(entry: &SongEntry, diff: Difficulty, chart: &Chart, mods: &Mods, 
 
 /// Eclipses ("black holes"): the darkness is ended by the next comet's impact; without one, by
 /// the next build / drop (if close) or after two bars.
-fn build_eclipses(notes: &[NoteRt], show: &Show, approach: f64, beat_len: f64) -> Vec<EclipseRt> {
+fn build_eclipses(notes: &[NoteRt], show: &Show, beat_len: f64) -> Vec<EclipseRt> {
     let mut eclipses = Vec::new();
     for (k, n) in notes.iter().enumerate() {
         if n.n.kind != NoteKind::Eclipse {
@@ -571,7 +628,7 @@ fn build_eclipses(notes: &[NoteRt], show: &Show, approach: f64, beat_len: f64) -
             (None, Some(t)) if t - n.n.t < beat_len * 26.0 => t,
             _ => n.n.t + beat_len * 8.0,
         };
-        eclipses.push(EclipseRt { note: k, spawn: n.n.t - approach, end });
+        eclipses.push(EclipseRt { note: k, spawn: n.n.t - n.f.time, end });
     }
     eclipses
 }
@@ -620,6 +677,14 @@ pub fn debug_game(ctx: &mut Ctx, at: f64) -> Box<dyn Scene> {
     let want = std::env::var("TOKI_SHOT_SONG").unwrap_or_else(|_| "rezadead-pretend".into());
     let diff = Difficulty::from_index(std::env::var("TOKI_SHOT_DIFF").ok().and_then(|v| v.parse().ok()).unwrap_or(3));
     let e = ctx.lib.find(&want).cloned().or_else(|| ctx.lib.songs.first().cloned()).expect("no songs");
+    // QA: TOKI_SHOT_STUDIO=1 takes the Studio's preview path instead (a seek to the start time,
+    // then playing), to check that scrubbing lands on what a player sees.
+    if std::env::var("TOKI_SHOT_STUDIO").is_ok() {
+        let mut g = Game::for_studio(ctx, &e, diff);
+        g.studio_seek(ctx, at);
+        g.studio_play(ctx, true);
+        return Box::new(g);
+    }
     let (buf, _) = e.decode_audio().expect("decode");
     let a = crate::analysis::analyze(&buf, &|_| {});
     let song = Arc::new(LoadedSong { id: e.id.clone(), buffer: Arc::new(buf), analysis: Arc::new(a) });
@@ -642,6 +707,97 @@ pub fn debug_game(ctx: &mut Ctx, at: f64) -> Box<dyn Scene> {
     Box::new(g)
 }
 
+/// QA: `--shot gamestudio <out.png>` takes the Studio's preview path: the game at
+/// TOKI_SHOT_START (TOKI_SHOT_SONG / TOKI_SHOT_DIFF as for `game`; TOKI_SHOT_PLAY=1 plays on from
+/// there) rendered with `studio_render` into a smaller viewport with a border, a circle on every
+/// `studio_balls` mark, its path, landing and launch points, and every kind's `ball_icon`. The
+/// circles must sit on the balls.
+pub fn debug_game_studio(ctx: &mut Ctx, at: f64) -> Box<dyn Scene> {
+    let want = std::env::var("TOKI_SHOT_SONG").unwrap_or_else(|_| "rezadead-pretend".into());
+    let diff = Difficulty::from_index(std::env::var("TOKI_SHOT_DIFF").ok().and_then(|v| v.parse().ok()).unwrap_or(3));
+    let e = ctx.lib.find(&want).cloned().or_else(|| ctx.lib.songs.first().cloned()).expect("no songs");
+    let mut game = Game::for_studio(ctx, &e, diff);
+    game.studio_seek(ctx, at);
+    if std::env::var("TOKI_SHOT_PLAY").is_ok() {
+        game.studio_play(ctx, true);
+    }
+    Box::new(StudioShot { game, tex: None })
+}
+
+/// The `gamestudio` QA scene: a stand-in for the Studio's viewport.
+struct StudioShot {
+    game: Game,
+    tex: Option<Texture2D>,
+}
+
+impl StudioShot {
+    /// The viewport (virtual units of the window).
+    fn rect(g: &Gfx) -> Rect {
+        let w = (g.vw * 0.66).round();
+        let h = (w * 9.0 / 16.0).round();
+        Rect::new(60.0, ((g.vh - h) / 2.0).round(), w, h)
+    }
+}
+
+impl Scene for StudioShot {
+    fn name(&self) -> &'static str {
+        "gamestudio"
+    }
+    fn song_time(&self) -> Option<f64> {
+        Some(self.game.studio_time())
+    }
+    fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
+        let _ = self.game.update(ctx);
+        None
+    }
+    fn draw_bg(&mut self, ctx: &mut Ctx) {
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        draw_rectangle(0.0, 0.0, vw, vh, hex(0x14121e));
+        let r = Self::rect(&ctx.gfx);
+        let k = ctx.gfx.fb_h / vh;
+        self.tex = self.game.studio_render(ctx, ((r.w * k).round() as u32, (r.h * k).round() as u32));
+        // Drawn after the preview in the outer frame's world layer: it must land where it would
+        // have without the preview in between (an amber frame just outside the viewport).
+        let o = 10.0;
+        draw_rectangle_lines(r.x - o, r.y - o, r.w + 2.0 * o, r.h + 2.0 * o, 4.0, AMBER);
+    }
+    fn draw(&mut self, ctx: &mut Ctx) {
+        let g = &ctx.gfx;
+        let r = Self::rect(g);
+        draw_rectangle(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, WHITE);
+        if let Some(t) = &self.tex {
+            draw_texture_ex(t, r.x, r.y, WHITE, DrawTextureParams { dest_size: Some(r.size()), ..Default::default() });
+        }
+        let to = |p: Vec2| vec2(r.x + p.x / FRAME.x * r.w, r.y + p.y / FRAME.y * r.h);
+        let k = r.w / FRAME.x;
+        let marks = self.game.studio_balls();
+        for m in &marks {
+            for w in m.path.windows(2) {
+                let (a, b) = (to(w[0]), to(w[1]));
+                draw_line(a.x, a.y, b.x, b.y, 1.5, alpha(hex(0x40e0ff), 0.8));
+            }
+            let (l, f, p) = (to(m.land), to(m.far), to(m.pos));
+            draw_line(l.x - 7.0, l.y, l.x + 7.0, l.y, 2.0, YELLOW);
+            draw_line(l.x, l.y - 7.0, l.x, l.y + 7.0, 2.0, YELLOW);
+            draw::diamond_line(f, 6.0, 2.0, hex(0x7dff6a));
+            draw::ring(p, (m.r * k).max(3.0), 2.0, hex(0x40ff70), 32);
+            draw::text(g, F::Mono, &format!("{}", m.src), p.x + m.r * k + 6.0, p.y, 13.0, WHITE, Align::Left);
+        }
+        // The sprites as UI: every kind, at a few sizes.
+        let x0 = r.x + r.w + 60.0;
+        let acc = self.game.entry.accent();
+        for (i, kind) in balls::KINDS.iter().enumerate() {
+            let y = r.y + 30.0 + i as f32 * (r.h - 40.0) / 8.0;
+            let tint = if balls::tintable(*kind) { acc } else { WHITE };
+            draw::ball_icon(g, *kind, vec2(x0 + 30.0, y), 56.0, tint);
+            draw::ball_icon(g, *kind, vec2(x0 + 90.0, y), 26.0, tint);
+            draw::ball_icon(g, *kind, vec2(x0 + 120.0, y), 14.0, tint);
+            draw::text(g, F::UiBold, &kind.name().to_uppercase(), x0 + 140.0, y, 15.0, TEXT, Align::Left);
+        }
+        draw::text(g, F::UiBold, &format!("STUDIO PREVIEW  t {:.2}  {} balls", self.game.studio_time(), marks.len()), r.x, r.y - 34.0, 16.0, TEXT, Align::Left);
+    }
+}
+
 impl Game {
     pub fn new(ctx: &mut Ctx, l: Launch) -> Game {
         assert!(!(ctx.recording && l.entry.protected()), "level packages can't be recorded");
@@ -652,7 +808,8 @@ impl Game {
         let last = notes.iter().map(|n| n.n.end()).fold(5.0, f64::max);
         let dur = l.song.buffer.duration();
         let end_time = l.chart.end.unwrap_or(last + 2.2).min(dur);
-        let lead = (approach + 1.6).max(2.6);
+        let max_fly = notes.iter().map(|n| n.f.time).fold(approach, f64::max);
+        let lead = (max_fly + 1.6).max(2.6);
         if l.return_to.is_some() {
             ctx.stop_preview(0.3);
         }
@@ -674,7 +831,7 @@ impl Game {
             v.bind(&show, &l.song.analysis, l.diff);
         }
         let lyrics = if viz.is_some() { Vec::new() } else { crate::song::load_lyrics(&l.entry) };
-        let eclipses = build_eclipses(&notes, &show, approach, beat_len);
+        let eclipses = build_eclipses(&notes, &show, beat_len);
         let video_path = if ctx.settings.videos {
             // (Level packages carry no background video yet; the player's own backdrop still works.)
             l.entry.pkg.is_none().then(|| crate::video::find_in(&l.entry.dir)).flatten().or_else(|| ctx.settings.video_bg.as_ref().map(std::path::PathBuf::from).filter(|p| p.is_file()))
@@ -698,6 +855,7 @@ impl Game {
             t: l.start_at - lead,
             started: false,
             approach,
+            max_fly,
             beat_len,
             end_time,
             paddle: 0.0,
@@ -797,6 +955,9 @@ impl Game {
             studio: false,
             studio_playing: false,
             stale_sounds: Vec::new(),
+            view: StudioView::default(),
+            studio_hud: false,
+            drawn_size: FRAME,
         }
     }
 
@@ -970,38 +1131,20 @@ impl Game {
 
     /// Incoming ball at progress p (0 = wall, 1 = paddle line): world position.
     fn incoming(&self, n: &NoteRt, p: f32) -> Vec3 {
-        let x1 = n.n.x;
-        let mut u = if n.bank != 0.0 {
-            let target = n.bank * 2.0 * RAIL - x1;
-            let lin = lerp(n.x_far, target, p);
-            if lin.abs() > RAIL {
-                lin.signum() * 2.0 * RAIL - lin
-            } else {
-                lin
-            }
-        } else {
-            lerp(n.x_far, x1, p)
-        };
-        u += n.curve * (std::f32::consts::PI * p.min(1.0)).sin();
-        let r = ball_r(n.n.kind);
-        let arc = match n.n.kind {
-            NoteKind::Smash => 0.42,
-            NoteKind::Chain => 0.12,
-            NoteKind::Spike => 0.3,
-            _ => 0.26,
-        };
-        vec3(u, r + arc * (std::f32::consts::PI * p.min(1.0)).sin().max(0.0), (1.0 - p) * LEN)
+        let (u, h) = flight_pos(&n.n, &n.f, p);
+        vec3(u, ball_r(n.n.kind) + h, (1.0 - p) * LEN)
     }
 
     /// Ball position at song time `t` (handles prism splits and comet streaks).
     fn pos_at(&self, n: &NoteRt, t: f64) -> Vec3 {
         let r = ball_r(n.n.kind);
+        let fly = n.f.time;
         if let Some(g) = n.prism {
             let pi = std::f32::consts::PI;
-            let p_s = (1.0 - (g.t_first - g.ts) / self.approach) as f32;
-            let y_at = |p: f32| r + 0.3 * (pi * p.clamp(0.0, 1.0)).sin();
+            let p_s = (1.0 - (g.t_first - g.ts) / fly) as f32;
+            let y_at = |p: f32| r + n.f.arc * (pi * p.clamp(0.0, 1.0)).sin();
             if t < g.ts {
-                let p = (1.0 - (g.t_first - t) / self.approach) as f32;
+                let p = (1.0 - (g.t_first - t) / fly) as f32;
                 let u = lerp(g.x_far, g.xs, (p / p_s.max(0.05)).clamp(0.0, 1.0));
                 return vec3(u, y_at(p), (1.0 - p) * LEN);
             }
@@ -1012,13 +1155,13 @@ impl Game {
             let y = lerp(y_at(p_s), r, q.min(1.0)) + 0.16 * (pi * q.min(1.0)).sin();
             return vec3(u, y, zs * (1.0 - q));
         }
-        let p = (1.0 - (n.n.t - t) / self.approach) as f32;
+        let p = (1.0 - (n.n.t - t) / fly) as f32;
         if n.n.kind == NoteKind::Comet {
             // Hovers far beyond the horizon, then streaks in at ~12x speed.
             let rem = (1.0 - p).max(-0.5);
             let z = if rem >= 0.0 { COMET_Z * (1.0 - (1.0 - rem).powi(3)) } else { rem * LEN };
             let k = 1.0 - (z / COMET_Z).clamp(0.0, 1.0);
-            return vec3(lerp(n.x_far, n.n.x, k), r + 0.9 * (z / COMET_Z).max(0.0), z);
+            return vec3(lerp(n.f.x_far, n.n.x, k), r + n.f.arc * (z / COMET_Z).max(0.0), z);
         }
         self.incoming(n, p)
     }
@@ -1027,8 +1170,8 @@ impl Game {
     fn spawn_t(&self, n: &NoteRt) -> f64 {
         match n.prism {
             Some(g) if g.idx > 0 => g.ts,
-            Some(g) => g.t_first - self.approach,
-            None => n.n.t - self.approach,
+            Some(g) => g.t_first - n.f.time,
+            None => n.n.t - n.f.time,
         }
     }
 
@@ -1047,13 +1190,24 @@ impl Game {
     }
 
     fn out_dur(&self, n: &NoteRt) -> f64 {
-        self.approach * if n.smashed { 0.3 } else { 0.5 }
+        n.f.time * if n.smashed { 0.3 } else { 0.5 }
     }
 
     // -------------------------------------------------------------- scoring
 
     fn project(&self, ctx: &Ctx, p: Vec3) -> Vec2 {
-        proj2d(ctx.gfx.vw / 2.0, p).0
+        proj2d(self.frame(ctx).x / 2.0, p).0
+    }
+
+    /// The virtual size the game draws at: the window's, or in the Studio the size of its last
+    /// frame (the preview's FRAME: the Studio updates the game while its own screen has another
+    /// size).
+    fn frame(&self, ctx: &Ctx) -> Vec2 {
+        if self.studio {
+            self.drawn_size
+        } else {
+            vec2(ctx.gfx.vw, ctx.gfx.vh)
+        }
     }
 
     fn mult(&self, od: bool) -> u64 {
@@ -1606,6 +1760,7 @@ impl Game {
         let t = t.clamp(0.0, self.song.buffer.duration().max(0.0));
         let tj = t - self.offset_s(ctx);
         self.t = t;
+        self.view.tj = tj;
         if self.studio_playing {
             ctx.audio.seek_music(t);
             self.seek_hold = 0.25;
@@ -1692,9 +1847,10 @@ impl Game {
         self.end_time = chart.end.unwrap_or(last + 2.2).min(self.song.buffer.duration());
         self.chart = chart;
         self.extra.chain_total = notes.iter().filter(|n| n.n.kind == NoteKind::Chain).count() as u32;
+        self.max_fly = notes.iter().map(|n| n.f.time).fold(self.approach, f64::max);
         self.notes_init = notes.clone();
         self.notes = notes;
-        self.eclipses = build_eclipses(&self.notes, &self.show, self.approach, self.beat_len);
+        self.eclipses = build_eclipses(&self.notes, &self.show, self.beat_len);
         if let Some(v) = &mut self.viz {
             v.set_note_times(self.notes.iter().filter(|n| n.n.kind != NoteKind::Eclipse).map(|n| n.n.t).collect());
         }
@@ -1721,7 +1877,7 @@ impl Game {
     /// Hot-reload the show (sections, drum hits) after an edit, keeping the time.
     pub fn studio_set_show(&mut self, show: Show) {
         self.show = show;
-        self.eclipses = build_eclipses(&self.notes, &self.show, self.approach, self.beat_len);
+        self.eclipses = build_eclipses(&self.notes, &self.show, self.beat_len);
         if let Some(super::visualizer::Viz::Data(d)) = &mut self.viz {
             d.set_show(&self.show);
         }
@@ -1756,6 +1912,132 @@ impl Game {
             }
         }
         self.first = self.notes.iter().position(|n| !matches!(n.state, NState::Hit | NState::Missed | NState::Dodged)).unwrap_or(self.notes.len());
+    }
+
+    /// Render the whole game frame (sky, show, world, lane, balls, paddle, post effects; the HUD
+    /// only if asked with [`Game::studio_set_hud`], a data level's screen layers always) into an
+    /// offscreen texture of `px` pixels and return it. Frame units are [`FRAME`] (1920 x 1080,
+    /// 16:9) whatever the pixel size: letterbox the texture into a 16:9 rect and map frame units
+    /// to it. Call it while drawing (the Studio: from `draw_bg`); `Gfx` is left exactly as it was
+    /// (camera, target, virtual size, blending). The targets are reused while `px` stays the
+    /// same. The [`BallMark`]s and projections below describe this frame.
+    pub fn studio_render(&mut self, ctx: &mut Ctx, px: (u32, u32)) -> Option<Texture2D> {
+        if px.0 < 2 || px.1 < 2 {
+            return None;
+        }
+        let saved = ctx.gfx.begin_offscreen(px, FRAME);
+        self.draw_bg(ctx);
+        let g = &ctx.gfx;
+        self.view = StudioView { shake: g.shake, zoom: g.cam_zoom, rot: g.cam_rot, flip: g.cam_flip, court: COURT_CAM.with(|c| c.get()), tj: self.vis_time(ctx) };
+        ctx.gfx.end_scene();
+        ctx.gfx.begin_ui();
+        if self.studio_hud {
+            self.draw(ctx);
+        } else if let Some(v) = &self.viz {
+            v.draw_overlay(&ctx.gfx);
+        }
+        Some(ctx.gfx.end_offscreen(saved))
+    }
+
+    /// Draw the HUD (score, streak, life) over [`Game::studio_render`]'s frame (off by default).
+    pub fn studio_set_hud(&mut self, on: bool) {
+        self.studio_hud = on;
+    }
+
+    /// Balls in the air in the last rendered frame, and ones landing within 0.1 s either side of
+    /// it (slides riding the paddle too), in chart order.
+    pub fn studio_balls(&self) -> Vec<BallMark> {
+        let tj = self.view.tj;
+        self.notes
+            .iter()
+            .filter(|n| {
+                let air = matches!(n.state, NState::Pending | NState::Caught) && tj >= self.spawn_t(n) && tj <= n.n.t + 0.1;
+                air || (n.n.t - tj).abs() <= 0.1 || n.state == NState::Sliding
+            })
+            .map(|n| self.mark(n, tj))
+            .collect()
+    }
+
+    /// Any ball's path and landing by its index in the chart, in the air or not (`pos`: where it
+    /// is in the last rendered frame, or its centre at landing when it isn't in the air).
+    pub fn studio_ball(&self, src: usize) -> Option<BallMark> {
+        let i = self.notes.binary_search_by_key(&src, |n| n.src).ok()?;
+        Some(self.mark(&self.notes[i], self.view.tj))
+    }
+
+    /// A world point (x across the lane, y up, z depth: 0 the paddle line, the far wall
+    /// [`Game::studio_court_len`]) in the last rendered frame: frame position and scale (frame
+    /// units per world unit). None behind the camera.
+    pub fn studio_project(&self, world: Vec3) -> Option<(Vec2, f32)> {
+        self.frame_proj(world)
+    }
+
+    /// The lane x on the floor under a frame point at depth `z` (0 = paddle line, the court
+    /// length = the far wall), for dragging handles: the inverse of `studio_project(vec3(x, 0,
+    /// z))`. None if that depth is behind the camera.
+    pub fn studio_lane_at(&self, frame: Vec2, z: f32) -> Option<f32> {
+        let at = |x: f32| self.frame_proj(vec3(x, 0.0, z)).map(|q| q.0);
+        let (a, b) = (at(-1.0)?, at(1.0)?);
+        let dir = (b - a).normalize_or_zero();
+        if dir == Vec2::ZERO {
+            return None;
+        }
+        // Along the lane's line on screen, x grows monotonically (perspective): bisect.
+        let want = (frame - a).dot(dir);
+        let (mut lo, mut hi) = (-4.0f32, 4.0f32);
+        for _ in 0..40 {
+            let mid = (lo + hi) * 0.5;
+            match at(mid) {
+                Some(q) if (q - a).dot(dir) < want => lo = mid,
+                Some(_) => hi = mid,
+                None => break,
+            }
+        }
+        Some((lo + hi) * 0.5)
+    }
+
+    /// The court length: the far wall's depth (balls launch there, z = this; land at z = 0).
+    pub fn studio_court_len(&self) -> f32 {
+        LEN
+    }
+
+    /// A world point through the last rendered frame's camera (frame units).
+    fn frame_proj(&self, p: Vec3) -> Option<(Vec2, f32)> {
+        let v = &self.view;
+        let horizon = HORIZON + (FRAME.y - 1080.0).max(0.0) * 0.6;
+        let (q, s, depth) = proj_cam(FRAME.x / 2.0, horizon, v.court, p);
+        if depth < 0.35 {
+            return None;
+        }
+        // The scene camera (Gfx::scene_cam): shake, zoom, roll, flip about the frame's centre.
+        let c = FRAME / 2.0;
+        let d = q + v.shake - c;
+        let (sn, cs) = v.rot.to_radians().sin_cos();
+        let flip = if v.flip.abs() < 0.02 { 0.02f32.copysign(v.flip) } else { v.flip };
+        Some((c + vec2(d.x * cs - d.y * sn, (d.x * sn + d.y * cs) * flip) * v.zoom, s * v.zoom))
+    }
+
+    /// One ball's marks at visual time `tj`, as drawn in the last frame.
+    fn mark(&self, n: &NoteRt, tj: f64) -> BallMark {
+        let fly = n.f.time;
+        let r_ = ball_r(n.n.kind);
+        let proj = |p: Vec3| self.frame_proj(p);
+        let start = n.prism.map(|g| g.t_first).unwrap_or(n.n.t) - fly;
+        let path: Vec<Vec2> = (0..24).filter_map(|k| proj(self.pos_at(n, start + (n.n.t - start) * k as f64 / 23.0)).map(|q| q.0)).collect();
+        let land = proj(vec3(n.n.x, 0.0, 0.0)).map(|q| q.0).unwrap_or_default();
+        let far = proj(vec3(n.f.x_far, 0.0, LEN)).map(|q| q.0).unwrap_or_default();
+        let spawn = self.spawn_t(n);
+        let (world, size) = match n.state {
+            NState::Pending | NState::Caught if tj >= spawn => {
+                let appear = ease_out_back(clamp01(((tj - spawn) / fly) as f32 / 0.08)).max(0.01);
+                let glass = if n.prism.is_some_and(|g| tj < g.ts) { 1.25 } else { 1.0 };
+                (self.pos_at(n, tj.min(n.n.t + 0.08 * fly)), r_ * appear * glass)
+            }
+            NState::Sliding => (vec3(n.n.slide_x(tj), r_, 0.0), r_),
+            _ => (vec3(n.n.x, r_, 0.0), r_),
+        };
+        let (pos, s) = proj(world).unwrap_or((land, 0.0));
+        BallMark { src: n.src, kind: n.n.kind, pos, r: s * size, land, far, path }
     }
 
     // -------------------------------------------------------------- input
@@ -1985,7 +2267,7 @@ impl Game {
         }
         // Phones: a tap above the slider (the finger on the slider never smashes).
         let click = if crate::mobile::active() { self.touch.smash } else { is_mouse_button_pressed(MouseButton::Left) };
-        let pressed = crate::keybinds::pressed(&ctx.settings, Action::Smash) || (click && !self.mods.auto);
+        let pressed = !self.studio && (crate::keybinds::pressed(&ctx.settings, Action::Smash) || (click && !self.mods.auto));
         if pressed && !self.mods.auto {
             let mut best: Option<(usize, f64)> = None;
             for (i, n) in self.notes.iter().enumerate().skip(self.first) {
@@ -2163,7 +2445,7 @@ impl Game {
     /// A comet hits the paddle line: shockwave, scorch, heavy shake (caught or not).
     fn comet_impact(&mut self, ctx: &mut Ctx, at: Vec3, caught: bool) {
         let pos = self.project(ctx, at);
-        let vw = ctx.gfx.vw;
+        let vw = self.frame(ctx).x;
         ctx.fx.ring(pos, 30.0, vw * 0.55, 0.75, self.comet[0], 16.0);
         ctx.fx.ring(pos, 20.0, vw * 0.3, 0.5, WHITE, 6.0);
         ctx.fx.burst(pos, 70, self.comet[0], 1500.0, 0.8, 6.0);
@@ -2189,13 +2471,12 @@ impl Game {
     /// Prism splits, comet embers, eclipse darkness.
     fn update_moments(&mut self, ctx: &mut Ctx, dt: f32) {
         let tj = self.vis_time(ctx);
-        let ah = self.approach;
         let fxq = ctx.settings.effects;
         let mut splits = Vec::new();
         let mut embers = Vec::new();
         for i in self.first.saturating_sub(4)..self.notes.len() {
             let n = &self.notes[i];
-            if n.n.t - ah > tj {
+            if n.n.t - self.max_fly > tj {
                 break;
             }
             if let Some(gp) = n.prism {
@@ -2203,7 +2484,7 @@ impl Game {
                     splits.push((i, gp));
                 }
             }
-            if n.n.kind == NoteKind::Comet && n.state == NState::Pending && tj >= n.n.t - ah {
+            if n.n.kind == NoteKind::Comet && n.state == NState::Pending && tj >= n.n.t - n.f.time {
                 embers.push(self.project(ctx, self.pos_at(n, tj)));
             }
         }
@@ -2248,7 +2529,7 @@ impl Game {
             self.wall_flash = 1.0;
             self.cam_zoom.kick(1.8);
             ctx.fx.shake(0.3);
-            let vw = ctx.gfx.vw;
+            let vw = self.frame(ctx).x;
             let c = self.project(ctx, vec3(0.0, 0.2, LEN));
             ctx.fx.ring(c, 40.0, vw * 0.8, 0.9, WHITE, 12.0);
         }
@@ -2482,7 +2763,7 @@ impl Game {
         };
         self.show_t = tj;
         let acc = self.accent(tj);
-        let vw = ctx.gfx.vw;
+        let vw = self.frame(ctx).x;
         for fx in fired {
             match fx {
                 Fx::Flash => {
@@ -2577,7 +2858,7 @@ impl Scene for Game {
     }
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
-        set_horizon(ctx.gfx.vh);
+        set_horizon(self.frame(ctx).y);
         let dt = ctx.dt;
         // Controller: A smashes and the stick is the paddle only while the song runs.
         crate::input::set_song_running(matches!(self.phase, Phase::Playing | Phase::Countdown(_)) && !self.studio);
@@ -2943,6 +3224,7 @@ impl Scene for Game {
 
     fn draw_bg(&mut self, ctx: &mut Ctx) {
         set_horizon(ctx.gfx.vh);
+        self.drawn_size = vec2(ctx.gfx.vw, ctx.gfx.vh);
         let tj = self.vis_time(ctx);
         let acc = self.accent(tj);
         let acc2 = self.accent2();
@@ -2993,11 +3275,11 @@ impl Scene for Game {
         let mut charge = 0.0f32;
         let mut rush: Option<(Vec2, f32)> = None;
         for n in self.notes.iter().skip(self.first.saturating_sub(2)) {
-            if n.n.t - self.approach > tj {
+            if n.n.t - self.max_fly > tj {
                 break;
             }
-            if n.n.kind == NoteKind::Comet && n.state == NState::Pending && tj >= n.n.t - self.approach {
-                let rem = ((n.n.t - tj) / self.approach) as f32;
+            if n.n.kind == NoteKind::Comet && n.state == NState::Pending && tj >= n.n.t - n.f.time {
+                let rem = ((n.n.t - tj) / n.f.time) as f32;
                 charge = charge.max(1.0 - rem);
                 if rem < 0.2 {
                     rush = Some((proj2d(ctx.gfx.vw / 2.0, self.pos_at(n, tj)).0, (0.2 - rem) / 0.2));
@@ -3029,11 +3311,11 @@ impl Scene for Game {
         }
         // Glass prism: a real lens bending the stage behind the sphere; bursts as it shatters.
         for n in self.notes.iter().skip(self.first.saturating_sub(4)) {
-            if n.n.t - self.approach > tj {
+            if n.n.t - self.max_fly > tj {
                 break;
             }
             let Some(gp) = n.prism else { continue };
-            if gp.idx == 0 && n.state == NState::Pending && tj >= gp.t_first - self.approach && tj < gp.ts {
+            if gp.idx == 0 && n.state == NState::Pending && tj >= gp.t_first - n.f.time && tj < gp.ts {
                 let (c, s) = proj2d(ctx.gfx.vw / 2.0, self.pos_at(n, tj));
                 let u = ctx.gfx.world_uv(c);
                 let rad = s * ball_r(NoteKind::Prism) * 1.25 * ctx.gfx.cam_zoom / ctx.gfx.vh;
@@ -3213,12 +3495,14 @@ impl Scene for Game {
         // Slide tails (sustains on the floor).
         g.additive(true);
         for n in self.notes.iter().skip(self.first.saturating_sub(2)) {
-            if n.n.t - ah > tj {
+            if n.n.t - self.max_fly > tj {
                 break;
             }
             if n.n.kind != NoteKind::Slide || !matches!(n.state, NState::Pending | NState::Sliding) {
                 continue;
             }
+            // The tail scrolls in at the ball's own speed (its head meets the ball).
+            let ah = n.f.time;
             let t0 = n.n.t.max(tj);
             let t1 = n.n.end().min(tj + ah);
             if t1 <= t0 {
@@ -3302,7 +3586,7 @@ impl Scene for Game {
         let half = self.eff_half(tj);
         g.additive(true);
         for n in self.notes.iter().skip(self.first.saturating_sub(4)) {
-            if n.n.t > tj + ah {
+            if n.n.t > tj + self.max_fly {
                 break;
             }
             if !matches!(n.state, NState::Pending | NState::Caught) || tj < self.spawn_t(n) {
@@ -3311,7 +3595,7 @@ impl Scene for Game {
             if n.prism.map(|gp| tj < gp.ts).unwrap_or(false) {
                 continue; // where the shards go is the surprise of the split
             }
-            let k = ((n.n.t - tj) / ah).clamp(0.0, 1.0) as f32;
+            let k = ((n.n.t - tj) / n.f.time).clamp(0.0, 1.0) as f32;
             let near = (1.0 - k) * (1.0 - k);
             let r_ = ball_r(n.n.kind);
             let col = n.prism.map(|gp| prism_col(gp.idx, gp.n)).unwrap_or_else(|| self.note_color(n.n.kind, acc));
@@ -3374,6 +3658,8 @@ impl Scene for Game {
         let nice = self.viz.is_some();
         let viz = self.viz.as_ref();
         let comet = self.comet;
+        // Ball bodies are the sprites in assets/balls (gfx::balls::draw_ball); glows, flares and
+        // the eclipse's corona are drawn live around them.
         let draw_ball = |pos: Vec3, r_: f32, col: Color, kind: NoteKind, fade: f32, spin: f32, g: &Gfx| {
             let (c, s) = proj2d(cx, pos);
             let r = s * r_;
@@ -3386,7 +3672,8 @@ impl Scene for Game {
             }
             match kind {
                 NoteKind::Eclipse => {
-                    // Black sun with a pale corona and turning flares.
+                    // Black sun: a pale corona with turning flares around the sprite's disc, and
+                    // the diamond ring running round its edge.
                     g.additive(true);
                     draw::glow_raw(g, c, r * 7.5, alpha(CORONA_COL, 0.5 * fade));
                     draw::glow_raw(g, c, r * 2.7, alpha(WHITE, 0.95 * fade));
@@ -3398,73 +3685,45 @@ impl Scene for Game {
                         draw::quad([c + d * r - nrm, c + d * r + nrm, c + d * len, c + d * len], [alpha(CORONA_COL, 0.8 * fade), alpha(CORONA_COL, 0.8 * fade), alpha(CORONA_COL, 0.0), alpha(CORONA_COL, 0.0)]);
                     }
                     g.additive(false);
-                    draw::disc(c, r * 0.97, alpha(hex(0x040208), fade), 32);
+                    balls::draw_ball(g, kind, c, r, alpha(WHITE, fade), spin);
                     g.additive(true);
                     let dp = c + vec2((spin * 0.4).cos(), (spin * 0.4).sin()) * r * 0.95;
                     draw::sparkle(dp, r * 1.5, spin * 0.3, alpha(WHITE, fade));
                     g.additive(false);
-                    return;
                 }
                 NoteKind::Comet => {
                     g.additive(true);
                     draw::glow_raw(g, c, r * 8.0, alpha(comet[0], 0.65 * fade));
                     draw::glow_raw(g, c, r * 3.2, alpha(comet[1], 0.95 * fade));
                     g.additive(false);
-                    draw::disc(c, r, alpha(mix(comet[1], WHITE, 0.6), fade), 24);
+                    balls::draw_ball(g, kind, c, r, alpha(WHITE, fade), spin);
                     g.additive(true);
                     draw::sparkle(c, r * (3.6 + 0.9 * (spin * 3.0).sin()), spin * 0.15, alpha(WHITE, 0.85 * fade));
                     g.additive(false);
-                    return;
                 }
                 NoteKind::Prism => {
-                    // Clear glass sphere: the stage behind it is bent by the lens in the
-                    // post pass; here only rim light, fresnel edge and highlights.
-                    let r = r * 1.25;
+                    // Clear glass sphere: the stage behind it is bent by the lens in the post
+                    // pass; the sprite is its rim light, fresnel edge and highlights.
                     g.additive(true);
-                    draw::glow_raw(g, c, r * 3.2, alpha(Color::new(0.8, 0.92, 1.0, 1.0), 0.28 * fade));
-                    draw::disc(c, r, alpha(Color::new(0.75, 0.9, 1.0, 1.0), 0.07 * fade), 32);
-                    draw::ring(c, r, 2.2, alpha(WHITE, 0.75 * fade), 40);
-                    draw::arc(c, r * 0.86, 3.5, 3.5, 4.75, alpha(WHITE, 0.85 * fade), 16);
-                    draw::arc(c, r * 0.8, 2.0, 0.3, 1.3, alpha(Color::new(0.6, 0.9, 1.0, 1.0), 0.55 * fade), 12);
-                    draw::disc(c + vec2(-r * 0.36, -r * 0.42), r * 0.17, alpha(WHITE, 0.95 * fade), 14);
-                    draw::disc(c + vec2(r * 0.3, r * 0.38), r * 0.07, alpha(WHITE, 0.6 * fade), 10);
-                    let _ = spin;
+                    draw::glow_raw(g, c, r * 1.25 * 3.2, alpha(Color::new(0.8, 0.92, 1.0, 1.0), 0.28 * fade));
                     g.additive(false);
-                    return;
+                    balls::draw_ball(g, kind, c, r, alpha(WHITE, fade), spin);
                 }
-                _ => {}
-            }
-            g.additive(true);
-            draw::glow_raw(g, c, r * if kind == NoteKind::Smash { 5.5 } else { 4.0 }, alpha(col, 0.55 * fade));
-            g.additive(false);
-            if kind == NoteKind::Spike {
-                draw::disc(c, r, alpha(hex(0x22060c), fade), 24);
-                for k in 0..8 {
-                    let a = spin + k as f32 * tau / 8.0;
-                    let d = vec2(a.cos(), a.sin());
-                    draw::poly(&[c + vec2(-d.y, d.x) * r * 0.35 + d * r * 0.8, c + vec2(d.y, -d.x) * r * 0.35 + d * r * 0.8, c + d * r * 1.75], alpha(SPIKE_COL, fade));
-                }
-                draw::disc(c, r * 0.35, alpha(SPIKE_COL, fade), 12);
-                return;
-            }
-            if nice {
-                // Lit sphere: shaded body, rim light, specular hotspot.
-                let d = r * 2.0;
-                let body = mix(col, WHITE, 0.25);
-                draw_texture_ex(&g.tex_sphere, c.x - r, c.y - r, alpha(body, fade), DrawTextureParams { dest_size: Some(vec2(d, d)), ..Default::default() });
-                g.additive(true);
-                draw_texture_ex(&g.tex_spec, c.x - r, c.y - r, alpha(WHITE, 0.95 * fade), DrawTextureParams { dest_size: Some(vec2(d, d)), ..Default::default() });
-                draw::ring(c, r * 0.97, (r * 0.09).max(1.2), alpha(brighten(col, 0.5), 0.55 * fade), 28);
-                g.additive(false);
-            } else {
-                draw::disc(c, r, alpha(mix(col, WHITE, 0.55), fade), 24);
-                draw::disc(c - vec2(r * 0.3, r * 0.3), r * 0.35, alpha(WHITE, 0.9 * fade), 12);
-            }
-            if kind == NoteKind::Smash {
-                for k in 0..6 {
-                    let a = spin + k as f32 * tau / 6.0;
-                    let d = vec2(a.cos(), a.sin());
-                    draw::poly(&[c + d * r * 1.25, c + vec2(-d.y, d.x) * r * 0.3 + d * r * 1.05, c + d * r * 1.9], alpha(brighten(col, 0.3), fade));
+                _ => {
+                    g.additive(true);
+                    draw::glow_raw(g, c, r * if kind == NoteKind::Smash { 5.5 } else { 4.0 }, alpha(col, 0.55 * fade));
+                    g.additive(false);
+                    let tint = if balls::tintable(kind) {
+                        // Classic levels' balls are paler; themed ones stay closer to the colour.
+                        balls::body_tint(col, nice)
+                    } else {
+                        // Smash and spike sprites are in their own colours: only dimmed (a
+                        // dodged spike).
+                        let base = if kind == NoteKind::Spike { SPIKE_COL } else { SMASH_COL };
+                        let k = ((col.r + col.g + col.b) / (base.r + base.g + base.b)).min(1.0);
+                        Color::new(k, k, k, 1.0)
+                    };
+                    balls::draw_ball(g, kind, c, r, alpha(tint, fade), spin);
                 }
             }
         };
@@ -3472,7 +3731,7 @@ impl Scene for Game {
         if let Some(v) = viz {
             let mut beads = Vec::new();
             for n in self.notes.iter().skip(self.first.saturating_sub(60)) {
-                if n.n.t - ah > tj {
+                if n.n.t - self.max_fly > tj {
                     break;
                 }
                 if n.n.kind != NoteKind::Chain || !matches!(n.state, NState::Pending | NState::Caught) || n.prism.is_some() {
@@ -3482,9 +3741,9 @@ impl Scene for Game {
                 if tj < spawn {
                     continue;
                 }
-                let p = ((tj - spawn) / ah) as f32;
+                let p = ((tj - spawn) / n.f.time) as f32;
                 let appear = ease_out_back(clamp01(p / 0.08));
-                let (c, s) = proj2d(cx, self.pos_at(n, tj.min(n.n.t + 0.08 * ah)));
+                let (c, s) = proj2d(cx, self.pos_at(n, tj.min(n.n.t + 0.08 * n.f.time)));
                 let col = v.ball_color(NoteKind::Chain, n.n.x).unwrap_or_else(|| self.note_color(NoteKind::Chain, acc));
                 beads.push((c, s * ball_r(NoteKind::Chain) * appear.max(0.01), col, clamp01(p / 0.05), n.n.t));
             }
@@ -3493,9 +3752,10 @@ impl Scene for Game {
             }
         }
         for (idx, n) in self.notes.iter().enumerate().skip(self.first.saturating_sub(60)) {
-            if n.n.t - ah > tj {
+            if n.n.t - self.max_fly > tj {
                 break;
             }
+            let ah = n.f.time;
             let kind = n.n.kind;
             let r_ = ball_r(kind);
             let pcol = n.prism.map(|gp| viz.and_then(|v| v.shard_color(gp.idx, gp.n)).unwrap_or_else(|| prism_col(gp.idx, gp.n)));
@@ -3566,8 +3826,7 @@ impl Scene for Game {
                         g.additive(true);
                         draw::glow_raw(g, c, r * 4.6, alpha(col, 0.7));
                         g.additive(false);
-                        draw::disc(c, r, mix(col, WHITE, 0.18), 24);
-                        draw::disc(c - vec2(r * 0.3, r * 0.3), r * 0.32, alpha(WHITE, 0.95), 12);
+                        balls::draw_ball(g, NoteKind::Tap, c, r, mix(col, WHITE, 0.12), 0.0);
                     } else {
                         draw_ball(self.pos_at(n, now_t), r_ * appear.max(0.01), col, kind, clamp01(p / 0.05), ctx.time * 6.0 + idx as f32, g);
                     }
@@ -3622,9 +3881,10 @@ impl Scene for Game {
         // ---- Comet lens flares: anamorphic streak + ghosts while it waits and strikes.
         let center = vec2(cx, g.vh * 0.5);
         for n in self.notes.iter().skip(self.first.saturating_sub(2)) {
-            if n.n.t - ah > tj {
+            if n.n.t - self.max_fly > tj {
                 break;
             }
+            let ah = n.f.time;
             if n.n.kind != NoteKind::Comet || n.state != NState::Pending || tj < n.n.t - ah {
                 continue;
             }
@@ -3896,10 +4156,7 @@ impl Scene for Game {
                 let a = clamp01(age / 0.25) * clamp01((3.6 - age) / 0.4);
                 let pulse = 0.5 + 0.5 * (ctx.time * 7.0).sin();
                 let cx = vw / 2.0;
-                let ah = self.approach;
-                let next_of = |k: NoteKind| {
-                    self.notes.iter().skip(self.first).find(|n| n.n.kind == k && n.state == NState::Pending && n.n.t > tj && n.n.t < tj + ah)
-                };
+                let next_of = |k: NoteKind| self.notes.iter().skip(self.first).find(|n| n.n.kind == k && n.state == NState::Pending && n.n.t > tj && n.n.t < tj + n.f.time);
                 let mut spots: Vec<(Vec2, f32, &str)> = Vec::new();
                 match focus {
                     "paddle" => {
@@ -3914,26 +4171,26 @@ impl Scene for Game {
                     }
                     "smash" => {
                         if let Some(n) = next_of(NoteKind::Smash) {
-                            let pr = 1.0 - ((n.n.t - tj) / ah) as f32;
+                            let pr = 1.0 - ((n.n.t - tj) / n.f.time) as f32;
                             let (p, s) = proj2d(cx, self.incoming(n, pr.max(0.0)));
                             spots.push((g.world_to_ui(p), s * 0.12 + 34.0, "SMASH BALL"));
                         }
                     }
                     "slides" => {
                         if let Some(n) = next_of(NoteKind::Slide) {
-                            let pr = 1.0 - ((n.n.t - tj) / ah) as f32;
+                            let pr = 1.0 - ((n.n.t - tj) / n.f.time) as f32;
                             let (p, s) = proj2d(cx, self.incoming(n, pr.max(0.0)));
                             spots.push((g.world_to_ui(p), s * 0.12 + 34.0, "SLIDE"));
                         }
                     }
                     "chains" => {
                         if let Some(n) = next_of(NoteKind::Chain) {
-                            let pr = 1.0 - ((n.n.t - tj) / ah) as f32;
+                            let pr = 1.0 - ((n.n.t - tj) / n.f.time) as f32;
                             let (p, s) = proj2d(cx, self.incoming(n, pr.max(0.0)));
                             spots.push((g.world_to_ui(p), s * 0.1 + 30.0, "CHAIN"));
                         }
                         if let Some(n) = next_of(NoteKind::Spike) {
-                            let pr = 1.0 - ((n.n.t - tj) / ah) as f32;
+                            let pr = 1.0 - ((n.n.t - tj) / n.f.time) as f32;
                             let (p, s) = proj2d(cx, self.incoming(n, pr.max(0.0)));
                             spots.push((g.world_to_ui(p), s * 0.12 + 34.0, "SPIKE - DODGE!"));
                         }

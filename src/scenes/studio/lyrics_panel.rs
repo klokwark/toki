@@ -2,6 +2,8 @@
 //! and Whisper (bundled, `crate::lyrics`) times every word on a worker thread. The words land
 //! in the LYRICS row of the sequencer (drag to fix), and SAVE writes lyrics.words.json.
 
+use super::icons::Icon;
+use super::kit;
 use super::panels::Col;
 use super::project::LyricWord;
 use super::*;
@@ -42,10 +44,10 @@ impl Studio {
             Ok(words) => {
                 let words: Vec<LyricWord> = words.iter().map(|w| LyricWord { t: w.t0, e: w.t1, w: w.text.clone(), l: w.line as u32, s: w.section.clone(), b: w.backing }).collect();
                 let n = words.len();
-                self.p.checkpoint();
+                self.p.checkpoint_named("Whisper lyrics");
                 self.p.level.words = words;
                 self.lyr.error = None;
-                self.say(format!("WHISPER TIMED {n} WORDS · SAVE TO KEEP THEM"), MINT);
+                self.say(format!("Whisper timed {n} words. Save to keep them"), MINT);
             }
             Err(e) if e == lyrics::CANCELLED => self.lyr.error = None,
             Err(e) => self.lyr.error = Some(e.clone()),
@@ -60,40 +62,42 @@ impl Studio {
                 self.lyr.text = lrc;
             }
         }
-        Self::title(ctx, c, "LYRICS  ·  WHISPER");
+        Self::title(ctx, c, Icon::Mic, "LYRICS  ·  WHISPER");
         Self::note_line(ctx, c, "Paste the lyrics (plain text or LRC) so the words come out exactly right, or leave it empty and let Whisper write them down. Then TRANSCRIBE.", TEXT_DIM);
-        if let Some(r) = c.next(220.0) {
+        if let Some(r) = c.next(200.0) {
             let o = FieldOpts { max_chars: 30000, placeholder: "Paste lyrics here (optional)", ..FieldOpts::default() };
             ctx.ui.text_area(&ctx.gfx, "lyr_text", r, &mut self.lyr.text, &o);
         }
         let names: Vec<&str> = LANGS.iter().map(|(n, _)| *n).collect();
-        if let Some(i) = Self::cyc(ctx, c, "lyr_lang", "LANGUAGE", &names, self.lyr.lang) {
+        if let Some(i) = self.drop(ctx, c, "lyr_lang", "Language", &names, self.lyr.lang) {
             self.lyr.lang = i;
         }
-        if let Some(job) = &self.lyr.job {
-            let p = job.progress();
-            if let Some(r) = c.next(30.0) {
-                draw_rectangle(r.x, r.y + 8.0, r.w, 14.0, alpha(BG2, 1.0));
-                draw_rectangle(r.x, r.y + 8.0, r.w * clamp01(p), 14.0, ctx.stage.accent);
-                draw::text_t(&ctx.gfx, F::Mono, &format!("LISTENING  {:.0}%", p * 100.0), r.x + r.w / 2.0, r.y + 15.0, 12.0, 0.1, WHITE, Align::Center);
+        let running = self.lyr.job.as_ref().map(|j| j.progress());
+        if let Some(p) = running {
+            if let Some(r) = c.next(28.0) {
+                draw_rectangle(r.x, r.y + 6.0, r.w, 16.0, kit::FIELD);
+                draw_rectangle(r.x, r.y + 6.0, r.w * clamp01(p), 16.0, ctx.stage.accent);
+                kit::hair(Rect::new(r.x, r.y + 6.0, r.w, 16.0), kit::HAIR);
+                draw::text_t(&ctx.gfx, F::Mono, &format!("LISTENING  {:.0}%", p * 100.0), r.x + r.w / 2.0, r.y + 14.0, 12.0, 0.1, WHITE, Align::Center);
             }
-            if Self::btn(ctx, c, "lyr_cancel", "CANCEL", false) {
-                job.cancel();
+            if self.btn(ctx, c, "lyr_cancel", "CANCEL", Some(Icon::Close), false) {
+                if let Some(job) = &self.lyr.job {
+                    job.cancel();
+                }
             }
         } else if lyrics::model_bundled() {
-            if Self::btn(ctx, c, "lyr_go", "TRANSCRIBE", true) {
+            if self.btn(ctx, c, "lyr_go", "TRANSCRIBE", Some(Icon::Wand), true) {
                 self.lyr.error = None;
                 self.lyr.job = Some(Transcription::start(self.p.song.buffer.clone(), &self.lyr.text, LANGS[self.lyr.lang].1));
             }
         } else {
             Self::note_line(ctx, c, "This build has no Whisper model: run scripts/fetch_whisper_model.sh and build again.", AMBER);
         }
-        if let Some(e) = &self.lyr.error {
-            let e = e.clone();
+        if let Some(e) = self.lyr.error.clone() {
             Self::note_line(ctx, c, &e, CORAL);
         }
-        if !self.p.level.words.is_empty() && Self::btn(ctx, c, "lyr_clear", &format!("CLEAR {} WORDS", self.p.level.words.len()), false) {
-            self.p.checkpoint();
+        if !self.p.level.words.is_empty() && self.btn(ctx, c, "lyr_clear", &format!("CLEAR {} WORDS", self.p.level.words.len()), Some(Icon::Trash), false) {
+            self.p.checkpoint_named("Clear lyrics");
             self.p.level.words.clear();
         }
     }

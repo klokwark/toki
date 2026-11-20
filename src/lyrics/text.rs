@@ -191,18 +191,19 @@ pub fn parse(text: &str) -> UserText {
     UserText { lines, rests }
 }
 
-/// A prompt for Whisper from the lyrics: each distinct line once (choruses repeat), in order,
-/// up to about `max_chars` (Whisper keeps ~220 tokens of prompt; English runs ~4 characters
-/// per token). It primes the vocabulary and spelling, so names and slang come out as written.
-pub fn prompt(lines: &[LyricLine], max_chars: usize) -> String {
-    let mut seen = std::collections::HashSet::new();
+/// Whisper's prompt for the window `a..b` (song seconds): the LRC lines stamped inside it,
+/// whole lines up to about `max_chars`. Whisper takes a prompt as the text it has just heard,
+/// and copies from it freely where the audio is unclear, so it only gets lines that really are
+/// sung in that window; there they turn its guesses into the right words, and the attention
+/// alignment then finds each one in the audio. Plain lyrics give no prompt: measured on
+/// SplitScreen against hand-checked times, every prompt built without times (the opening lines,
+/// the whole lyrics, the song's distinct words) made Whisper write prompt lines into windows
+/// where they aren't sung, and the result was worse than none.
+pub fn window_prompt(lines: &[LyricLine], a: f64, b: f64, max_chars: usize) -> String {
     let mut out = String::new();
-    for l in lines {
+    for l in lines.iter().filter(|l| l.t.is_some_and(|t| t >= a && t < b)) {
         let text = l.words.join(" ");
-        if !seen.insert(norm(&text)) {
-            continue;
-        }
-        if out.len() + text.len() + 1 > max_chars {
+        if !out.is_empty() && out.len() + text.len() + 1 > max_chars {
             break;
         }
         if !out.is_empty() {
@@ -295,9 +296,12 @@ mod tests {
     }
 
     #[test]
-    fn prompt_skips_repeats_and_stops_at_limit() {
-        let u = parse("a b\nc d\na b\ne f");
-        assert_eq!(prompt(&u.lines, 100), "a b c d e f");
-        assert_eq!(prompt(&u.lines, 7), "a b c d");
+    fn window_prompt_takes_the_lines_stamped_inside() {
+        let u = parse("[00:01.00]a b\n[00:20.00]c d\n[00:31.00]e f\n[00:40.00]g h");
+        assert_eq!(window_prompt(&u.lines, 0.0, 30.0, 100), "a b c d");
+        assert_eq!(window_prompt(&u.lines, 25.0, 55.0, 100), "e f g h");
+        assert_eq!(window_prompt(&u.lines, 25.0, 55.0, 5), "e f");
+        // Plain lyrics have no stamps: no prompt.
+        assert_eq!(window_prompt(&parse("a b\nc d").lines, 0.0, 30.0, 100), "");
     }
 }

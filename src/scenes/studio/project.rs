@@ -27,7 +27,7 @@ pub struct LyricWord {
 }
 
 /// The editable state (what undo snapshots).
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Level {
     /// Notes per difficulty (Difficulty::index()); ULTRA is optional.
     pub notes: [Vec<Note>; 5],
@@ -46,8 +46,10 @@ pub struct Project {
     pub level: Level,
     /// What was last saved / loaded (to know what changed).
     saved: Level,
-    undo: Vec<Level>,
-    redo: Vec<Level>,
+    undo: Vec<(String, Level)>,
+    redo: Vec<(String, Level)>,
+    /// Label for the next checkpoint (set by the action about to change things).
+    label: String,
     /// Charts we had to keep as they were (captions, early end, author).
     originals: [Option<Chart>; 5],
 }
@@ -74,7 +76,7 @@ impl Project {
         let doc = entry.read_text(toki_level::doc::DOC_FILE).and_then(|s| LevelDoc::parse(&s).ok()).unwrap_or_else(LevelDoc::new);
         let words = entry.read_text("lyrics.words.json").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let level = Level { notes, has, show, doc, words, bpm: entry.meta.bpm, offset: entry.meta.offset };
-        Project { saved: level.clone(), level, entry, song, undo: Vec::new(), redo: Vec::new(), originals }
+        Project { saved: level.clone(), level, entry, song, undo: Vec::new(), redo: Vec::new(), label: String::new(), originals }
     }
 
     pub fn duration(&self) -> f64 {
@@ -87,45 +89,85 @@ impl Project {
 
     /// Call before every change (one undo step).
     pub fn checkpoint(&mut self) {
+        let label = if self.label.is_empty() { "Edit".to_string() } else { std::mem::take(&mut self.label) };
         self.redo.clear();
-        if self.undo.last() == Some(&self.level) {
-            return;
+        if let Some((l, top)) = self.undo.last_mut() {
+            if *top == self.level {
+                // The last checkpoint changed nothing yet: reuse it.
+                *l = label;
+                return;
+            }
         }
-        self.undo.push(self.level.clone());
+        self.undo.push((label, self.level.clone()));
         if self.undo.len() > UNDO_MAX {
             self.undo.remove(0);
         }
     }
 
+    /// A checkpoint with a name for the History panel.
+    pub fn checkpoint_named(&mut self, label: &str) {
+        self.label = label.to_string();
+        self.checkpoint();
+    }
+
+    /// Names the next checkpoint (when the change happens in code that calls `checkpoint`).
+    pub fn name_next(&mut self, label: &str) {
+        self.label = label.to_string();
+    }
+
     /// Undo the last checkpoint if nothing actually changed since (a click that didn't edit).
     pub fn drop_checkpoint_if_same(&mut self) {
-        if self.undo.last() == Some(&self.level) {
+        if self.undo.last().is_some_and(|(_, l)| *l == self.level) {
             self.undo.pop();
         }
     }
 
-    pub fn undo(&mut self) -> bool {
+    pub fn undo(&mut self) -> Option<String> {
         // Checkpoints from clicks that changed nothing.
-        while self.undo.last() == Some(&self.level) {
+        while self.undo.last().is_some_and(|(_, l)| *l == self.level) {
             self.undo.pop();
         }
-        match self.undo.pop() {
-            Some(l) => {
-                self.redo.push(std::mem::replace(&mut self.level, l));
-                true
+        let (label, l) = self.undo.pop()?;
+        let cur = std::mem::replace(&mut self.level, l);
+        self.redo.push((label.clone(), cur));
+        Some(label)
+    }
+
+    pub fn redo(&mut self) -> Option<String> {
+        let (label, l) = self.redo.pop()?;
+        let cur = std::mem::replace(&mut self.level, l);
+        self.undo.push((label.clone(), cur));
+        Some(label)
+    }
+
+    /// The undo stack's labels (oldest first) and the redo stack's (next first).
+    pub fn history(&self) -> (Vec<&str>, Vec<&str>) {
+        (self.undo.iter().map(|(l, _)| l.as_str()).collect(), self.redo.iter().rev().map(|(l, _)| l.as_str()).collect())
+    }
+
+    /// Undo / redo until `n` steps are on the undo stack.
+    pub fn go_to_history(&mut self, n: usize) {
+        while self.undo.len() > n {
+            if self.undo().is_none() {
+                break;
             }
-            None => false,
+        }
+        while self.undo.len() < n {
+            if self.redo().is_none() {
+                break;
+            }
         }
     }
 
-    pub fn redo(&mut self) -> bool {
-        match self.redo.pop() {
-            Some(l) => {
-                self.undo.push(std::mem::replace(&mut self.level, l));
-                true
-            }
-            None => false,
-        }
+    /// Back to what was last saved (undoable).
+    pub fn revert(&mut self) {
+        self.checkpoint_named("Revert");
+        self.level = self.saved.clone();
+    }
+
+    /// The last saved / loaded state (autosave compares against it).
+    pub fn saved(&self) -> &Level {
+        &self.saved
     }
 
     /// The chart the game would load for `d` right now.

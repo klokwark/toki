@@ -610,7 +610,7 @@ fn save(img: Image, name: String) -> Result<Saved, String> {
 }
 
 /// Show the saved card in the file manager (Finder / Explorer select it).
-fn reveal(path: &Path) {
+pub(crate) fn reveal(path: &Path) {
     use std::process::Command;
     #[cfg(target_os = "macos")]
     let child = Command::new("open").arg("-R").arg(path).spawn();

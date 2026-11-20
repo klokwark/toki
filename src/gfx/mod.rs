@@ -1,6 +1,7 @@
 //! Rendering pipeline: virtual-resolution scene target, bloom chain and
 //! a final post-processing composite.
 
+pub mod balls;
 pub mod cover;
 pub mod draw;
 pub mod shaders;
@@ -221,6 +222,38 @@ pub struct Gfx {
     pub mobile_ui: bool,
     /// Portrait (9:16) capture: virtual space 1080 wide and taller.
     pub portrait: bool,
+    /// The ball sprites (assets/balls), in [`balls::KINDS`] order; drawn by [`balls::draw_ball`].
+    pub tex_balls: Vec<Texture2D>,
+    /// Ball sprites in the theme colour (see [`balls::draw_ball`]).
+    pub mat_ball: Material,
+    /// Targets of the frame rendered offscreen in the middle of another ([`Gfx::begin_offscreen`]);
+    /// while that frame is drawn, the outer frame's targets wait here.
+    offscreen: Option<Offscreen>,
+    in_offscreen: bool,
+}
+
+/// An offscreen frame's world targets and the texture it ends up in.
+struct Offscreen {
+    targets: Targets,
+    out: RenderTarget,
+}
+
+/// The outer frame's state while an offscreen frame is drawn (see [`Gfx::begin_offscreen`]).
+pub struct OffscreenSaved {
+    vw: f32,
+    vh: f32,
+    scale: f32,
+    fb_w: f32,
+    fb_h: f32,
+    ui_pass: bool,
+    post: PostFx,
+    shake: Vec2,
+    cam_zoom: f32,
+    cam_rot: f32,
+    cam_flip: f32,
+    capture: Option<RenderTarget>,
+    portrait: bool,
+    mobile_ui: bool,
 }
 
 fn mat(frag: &str, uniforms: &[(&str, UniformType)], textures: &[&str], additive: bool) -> Material {
@@ -468,6 +501,10 @@ impl Gfx {
             split_rt: None,
             mobile_ui: false,
             portrait: false,
+            tex_balls: balls::FILES.iter().map(|(_, b)| mipmapped_png(b)).collect(),
+            mat_ball: mat(balls::SHADER, &[], &[], false),
+            offscreen: None,
+            in_offscreen: false,
         };
         g.update_dims();
         g
@@ -749,6 +786,78 @@ impl Gfx {
         };
         draw_texture_ex(&t.scene.texture, 0.0, 0.0, WHITE, DrawTextureParams { dest_size: Some(dest), ..Default::default() });
         gl_use_default_material();
+    }
+
+    /// Start drawing a whole frame offscreen, in the middle of another one (the Studio's game
+    /// preview): a world layer of `px` pixels (capped like the window's, with its bloom and post
+    /// pass) and a UI layer, composed into a texture of exactly `px` pixels. The virtual space is
+    /// `virt` units whatever the pixel size. Then draw the world layer (as a scene's `draw_bg`),
+    /// call [`Gfx::end_scene`], [`Gfx::begin_ui`], draw the UI layer, and finish with
+    /// [`Gfx::end_offscreen`]: it puts the outer frame back exactly as it was (targets, camera,
+    /// sizes, post and camera settings) and returns the texture. The targets are kept for the
+    /// next call and made again only when `px` changes. Not nestable.
+    pub fn begin_offscreen(&mut self, px: (u32, u32), virt: Vec2) -> OffscreenSaved {
+        assert!(!self.in_offscreen, "offscreen frames don't nest");
+        gl_use_default_material();
+        let saved = OffscreenSaved {
+            vw: self.vw,
+            vh: self.vh,
+            scale: self.scale,
+            fb_w: self.fb_w,
+            fb_h: self.fb_h,
+            ui_pass: self.ui_pass,
+            post: self.post,
+            shake: self.shake,
+            cam_zoom: self.cam_zoom,
+            cam_rot: self.cam_rot,
+            cam_flip: self.cam_flip,
+            capture: self.capture.take(),
+            portrait: self.portrait,
+            mobile_ui: self.mobile_ui,
+        };
+        let px = (px.0.max(1), px.1.max(1));
+        let (w, h) = Self::world_size(px.0, px.1, self.world_cap);
+        let mut off = match self.offscreen.take() {
+            Some(o) if (o.targets.w, o.targets.h, o.targets.msaa) == (w, h, self.msaa) && (o.out.texture.width() as u32, o.out.texture.height() as u32) == px => o,
+            _ => Offscreen { targets: Targets::new(w, h, self.msaa), out: make_rt(px.0, px.1) },
+        };
+        std::mem::swap(&mut self.targets, &mut off.targets);
+        self.capture = Some(off.out.clone());
+        self.offscreen = Some(off);
+        self.in_offscreen = true;
+        self.vw = virt.x;
+        self.vh = virt.y;
+        self.fb_w = px.0 as f32;
+        self.fb_h = px.1 as f32;
+        self.ui_pass = false;
+        self.portrait = false;
+        self.mobile_ui = false;
+        self.scale = self.targets.h as f32 / self.vh;
+        self.post = PostFx::default();
+        self.shake = Vec2::ZERO;
+        self.cam_zoom = 1.0;
+        self.cam_rot = 0.0;
+        self.cam_flip = 1.0;
+        set_camera(&self.scene_cam());
+        clear_background(BLACK);
+        saved
+    }
+
+    /// Finish the offscreen frame ([`Gfx::begin_offscreen`]): back to the outer frame, its
+    /// camera active again. Returns the frame's texture (valid until the next offscreen frame).
+    pub fn end_offscreen(&mut self, saved: OffscreenSaved) -> Texture2D {
+        gl_use_default_material();
+        let tex = self.capture.as_ref().map(|c| c.texture.clone()).expect("begin_offscreen first");
+        if let Some(off) = self.offscreen.as_mut() {
+            std::mem::swap(&mut self.targets, &mut off.targets);
+        }
+        self.in_offscreen = false;
+        let s = saved;
+        (self.vw, self.vh, self.scale, self.fb_w, self.fb_h, self.ui_pass) = (s.vw, s.vh, s.scale, s.fb_w, s.fb_h, s.ui_pass);
+        (self.post, self.shake, self.cam_zoom, self.cam_rot, self.cam_flip) = (s.post, s.shake, s.cam_zoom, s.cam_rot, s.cam_flip);
+        (self.capture, self.portrait, self.mobile_ui) = (s.capture, s.portrait, s.mobile_ui);
+        self.resume_scene();
+        tex
     }
 
     pub fn additive(&self, on: bool) {

@@ -15,6 +15,7 @@ so `Toki.exe` and `Toki.app` need no files next to them and the bundle scripts c
 | `grades/*.png` | grade letters SS to F | `tools/grade_sprites.py` |
 | `textures/*.png` | glow sprite, lit sphere and its highlight | `toki --export-assets` from `src/gfx/mod.rs` |
 | `logo/*.png` | logo art | `toki --export-assets` from `src/logo.rs` |
+| `balls/*.png` | the balls: every kind's body (shading, rim light, markings), 512 px | `toki --render-balls` from `src/gfx/balls.rs` |
 
 ## Generated files
 
@@ -49,6 +50,33 @@ no longer matches its recipe.
   border so mipmaps don't darken the edges, and every side is a multiple of 16 px. The layout is
   fixed (`Sheet` in `src/logo.rs`): the art can be repainted at the same size and positions.
   Re-rendering on another GPU can change edge pixels slightly.
+
+## Ball sprites
+
+`balls/` holds one 512 x 512 PNG per ball kind: `tap`, `smash`, `chain`, `spike`, `slide`,
+`curve`, `prism`, `comet`, `eclipse`. They are painted on the CPU by the recipe in
+`src/gfx/balls.rs` (`paint`): signed-distance shapes, anti-aliased, straight alpha, colours bled
+into the transparent border so mipmaps keep clean edges. The game embeds them (`Gfx::tex_balls`)
+and draws every ball body from them (`gfx::balls::draw_ball`, billboards scaled by depth); trails,
+glows, the comet's flare, the eclipse's corona and the prism's split are drawn live on top. UI
+draws them with `draw::ball_icon`.
+
+- **Neutral, tinted in game:** `tap`, `chain`, `slide`, `curve` are grey. They are drawn through a
+  tint shader: grey 0 is black, 0.5 the ball's colour, 1 white, so highlights stay white whatever
+  the theme colour. `chain` is painted smaller in its square (a droplet).
+- **In their own colours:** `smash` (hot pink, its spikes turn in game; the body is the tap sprite
+  in pink so its highlight stays put), `spike`, `prism` (glass: light, added to what is under it),
+  `comet` (white-hot core, its star turns with the live flare; added), `eclipse` (black disc,
+  corona, flares).
+- Each sprite's square is a fixed number of ball radii wide (`balls::extent`): the markings reach
+  past the body.
+
+```bash
+cargo run --release -- --render-balls        # re-paint assets/balls (no window needed)
+cargo build --release                        # embed the new files
+```
+
+`cargo test` fails if an embedded sprite no longer matches its recipe.
 
 ## Hit-sound packs
 

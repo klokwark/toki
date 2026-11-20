@@ -9,6 +9,8 @@
 # binary (the app gets ~264 MB bigger). Without it the game still builds and runs; only
 # TRANSCRIBE says the model isn't bundled in this build. The file is gitignored because
 # GitHub can't hold it, so every machine that builds releases needs to run this.
+# (whisper.cpp itself is C++ that cargo builds with cmake whether or not the model is here:
+# on a Mac that needs `brew install cmake` and the Xcode command line tools.)
 #
 # Safe to run again: a file that is already there and has the right checksum is kept. The
 # download goes to a .part file first and only replaces the model once its SHA-256 matches
