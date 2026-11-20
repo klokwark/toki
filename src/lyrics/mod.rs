@@ -130,8 +130,7 @@ impl Drop for Transcription {
 /// `lyrics.words.json`: `[{"t", "e", "w", "l", "s", "b"?}]`, as tools/lyrics_whisper_words.py
 /// writes it: t / e word start and end (song seconds, 3 decimals), w the word, l the line
 /// index, s the section, b only on backing lines. One-space indent like the Python tool.
-// The Studio writes its own copy of the words today; this is the reference format.
-#[allow(dead_code)]
+// The Studio writes its own copy of the words; `toki --transcribe` prints this.
 pub fn words_json(words: &[Word]) -> String {
     // A struct, not a JSON map, so the keys keep this order.
     #[derive(serde::Serialize)]

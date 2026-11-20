@@ -245,6 +245,27 @@ fn main() {
         }
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--transcribe") {
+        // Word timings of any audio file with the bundled Whisper, as lyrics.words.json:
+        // toki --transcribe <audio> [lyrics or script .txt] [language]  (JSON to stdout).
+        let Some(path) = args.get(i + 1) else {
+            eprintln!("usage: toki --transcribe <audio> [lyrics.txt] [language]");
+            return;
+        };
+        let text = args.get(i + 2).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        let lang = args.get(i + 3).map(String::as_str);
+        match audio::decode_file(std::path::Path::new(path)) {
+            Ok((b, _)) => {
+                let ctl = std::sync::Arc::new(lyrics::Control::default());
+                match lyrics::run(&b.samples, b.rate, &text, lang, &ctl) {
+                    Ok(words) => println!("{}", lyrics::words_json(&words)),
+                    Err(e) => eprintln!("transcribe: {e}"),
+                }
+            }
+            Err(e) => eprintln!("transcribe: {e}"),
+        }
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--sfx-scan") {
         // Onset / length / brightness of sound files, to pick UI sounds.
         for f in &args[i + 1..] {
