@@ -215,9 +215,12 @@ impl Studio {
         }
         let f = Self::frame_in(Rect::new(r.x, r.y + 34.0, r.w, r.h - 34.0));
         let k = ctx.gfx.fb_h / ctx.gfx.vh;
-        // Native resolution (Retina included), up to 2880 px wide.
-        let scale = (k * f.w).min(2880.0) / f.w;
-        let px = ((f.w * scale) as u32, (f.h * scale) as u32);
+        // Native resolution (Retina included), up to 2880 px wide. Below Retina density the
+        // frame is rendered at twice the size and scaled down (smooth thin lines without MSAA).
+        let native = k * f.w;
+        let ss = if native * 2.0 <= 2880.0 && k < 1.5 { 2.0 } else { 1.0 };
+        let scale = (native * ss).min(2880.0) / f.w;
+        let px = ((f.w * scale).round() as u32, (f.h * scale).round() as u32);
         if let Some(g) = self.view.game.as_mut() {
             self.view.tex = g.studio_render(ctx, px);
         }
