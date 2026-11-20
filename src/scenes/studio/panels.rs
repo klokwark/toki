@@ -218,9 +218,20 @@ impl Col {
     }
 }
 
+thread_local! {
+    /// Rows drawn this frame by label (the demo director's anchors).
+    static ROWS: std::cell::RefCell<Vec<(String, Rect)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Takes the rows drawn since the last call.
+pub fn take_rows() -> Vec<(String, Rect)> {
+    ROWS.with(|r| std::mem::take(&mut *r.borrow_mut()))
+}
+
 /// A selectable list row; returns (clicked, right-clicked).
 #[allow(clippy::too_many_arguments)]
 fn list_row(ui: &mut crate::ui::Ui, g: &crate::gfx::Gfx, r: Rect, icon: Option<Icon>, label: &str, sub: &str, selected: bool, acc: Color) -> (bool, bool) {
+    ROWS.with(|rows| rows.borrow_mut().push((format!("row:{label}"), r)));
     let over = ui.hover(r);
     let clicked = over && ui.pressed && !ui.consumed;
     let rclicked = over && ui.rpressed;
@@ -1204,6 +1215,7 @@ impl Studio {
         let selected_key = matches!(&self.sel, Sel::Key { target, prop, .. } if target == t && prop == name);
         // Key toggle.
         let kr = Rect::new(r.x, r.y + 2.0, 22.0, r.h - 4.0);
+        self.kit.anchor(&format!("keytog:{name}"), kr);
         let over = ctx.ui.hover(kr);
         let p = vec2(kr.x + 11.0, kr.y + kr.h / 2.0);
         if key_here.is_some() {

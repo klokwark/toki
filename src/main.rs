@@ -171,6 +171,10 @@ fn main() {
     android::init();
     log::install_panic_hook();
     let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--pack-levels") {
+        levelgen::pack(&args[i + 1..]);
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--design-levels") {
         levelgen::run(&args[i + 1..]);
         return;
@@ -479,7 +483,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             ctx.audio.offline = Some(audio::Offline::default());
             // TOKI_REC_MENU=1: start in song select on the song (a few steps below the wanted
             // difficulty), step up to it and press PLAY like a player would; the bot plays.
-            let s: Box<dyn Scene> = if menu_rec {
+            let studio_rec = std::env::var("TOKI_REC_STUDIO").is_ok();
+            let s: Box<dyn Scene> = if studio_rec {
+                scenes::studio::demo::demo_scene(&mut ctx, &r.song, r.diff)
+            } else if menu_rec {
                 ctx.settings.last_song = Some(r.song.clone());
                 let steps = r.diff.min(3);
                 ctx.settings.last_difficulty = r.diff - steps;

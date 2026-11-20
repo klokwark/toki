@@ -422,7 +422,8 @@ impl Studio {
             diff: self.diff,
             chart,
             song: self.p.song.clone(),
-            mods: crate::scenes::game::Mods { no_fail: true, ..Default::default() },
+            // The demo recording shows the level played well: the human-like bot plays it.
+            mods: crate::scenes::game::Mods { no_fail: true, bot: self.demo.is_some(), ..Default::default() },
             start_at: (self.t - 2.0).max(0.0),
             return_to: Some(Box::new(back)),
             tutorial: false,

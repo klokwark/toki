@@ -427,6 +427,9 @@ impl Studio {
         let over = body.contains(m);
         let shift = kit::shift();
         let sel = self.sel_notes();
+        if let Some((_, p, r)) = marks.iter().find(|(i, _, _)| sel.first() == Some(i)) {
+            self.kit.anchor("vball:sel", Rect::new(p.x - r, p.y - r, r * 2.0, r * 2.0));
+        }
         // Handles for a single selected ball.
         let mut handles: Vec<(Handle, Vec2)> = Vec::new();
         if sel.len() == 1 && matches!(self.tool, Tool::Select | Tool::Path) {
@@ -441,6 +444,14 @@ impl Studio {
             }
         }
         for (h, p) in &handles {
+            let name = match h {
+                Handle::Land => "handle:LAND",
+                Handle::From => "handle:FROM",
+                Handle::Curve => "handle:CURVE",
+                Handle::Swing => "handle:SWING",
+                Handle::Arc => "handle:LOB",
+            };
+            self.kit.anchor(name, Rect::new(p.x - 8.0, p.y - 8.0, 16.0, 16.0));
             let (col, label, side) = match h {
                 Handle::Land => (WHITE, "LAND", vec2(14.0, 10.0)),
                 Handle::From => (CYAN, "FROM", vec2(12.0, -16.0)),
@@ -792,6 +803,9 @@ impl Studio {
             }
             let bp = vec2(zx((1.0 - p) * LEN), ground - fy(n, &fl[i], p) * hs - 10.0);
             draw_ball(g, n.kind, bp, 20.0, 1.0);
+            if sel.first() == Some(&i) {
+                self.kit.anchor("vball:sel", Rect::new(bp.x - 10.0, bp.y - 10.0, 20.0, 20.0));
+            }
             if selected {
                 draw_circle_lines(bp.x, bp.y, 14.0, 2.0, WHITE);
             }
@@ -804,6 +818,7 @@ impl Studio {
         if sel.len() == 1 && sel[0] < notes.len() {
             let n = &notes[sel[0]];
             let hp = vec2(zx(0.5 * LEN), ground - fy(n, &fl[sel[0]], 0.5) * hs);
+            self.kit.anchor("handle:LOB", Rect::new(hp.x - 8.0, hp.y - 8.0, 16.0, 16.0));
             draw::diamond(hp, if (m - hp).length() < 10.0 { 9.0 } else { 7.0 }, MINT);
             draw::text_t(g, F::UiBold, "LOB", hp.x + 12.0, hp.y - 10.0, 10.0, 0.2, MINT, Align::Left);
             lob = Some((sel[0], hp));
@@ -899,6 +914,8 @@ impl Studio {
             let selected = sel_id.as_deref() == Some(l.id.as_str());
             let inside = point_in_quad(m, &corners);
             if selected {
+                self.kit.anchor("gizmo:center", Rect::new(center.x - 6.0, center.y - 6.0, 12.0, 12.0));
+                self.kit.anchor("gizmo:corner2", Rect::new(corners[2].x - 5.0, corners[2].y - 5.0, 10.0, 10.0));
                 draw::outline(&corners, 1.5, ctx.stage.accent, true);
                 for p in corners {
                     draw_rectangle(p.x - 4.0, p.y - 4.0, 8.0, 8.0, WHITE);

@@ -205,6 +205,10 @@ pub struct Kit {
     last_click: (u64, f32),
     /// Splitter being dragged.
     split_grab: f32,
+    /// Number field / splitter being dragged (own state: scripted input can't keep `ui.active`).
+    drag_id: u64,
+    /// Where widgets were last frame, by key (the demo director aims at these).
+    pub anchors: HashMap<String, Rect>,
 }
 
 impl Kit {
@@ -233,6 +237,17 @@ impl Kit {
             grab: 0.0,
             last_click: (0, -10.0),
             split_grab: 0.0,
+            drag_id: 0,
+            anchors: HashMap::new(),
+        }
+    }
+
+    /// Records where a widget is (for the demo director).
+    pub fn anchor(&mut self, key: &str, r: Rect) {
+        if let Some(a) = self.anchors.get_mut(key) {
+            *a = r;
+        } else {
+            self.anchors.insert(key.to_string(), r);
         }
     }
 
@@ -298,6 +313,7 @@ impl Kit {
     /// Square icon button (toolbars). `on` = active / toggled.
     #[allow(clippy::too_many_arguments)]
     pub fn icon_button(&mut self, ui: &mut Ui, _g: &Gfx, key: &str, r: Rect, icon: Icon, tip: &str, keys: &str, on: bool, enabled: bool) -> bool {
+        self.anchor(key, r);
         let id = uid(key);
         let over = enabled && ui.hover(r);
         let clicked = over && ui.pressed && !ui.consumed;
@@ -338,6 +354,7 @@ impl Kit {
     /// Text button with an optional icon. `primary` fills with the accent.
     #[allow(clippy::too_many_arguments)]
     pub fn button(&mut self, ui: &mut Ui, g: &Gfx, key: &str, r: Rect, label: &str, icon: Option<Icon>, primary: bool, enabled: bool) -> bool {
+        self.anchor(key, r);
         let id = uid(key);
         let over = enabled && ui.hover(r);
         let clicked = over && ui.pressed && !ui.consumed;
@@ -403,6 +420,7 @@ impl Kit {
         draw_rectangle(r.x, r.y + r.h - 1.0, r.w, 1.0, HAIR);
         for (i, (icon, text)) in items.iter().enumerate() {
             let tr = Rect::new(r.x + i as f32 * w, r.y, w, r.h);
+            self.anchor(&format!("{key}#{i}"), tr);
             let id = uid(&format!("{key}#{i}"));
             let over = ui.hover(tr);
             let h = self.ease_anim(id, over, 18.0);
@@ -467,6 +485,7 @@ impl Kit {
     pub fn number(&mut self, ui: &mut Ui, g: &Gfx, key: &str, r: Rect, label: &str, v: &mut f32, n: Num) -> bool {
         let id = uid(key);
         let f = Self::split_row(g, r, label);
+        self.anchor(key, f);
         let over = ui.hover(f);
         let old = *v;
         let typing = self.edit.as_ref().is_some_and(|(e, _)| *e == id);
@@ -476,13 +495,17 @@ impl Kit {
             if over && ui.pressed && !ui.consumed {
                 ui.consumed = true;
                 ui.active = id;
+                self.drag_id = id;
                 self.grab = ui.mouse.x;
                 if self.double(id) {
                     self.edit = Some((id, trim_num(*v, n.decimals)));
                     ui.focus = id;
                 }
             }
-            if ui.active == id && ui.down && self.edit.is_none() {
+            if !ui.down && self.drag_id == id {
+                self.drag_id = 0;
+            }
+            if self.drag_id == id && ui.down && self.edit.is_none() {
                 let dx = ui.mouse.x - self.grab;
                 self.grab = ui.mouse.x;
                 let k = if shift() { 0.1 } else if ctrl() { 10.0 } else { 1.0 };
@@ -493,7 +516,7 @@ impl Kit {
             }
         }
         *v = v.clamp(n.min, n.max);
-        let active = typing || (ui.active == id && ui.down);
+        let active = typing || (self.drag_id == id && ui.down);
         self.field_bg(f, id, over, active);
         // Range fill along the bottom.
         let span = (n.max - n.min).max(1e-6);
@@ -629,6 +652,7 @@ impl Kit {
             }
         }
         let f = Self::split_row(g, r, label);
+        self.anchor(key, f);
         let over = ui.hover(f);
         let open = self.open_menu_id() == Some(id);
         self.field_bg(f, id, over, open);
@@ -834,6 +858,13 @@ impl Kit {
                 y += 9.0;
             }
             let ir = Rect::new(r.x + 4.0, y, r.w - 8.0, row);
+            let key = format!("menu:{}", it.label);
+            match self.anchors.get_mut(&key) {
+                Some(a) => *a = ir,
+                None => {
+                    self.anchors.insert(key, ir);
+                }
+            }
             if ui.mouse_moved && ui.hover(ir) && it.enabled {
                 m.hi = Some(k);
             }

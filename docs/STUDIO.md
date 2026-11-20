@@ -1,200 +1,147 @@
-# Toki Studio v2: the spec
+# Toki Studio
 
-The in-game level editor, built to the standard of a professional tool (think Unity's editor and
-After Effects, in Toki's own look). Everything a level is (balls of every difficulty, each ball's
-flight path and speed, sections, lyrics, the data-driven show) is edited here, live, in the real
-game renderer. This document is the contract the parts are built against: file ownership, shared
-APIs, behaviour and the visual standard.
+The level editor built into the game (Builder > a song > Studio). One level open at a time,
+edited live in the real game renderer. Everything is saved as plain files in the song folder
+and plays exactly as edited; `.toki` packages carry the same files.
 
-## Quality bar (read first)
+## What it does
 
-* **Looks like a shipped pro tool.** Dense but calm layout, 1 px hairlines, consistent 4 / 8 px
-  spacing, crisp vector icons (never text-as-icon, never Unicode glyphs the fonts may lack:
-  ChakraPetch / Kanit / ShareTechMono have no ●, ▲, ◆, →, ~ …), hover and pressed states on
-  everything, tooltips with the shortcut on every icon, focus rings, smooth (damped) animations
-  for hovers, panels and popovers. Typography: UiBold 12-13 px tracking 0.18 for headers, Ui /
-  UiSemi 14 for labels, Mono 14 for numbers.
-* **Balls look like the game's balls**, everywhere: the toolbar's kind picker, the timeline, the
-  inspector, the outliner. They are real files: `assets/balls/<kind>.png`, exported from the
-  game's own ball drawing (see Game side), and loaded by the game too.
-* **Nothing is a dead end.** Every control does something; every action is undoable; every action
-  is reachable from the menu bar, the command palette and (where sensible) a shortcut and a
-  context menu.
-* **No placeholder or AI-generated art or sound.** Icons are drawn as vector shapes in code.
-* Zero compiler warnings. No `cargo fmt`. Desktop only (the Studio is not on phones).
+**Viewport** (centre): three views of the level at the playhead.
 
-## Ball paths and speed (chart format)
+* **Game**: the real game frame (show, lane, balls, paddle, post effects; HUD on request),
+  rendered offscreen through `Game::studio_render` and kept in sync with every edit.
+* **Top**: the lane from above, time running up: every ball's flight path, exactly as the game
+  flies it (`chart::flights` / `flight_pos`).
+* **Side**: depth against height: lobs and flight times.
 
-`Note` (src/chart.rs) gains optional per-ball flight controls. All default to `None` = the game's
-current behaviour (seeded per song), are skipped in JSON when `None`, and old charts load
-unchanged. `Note` stays `Copy`.
+In the viewport:
+
+* Click a ball to select it (Shift adds); drag it across the lane.
+* With the Path tool, drag its handles: launch point (far wall), curve (mid-flight), swing
+  (S-curve), lob (Side view). Right-click a handle to reset it.
+* With the Speed tool, drag a ball up or down: speed with a flight-time readout.
+* The Draw tool places a ball at the playhead with a ghost preview.
+* Screen and backdrop layers get gizmos: drag to move, corners to scale (Shift keeps the
+  ratio), the top handle to rotate (Shift snaps to 15°). A prop with keys is keyed at the
+  playhead.
+
+**Timeline** (bottom): the song at a glance.
+
+* The overview strip shows sections, ball density, markers and the loop. Drag the visible
+  window box to move around.
+* The ruler: the upper half scrubs, the lower half drags a loop region, and markers sit on it.
+* The waveform; a drum-hit track (kick and snare, a snap target); sections (drag edges,
+  double-click to split, right-click to change the type).
+* The ball track for the current difficulty, using the real ball sprites, with path and speed
+  badges, slides as ribbons and an optional ghost of another difficulty.
+* Lyrics words: drag them to retime.
+* The animation tracks, grouped per target, with keys and the ease shape between them.
+* The graph editor (Shift+E): the selected prop's value curve. Drag keys in time and value.
+* Every tool works in the ball track:
+  * Select (V): click, Shift-click, box, drag; Alt locks the lane, Ctrl-drag duplicates.
+  * Draw (D): place a ball; drag a slide to its end.
+  * Erase (E): click or drag across balls.
+  * Knife (J): cut a slide in two.
+  * Pattern brush (B): drag a span to fill it with stream, stairs, zigzag, triangle, jumps,
+    burst, spiral or random walk, at the snap.
+  * Stretch (T): drag the selection's edges.
+  * Speed (S) and Hand (H).
+* Right-click a ball for kind, path presets and speed. Right-click a key for eases.
+
+**Docks**
+
+* Left:
+  * **Scene**: the level, lyrics, camera / lane / stage / post, layers (add, hide, drag to
+    reorder, right-click menu), modulators, triggers.
+  * **Balls**: a searchable list of the difficulty's balls.
+  * **History**: the labelled undo stack. Click a step to jump to it.
+* Right:
+  * **Inspector**: whatever is selected.
+    * Balls: kind picker with sprites, landing, a flight path diagram, launch point, curve,
+      swing, lob, wall bounce, speed with flight time, and multi-edit with mixed values.
+    * Layers: name, kind, space, blend, font, picture, in / out, every prop with key toggle
+      and modulator chip.
+    * Keys (ease picker with a bezier editor), sections, words, modulators, triggers, markers.
+  * **Validate**: errors, warnings and hints, each with Fix, plus Fix all.
+  * **Stats**: density graph, ball kinds, sections, all difficulties side by side.
+
+**Menus, palette, shortcuts**
+
+* The menus are File, Edit, Balls, Shape, Chart, Animate, View, Playback and Help. They,
+  Ctrl+K (command palette) and F1 (shortcut sheet) all come from one command list.
+* Ball transforms:
+  * quantize, snap to drum hits, space evenly, spread lanes, reverse, wider / narrower;
+  * stretch ×2 / ×0.5, randomize, humanize, thin out, thin the weakest beats, double up;
+  * path presets and speeds, mirror, copy to difficulty, generate, reduce from the harder
+    chart.
+
+**Playback, saving, lyrics**
+
+* Playback:
+  * transport (Space), go to start / end, previous / next bar;
+  * loop (L, the selection with Shift+L, the section with Alt+L);
+  * speed 100 / 75 / 50 / 25 %, metronome, hit sounds;
+  * play-test from the playhead (Enter).
+* Undo / redo for every edit (one step per gesture). Autosave every 60 s; a newer autosave is
+  offered on open. `studio.json` keeps markers, loop, view and panel sizes.
+* Lyrics: paste lyrics or an LRC and TRANSCRIBE. Whisper is bundled, so no network is needed
+  (see LEVEL_V2.md).
+
+## Chart format: ball paths and speed
+
+`Note` has optional flight controls. Unset means the game's own seeded choice, and old charts
+fly exactly as before. Landing time and spot never change.
 
 | field | meaning | range |
 |---|---|---|
 | `from` | launch point at the far wall (lane x) | -1 … 1 |
-| `curve` | sideways swerve peaking mid-flight (lane units) | -1.5 … 1.5 |
-| `swing` | S-curve: out one way, back the other (lane units) | -1.5 … 1.5 |
+| `curve` | swerve peaking mid-flight | -1.5 … 1.5 |
+| `swing` | S-curve, out one way and back the other | -1.5 … 1.5 |
 | `bank` | bounce off a side wall: -1 left, 1 right, 0 none | -1, 0, 1 |
-| `arc` | lob height (world units) | 0 … 1.5 |
-| `speed` | flight speed multiplier (2 = twice as fast, appears later) | 0.4 … 3 |
+| `arc` | lob height | 0 … 1.5 |
+| `speed` | flight speed multiplier (faster = appears later) | 0.4 … 3 |
 
-The landing (`t`, `x`) never changes with these, so judging, scoring and the bot stay exact.
+`chart::flights(song_id, diff, notes, approach)` gives every ball's `Flight` (in chart order,
+so seeded choices match the game). `chart::flight_pos(note, flight, p)` gives the lane x and
+height at progress p. The chart fingerprint counts the controls only when they're set.
 
-## Game side (owner: game agent)
+## Ball sprites
 
-* `chart.rs`: the fields above; `Note::flight_time(approach)`; helpers used by the editor.
-* `game.rs`: `build_notes` honours `from` / `curve` / `bank`; `incoming` adds `swing` and `arc`;
-  every place that uses `self.approach` for a single ball uses that ball's own flight time
-  (`approach / speed`): `pos_at`, `spawn_t`, prism splits (group: the first ball's speed), eclipse
-  spawn, out-flight. Comets keep their streak. `NoteRt` keeps `src: usize`, the ball's index in
-  the chart it was built from.
-* Studio picking API on `Game` (screen positions are in the preview frame's virtual units, the
-  same space the Studio draws its overlay in):
-  * `studio_balls(&self) -> Vec<BallMark>`: every ball in flight or landing within the view right
-    now: `{ src, kind, pos: Vec2, r: f32, land: Vec2, path: Vec<Vec2> (24 samples of its whole
-    flight, far wall to paddle), far: Vec2 (launch point) }`.
-  * `studio_project(&self, world: Vec3) -> Option<(Vec2, f32)>`, `studio_lane_at(&self, screen:
-    Vec2, z: f32) -> Option<f32>` (lane x under a screen point at depth z; z = 0 paddle line,
-    `LEN` far wall) for dragging handles on the lane.
-  * `studio_render(&mut self, ctx, rt: &RenderTarget, size: (u32, u32))` (or whatever the
-    runtime work already provides) draws the full game frame (world, balls, paddle, show, no
-    HUD unless asked) into an offscreen target the Studio shows in its viewport.
-* **Ball sprites**: the game's ball look (body, rim light, the kind's markings; not the motion
-  trail) moves into one function `crate::gfx::balls::draw_ball(...)`. `toki --render-balls`
-  renders every kind at 512 px with transparent background to `assets/balls/<kind>.png`
-  (tintable kinds rendered neutral/white, tinted by the theme at draw time; fixed-colour kinds
-  in their colours). `Gfx` embeds them (`include_bytes!`, like `tex_grades`) as `tex_balls`, and
-  the game draws its balls from them (billboards scaled by depth, tinted, plus the procedural
-  glow / trail on top). In-game look must be at least as good as before: compare screenshots.
-  `draw::ball_icon(g, kind, center, size, tint)` draws the sprite for UI.
+`assets/balls/<kind>.png` (512 px) are the game's ball bodies. They are drawn in game (tinted
+for tap / chain / slide / curve) and in the Studio. `toki --render-balls [dir]` repaints them
+from the recipe in `src/gfx/balls.rs`.
 
-## Studio architecture (src/scenes/studio/)
+## Code map (src/scenes/studio/)
 
-| file | owner | what |
-|---|---|---|
-| `mod.rs` | integrator | `Studio` struct (one sub-state per part), scene loop, layout, wiring |
-| `project.rs` | integrator | the level as data, undo / redo, save |
-| `kit.rs`, `icons.rs` | kit agent | the Studio's widget kit and vector icon set |
-| `transforms.rs`, `patterns.rs`, `validate.rs`, `stats.rs` | logic agent | pure functions + tests |
-| `viewport.rs` | viewport agent | the game preview, view modes, overlays, ball / path / speed / layer handles |
-| `timeline.rs`, `graph.rs` | timeline agent | the sequencer, overview, markers, loop, graph editor |
-| `menubar.rs`, `toolbar.rs`, `outliner.rs`, `inspector.rs`, `panels.rs` | panels agent | menus, tool options, outliner, inspectors, validate / stats / history panels |
-| `commands.rs`, `services.rs`, `lyrics_panel.rs` | services agent | command registry, palette, help, keymap, autosave, studio.json, toasts, lyrics tools |
+| file | what |
+|---|---|
+| `mod.rs` | `Studio` state, layout, scene loop, `--shot studio` QA scene |
+| `project.rs` | the level as data, labelled undo / redo, save |
+| `actions.rs` | core commands, transport, clipboard, selection, autosave, studio.json |
+| `balls.rs` | transform commands (Balls / Shape / Chart menus) |
+| `commands.rs` | `Command` registry, shortcut matching, fuzzy search |
+| `chrome.rs` | menu bar, toolbar + tool options, status bar, splitters, palette, shortcut sheet |
+| `kit.rs`, `icons.rs` | widget kit (overlays, menus, popovers, number fields, colour / ease pickers, toasts, dialog) and vector icons |
+| `viewport.rs` | Game / Top / Side views, picking, handles, gizmos, game preview sync |
+| `timeline.rs` | timeline, tools, context menus, graph editor |
+| `panels.rs` | docks: outliner, ball list, history, inspector, validate, stats |
+| `transforms.rs`, `patterns.rs`, `validate.rs`, `stats.rs` | pure logic, unit tested |
+| `lyrics_panel.rs` | Whisper tools |
+| `demo.rs` | the scripted demo (recordable) |
 
-Agents edit only their files. Cross-file needs go through the contracts below; if a contract is
-missing something, add a small, additive function in your own file and note it in your report.
+Game side: `Game::for_studio`, `studio_seek / play / time / playing`, `studio_set_chart / doc /
+show / hud`, `studio_render`, `studio_balls`, `studio_ball`, `studio_project`,
+`studio_lane_at`, `studio_court_len` (src/scenes/game.rs; positions in `FRAME` units,
+1920 x 1080).
 
-### Commands (commands.rs)
+## Tools for levels (command line)
 
-Every user action is a `Command { id: &'static str, label: &'static str, menu: Menu, keys:
-&'static str (e.g. "Ctrl+Shift+D"), run: fn(&mut Studio, &mut Ctx), enabled: fn(&Studio) -> bool
-}`. Each part exposes `pub(super) fn commands() -> Vec<Command>`; `commands::all()` gathers them.
-The menu bar, the command palette (Ctrl+K), the shortcut overlay (F1) and key handling all read
-this one list. Shortcuts are matched centrally (not while a text field has focus).
-
-### Tools (toolbar.rs owns the UI, viewport / timeline implement behaviour)
-
-`Tool`: Select (V), Draw (D, with the ball kind), Path (P), Speed (S), Erase (E), Knife (K, split
-slides), Pattern brush (B), Stretch (T, time-stretch the selection), Hand (H, pan). The toolbar's
-right side shows the active tool's options (kind picker with ball sprites, path presets, speed
-value, pattern type and density, snap). Both the viewport and the timeline respect the tool.
-
-### Selection
-
-`Sel` (mod.rs) stays the single selection: balls (indices into the current difficulty, sorted),
-a target, a key, a section, a word, a modulator, a trigger, a marker. Ball indices are fixed up
-after every sort (see `Studio::sort_notes`).
-
-### Undo
-
-`Project::checkpoint()` before every change; one checkpoint per gesture (press → release). The
-History panel lists the undo stack with labels: `checkpoint_named(label)`.
-
-## Viewport (viewport.rs)
-
-* The real game at the playhead (`Game::for_studio`), rendered offscreen into the viewport rect,
-  kept in sync: chart / doc / show pushed on every edit (debounced to once per frame), seek on
-  scrub, play / pause with the transport.
-* View modes (tabs on the viewport): **Game** (the player's camera), **Top** (orthographic lane
-  from above: time runs up the screen, x across, every ball's path drawn as a curve: the best
-  view for editing paths), **Side** (z vs height: arcs and speeds). Top / Side are drawn by the
-  Studio from the same flight math (`Game` helpers or a shared pure function in chart.rs).
-* Overlays (toggles): ball paths, landing markers, safe area, lane grid, layer bounds, HUD.
-* Editing in the viewport (Game and Top views): click a ball to select (shift adds), drag it to
-  change its landing x (time stays), Path tool shows handles: launch point on the far wall, curve
-  handle at mid-flight, swing handle at quarter flight, bank toggle on the wall, arc handle (Side
-  view); Speed tool: drag up / down on a ball, readout of flight time in beats and seconds. Draw
-  tool: click on the lane at the paddle line places a ball at the playhead (snapped).
-* Layer gizmos for screen / backdrop layers: select by clicking, drag to move (x / y), corner
-  handles to scale (sx / sy), a rotation handle (rot); with keys on the prop it keys at the
-  playhead (auto-key like After Effects).
-* Viewport toolbar: view mode, overlays, zoom to fit, preview quality (half / full res).
-
-## Timeline (timeline.rs, graph.rs)
-
-* Overview strip on top: the whole song (sections coloured, ball density, markers, loop region,
-  the visible window as a draggable box).
-* Ruler (bars.beats and time; click / drag scrubs; drag in the lower half sets the loop region),
-  markers (M adds at the playhead; named, coloured, draggable; double-click renames).
-* Tracks with headers (collapse, solo / mute / lock where it makes sense): Song (waveform or
-  spectrum), Onsets (kick / snare / onset ticks from the analysis; snap target), Sections, Balls
-  (the current difficulty; optional ghost of another difficulty), Lyrics, then the animation
-  tracks grouped by target with expand arrows.
-* Balls: sprites at their time and lane position, slides as ribbons, path / speed badges, prism
-  groups bracketed. Select / box-select / drag (time and lane, Alt = time only, Shift = lane
-  only), Ctrl-drag duplicates, edges of a selection stretch it (Stretch tool), Pattern brush
-  drags fill a time span with the chosen pattern at the snap.
-* Keys: diamonds with the ease shape between; select / box-select / drag / copy / paste;
-  right-click menu (ease presets, delete, go to). **Graph editor** (toggle per track or
-  G): value curves with bezier ease handles, fit view, multi-key editing.
-* Snap: grid (1/1 … 1/16, triplets), onsets, beats, markers, other balls; toggle with the magnet.
-* Zoom: Ctrl+wheel around the pointer, zoom slider, fit song (\), fit selection (F); follow
-  playhead while playing; playback rate (0.25 … 1×), loop playback, metronome, hit sounds.
-
-## Panels
-
-* Menu bar: File (save, export .toki, play-test, revert, open folder), Edit (undo, redo, cut,
-  copy, paste, duplicate, delete, select all / none / invert, preferences), Balls (kind, path
-  presets, speed, transforms, patterns, copy to difficulty, generate, reduce), Animate (key,
-  ease, layer add, modulators, triggers), View (panels, overlays, zoom), Playback (play, loop,
-  rate, metronome, hit sounds), Help (shortcuts, docs).
-* Outliner (tabs): Scene (level, lyrics, camera / lane / stage / post, layers with visibility /
-  lock / reorder by drag, modulators, triggers), Balls (searchable, filterable list: kind,
-  section, issues), History (undo stack, click to jump).
-* Inspector: context for the selection. Ball(s): kind (sprite picker), time, lane, path preset
-  buttons + a mini path diagram with draggable handles, every path field, speed with flight time,
-  multi-selection editing (mixed values shown as "—" and set for all). Layer: name, kind, space,
-  blend, font picker (datalevel FONTS), image picker, in / out, every prop with key toggle, ease,
-  modulators. Key, section, word, modulator, trigger: as today, in the new kit.
-* Validate panel: issues from validate.rs (severity, time, message; click jumps there; Fix
-  button where a fix exists; Fix all). Stats panel: counts per kind, NPS graph, peak NPS,
-  section density, rated level, per-difficulty comparison.
-* Status bar: tool hint, pointer time, selection summary, issues count, autosave state.
-
-## Services
-
-* Command palette (Ctrl+K): fuzzy search over commands, shows shortcuts, enter runs.
-* Shortcut overlay (F1 / ?): every command by menu.
-* Autosave every 60 s and on leaving to `<data dir>/studio-autosave/<song id>.json` (the
-  project's `Level`); on open, if the autosave is newer than the files, offer Restore / Discard.
-* `studio.json` next to the song (editor-only; packages skip it): markers, loop region, view
-  state, panel sizes, last tool. Loaded on open, saved with the level.
-* Toasts (bottom right, stacked, auto-dismiss) replace the single status message.
-* Lyrics tools (Whisper) as in v1, in the new kit.
-
-## Logic (pure, unit tested)
-
-* transforms.rs: mirror, reverse (in span), scale lanes, stretch time (anchor), quantize (grid),
-  snap to onsets, distribute in time / in lane, randomize lanes (seeded, minimum spacing),
-  humanize, path presets (straight, arc left / right, S-curve, bank left / right, lob, fast,
-  slow), set speed, convert kind, thin (every Nth / weakest onsets), densify, copy to difficulty,
-  reduce to an easier difficulty (keep strong beats, cap lateral speed).
-* patterns.rs: stream, stairs (up / down), zigzag, triangle, jumps (alternating sides), burst,
-  spiral, random walk; parameters: span, step (from snap), width, start lane, kind.
-* validate.rs: overlaps (same time), unreachable moves (lateral speed over the difficulty's
-  limit), spikes on a catch path, slides crossing balls, balls past the song end or in the first
-  second, density spikes (NPS over the difficulty's cap), broken prism groups, flips over balls,
-  paths leaving the lane, speed extremes, empty difficulty, image layers with missing files,
-  triggers pointing at missing layers, unused modulators, keys outside the song. Each issue:
-  severity, time, message, optional fix.
-* stats.rs: counts, NPS series, peaks, spacing, section density, level (chart::rate_notes).
+* `toki --design-levels [song-id …]`: writes a designed `level.json` and `show.json` for the
+  NCS songs (src/levelgen.rs). It overwrites them, so run it before hand-tuning in the Studio.
+* `toki --pack-levels <out dir> [song-id …]`: seals songs as `.toki` packages with the first
+  level key, from `TOKI_LEVEL_KEYS` or the one baked into the build. The key is never printed.
+* `toki --render-balls [dir]`: the ball sprites.
+* `TOKI_REC_STUDIO=1 TOKI_REC_SECONDS=66 toki --record <song> <difficulty> <out>`: records
+  the Studio demo (`<out>.video.mp4` + `<out>.wav`).
+* QA: `toki --shot studio out.png 40` with the env vars documented on `debug_studio`
+  (TOKI_SHOT_SONG, _START, _SEL, _TOOL, _VIEW, _PANEL, _MENU, _PALETTE, _HELP).

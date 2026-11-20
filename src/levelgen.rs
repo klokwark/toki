@@ -386,6 +386,47 @@ pub fn run(ids: &[String]) {
     }
 }
 
+/// `--pack-levels <out dir> [song-id ...]`: seal the themed songs (or the given ones) as
+/// `.toki` packages with the first level key: from the TOKI_LEVEL_KEYS environment variable when
+/// it is set, else the one baked into this build. The key itself is never printed.
+pub fn pack(args: &[String]) {
+    let Some(out) = args.first().map(std::path::PathBuf::from) else {
+        println!("usage: toki --pack-levels <out dir> [song-id ...]");
+        return;
+    };
+    let ids: Vec<String> = if args.len() > 1 { args[1..].to_vec() } else { THEMES.iter().map(|t| t.id.to_string()).collect() };
+    let env = std::env::var("TOKI_LEVEL_KEYS").ok().filter(|v| !v.trim().is_empty()).and_then(|v| toki_level::Keyring::parse(&v).ok());
+    let ring = env.as_ref().unwrap_or_else(|| crate::level::keyring());
+    let Some(key) = ring.0.first() else {
+        println!("no level key: set TOKI_LEVEL_KEYS or build with it");
+        return;
+    };
+    if let Err(e) = std::fs::create_dir_all(&out) {
+        println!("{}: {e}", out.display());
+        return;
+    }
+    let lib = crate::song::Library::new();
+    let created = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    for id in ids {
+        let Some(e) = lib.find(&id) else {
+            println!("{id}: not in the library");
+            continue;
+        };
+        if e.pkg.is_some() {
+            println!("{id}: already a package");
+            continue;
+        }
+        let path = out.join(format!("{id}.{}", toki_level::EXT));
+        match toki_level::pack_folder(&e.dir, &id, key, "toki studio", created, &path) {
+            Ok((_, report)) => {
+                let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                println!("{id}: {} files, {:.1} MB{}", report.included.len(), size as f64 / 1e6, if report.skipped.is_empty() { String::new() } else { format!(" (skipped {})", report.skipped.iter().map(|s| s.0.as_str()).collect::<Vec<_>>().join(", ")) });
+            }
+            Err(err) => println!("{id}: {err}"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

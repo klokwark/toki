@@ -17,6 +17,7 @@ mod actions;
 mod balls;
 mod chrome;
 mod commands;
+pub mod demo;
 mod icons;
 mod kit;
 mod lyrics_panel;
@@ -212,6 +213,8 @@ pub struct Studio {
     /// Validation results and when they were computed (panels.rs `issues`).
     issues: Vec<validate::Issue>,
     issues_at: f64,
+    /// The scripted demo, when recording one.
+    demo: Option<demo::Demo>,
 }
 
 impl Studio {
@@ -265,6 +268,7 @@ impl Studio {
             view_w_cache: 1600.0,
             issues: Vec::new(),
             issues_at: -10.0,
+            demo: None,
         };
         s.load_meta();
         s
@@ -460,6 +464,10 @@ impl Scene for Studio {
     }
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
+        self.demo_tick(ctx);
+        if self.demo_done() {
+            ctx.quit = true;
+        }
         self.confirm = (self.confirm - ctx.dt).max(0.0);
         self.transport_update(ctx);
         self.poll_lyrics();
@@ -519,5 +527,6 @@ impl Scene for Studio {
         }
         self.draw_palette(ctx);
         self.draw_help(ctx);
+        self.demo_draw(ctx);
     }
 }

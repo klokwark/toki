@@ -427,11 +427,17 @@ impl Studio {
                 draw_rectangle(xe - 5.0, balls.y + balls.h / 2.0 - 12.0, 10.0, 24.0, acc);
             }
         }
+        self.kit.anchor("tlballs", balls);
+        let mut next_set = false;
         for (i, n) in notes.iter().enumerate().skip(start) {
             if n.t > xt(x1) + 0.5 {
                 break;
             }
             let p = vec2(tx(n.t), ny(n.x));
+            if !next_set && n.t > self.t + 0.6 && p.x > x0 && p.x < x1 {
+                next_set = true;
+                self.kit.anchor("tlball:next", Rect::new(p.x - 8.0, p.y - 8.0, 16.0, 16.0));
+            }
             let col = kind_color(n.kind);
             let on = sel.binary_search(&i).is_ok();
             if let (Some(et), Some(ex)) = (n.end_t, n.end_x) {
