@@ -1019,8 +1019,8 @@ impl Kit {
                 draw::grad_v(sq, alpha(BLACK, 0.0), BLACK);
                 hair(sq, HAIR_HI);
                 let p = vec2(sq.x + hsv[1] * sq.w, sq.y + (1.0 - hsv[2]) * sq.h);
-                draw_circle_lines(p.x, p.y, 6.0, 2.0, WHITE);
-                draw_circle_lines(p.x, p.y, 7.5, 1.0, BLACK);
+                draw::aa_ring(p, 6.0, 2.0, WHITE);
+                draw::aa_ring(p, 7.5, 1.0, BLACK);
                 for i in 0..24 {
                     let k0 = i as f32 / 24.0;
                     let (r0, g0, b0) = hsv_to_rgb(k0, 1.0, 1.0);
@@ -1096,8 +1096,8 @@ impl Kit {
                 draw_line(p3.x, p3.y, h2.x, h2.y, 1.0, alpha(TEXT_DIM, 0.7));
                 curve(br, *ease, acc, 2.0);
                 for h in [h1, h2] {
-                    draw_circle(h.x, h.y, 5.0, if matches!(*ease, Ease::Bezier(_)) { WHITE } else { TEXT_FAINT });
-                    draw_circle_lines(h.x, h.y, 6.5, 1.0, acc);
+                    draw::aa_disc(h, 5.0, if matches!(*ease, Ease::Bezier(_)) { WHITE } else { TEXT_FAINT });
+                    draw::aa_ring(h, 6.5, 1.0, acc);
                 }
                 draw::text_t(g, F::Ui, "Drag the handles for a custom curve", br.x + br.w / 2.0, br.y + br.h + 10.0, 11.0, 0.0, TEXT_FAINT, Align::Center);
                 self.pop_ease = Some((*id, *ease));
@@ -1290,15 +1290,14 @@ pub fn checker(r: Rect) {
 
 /// An easing curve drawn in `r` (0..1 both ways, overshoot allowed).
 pub fn curve(r: Rect, e: Ease, col: Color, th: f32) {
-    let n = 32;
-    let pt = |i: usize| {
-        let k = i as f32 / n as f32;
-        vec2(r.x + k * r.w, r.y + r.h - e.apply(k) * r.h)
-    };
-    for i in 0..n {
-        let (a, b) = (pt(i), pt(i + 1));
-        draw_line(a.x, a.y, b.x, b.y, th, col);
-    }
+    let n = 64;
+    let pts: Vec<Vec2> = (0..=n)
+        .map(|i| {
+            let k = i as f32 / n as f32;
+            vec2(r.x + k * r.w, r.y + r.h - e.apply(k) * r.h)
+        })
+        .collect();
+    draw::aa_outline(&pts, th, col, false);
 }
 
 pub fn ease_label(e: Ease) -> String {

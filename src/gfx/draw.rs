@@ -340,7 +340,7 @@ pub fn arc(c: Vec2, r: f32, thick: f32, a0: f32, a1: f32, color: Color, segs: us
     if color.a <= 0.003 || r <= 0.0 {
         return;
     }
-    let segs = segs.max(3);
+    let segs = round_enough(segs, r + thick / 2.0, a1 - a0);
     let mut vertices = Vec::with_capacity((segs + 1) * 2);
     let mut indices = Vec::with_capacity(segs * 6);
     let (ri, ro) = ((r - thick / 2.0).max(0.0), r + thick / 2.0);
@@ -361,7 +361,8 @@ pub fn disc(c: Vec2, r: f32, color: Color, segs: usize) {
     if color.a <= 0.003 || r <= 0.0 {
         return;
     }
-    let pts: Vec<Vec2> = (0..segs.max(3))
+    let segs = round_enough(segs, r, std::f32::consts::TAU);
+    let pts: Vec<Vec2> = (0..segs)
         .map(|i| {
             let a = i as f32 / segs as f32 * std::f32::consts::TAU;
             c + vec2(a.cos(), a.sin()) * r
@@ -574,4 +575,261 @@ pub fn tex_quad(tex: &Texture2D, r: Rect, c: [Color; 4]) {
         Vertex::new(r.x, r.y + r.h, 0.0, 0.0, 1.0, c[3]),
     ];
     draw_mesh(&Mesh { vertices, indices: vec![0, 1, 2, 0, 2, 3], texture: Some(tex.clone()) });
+}
+
+// ====================================================================== anti-aliased shapes
+//
+// Smooth edges without relying on MSAA (the UI layer, offscreen captures and recordings often
+// have none): every shape carries a one-pixel fringe that fades to transparent, and circles get
+// as many segments as their size needs, so they stay round at any size. The pixel size comes
+// from the target being drawn; `Gfx` keeps it current.
+
+thread_local! {
+    static PX: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+/// One physical pixel in the units being drawn (set by `Gfx` whenever its scale changes).
+pub fn set_px(px: f32) {
+    PX.with(|c| c.set(if px.is_finite() && px > 1e-4 { px } else { 1.0 }));
+}
+
+fn px() -> f32 {
+    PX.with(|c| c.get())
+}
+
+fn clear(c: Color) -> Color {
+    Color::new(c.r, c.g, c.b, 0.0)
+}
+
+/// `segs` raised to what a circle of radius `r` needs to look round at the current pixel size.
+/// Fewer than 12 segments is a deliberate polygon (hexagon, octagon) and is kept.
+fn round_enough(segs: usize, r: f32, sweep: f32) -> usize {
+    if segs < 12 {
+        return segs.max(3);
+    }
+    segs.max(arc_segs(r, sweep))
+}
+
+/// Segments for a smooth arc of radius `r` over `sweep` radians: the chord error stays under a
+/// tenth of a pixel.
+fn arc_segs(r: f32, sweep: f32) -> usize {
+    let rp = (r / px()).max(0.5);
+    let full = (std::f32::consts::PI * (5.0 * rp).sqrt()).clamp(16.0, 180.0);
+    ((full * sweep.abs() / std::f32::consts::TAU).ceil() as usize).max(3)
+}
+
+/// A stroke `thick` wide: (colour, half width of the solid core, half width with the fringe).
+/// Strokes thinner than a pixel are drawn a pixel wide and fainter.
+fn stroke(color: Color, thick: f32) -> (Color, f32, f32) {
+    let f = px();
+    let mut col = color;
+    let t = if thick < f {
+        col.a *= (thick / f).max(0.0);
+        f
+    } else {
+        thick
+    };
+    (col, (t - f) * 0.5, (t + f) * 0.5)
+}
+
+/// A filled circle with a smooth edge.
+pub fn aa_disc(c: Vec2, r: f32, color: Color) {
+    if color.a <= 0.003 || r <= 0.0 {
+        return;
+    }
+    let f = px();
+    let mut col = color;
+    if r < f {
+        col.a *= r / f;
+    }
+    let ri = (r - f * 0.5).max(0.0);
+    let ro = r.max(f * 0.5) + f * 0.5;
+    let n = arc_segs(ro, std::f32::consts::TAU);
+    let mut vertices = Vec::with_capacity(2 * n + 1);
+    let mut indices: Vec<u16> = Vec::with_capacity(9 * n);
+    vertices.push(v(c, col));
+    for i in 0..n {
+        let d = Vec2::from_angle(i as f32 / n as f32 * std::f32::consts::TAU);
+        vertices.push(v(c + d * ri, col));
+        vertices.push(v(c + d * ro, clear(col)));
+    }
+    for i in 0..n {
+        let (a, b) = ((1 + 2 * i) as u16, (1 + 2 * ((i + 1) % n)) as u16);
+        indices.extend_from_slice(&[0, a, b, a, a + 1, b + 1, a, b + 1, b]);
+    }
+    draw_mesh(&Mesh { vertices, indices, texture: None });
+}
+
+/// A circle outline `thick` wide (centred on radius `r`) with smooth edges.
+pub fn aa_ring(c: Vec2, r: f32, thick: f32, color: Color) {
+    aa_arc(c, r, thick, 0.0, std::f32::consts::TAU, color);
+}
+
+/// An arc from angle `a0` to `a1` (radians), `thick` wide, with smooth edges.
+pub fn aa_arc(c: Vec2, r: f32, thick: f32, a0: f32, a1: f32, color: Color) {
+    if color.a <= 0.003 || r <= 0.0 || thick <= 0.0 {
+        return;
+    }
+    let (col, hc, ho) = stroke(color, thick);
+    let rs = [(r - ho).max(0.0), (r - hc).max(0.0), r + hc, r + ho];
+    let n = arc_segs(rs[3], a1 - a0);
+    let mut vertices = Vec::with_capacity(4 * (n + 1));
+    let mut indices: Vec<u16> = Vec::with_capacity(18 * n);
+    for i in 0..=n {
+        let d = Vec2::from_angle(a0 + (a1 - a0) * i as f32 / n as f32);
+        for (k, rr) in rs.iter().enumerate() {
+            vertices.push(v(c + d * *rr, if k == 0 || k == 3 { clear(col) } else { col }));
+        }
+    }
+    for i in 0..n {
+        let (a, b) = ((4 * i) as u16, (4 * (i + 1)) as u16);
+        for k in 0..3u16 {
+            indices.extend_from_slice(&[a + k, a + k + 1, b + k + 1, a + k, b + k + 1, b + k]);
+        }
+    }
+    draw_mesh(&Mesh { vertices, indices, texture: None });
+}
+
+/// A line `thick` wide with smooth edges.
+pub fn aa_line(a: Vec2, b: Vec2, thick: f32, color: Color) {
+    aa_outline(&[a, b], thick, color, false);
+}
+
+/// A polyline (closed or open) `thick` wide with mitred joins and smooth edges.
+pub fn aa_outline(points: &[Vec2], thick: f32, color: Color, closed: bool) {
+    if color.a <= 0.003 || thick <= 0.0 {
+        return;
+    }
+    let mut p: Vec<Vec2> = Vec::with_capacity(points.len());
+    for q in points {
+        if p.last().is_none_or(|l: &Vec2| l.distance_squared(*q) > 1e-8) {
+            p.push(*q);
+        }
+    }
+    if closed && p.len() > 2 && p[0].distance_squared(p[p.len() - 1]) <= 1e-8 {
+        p.pop();
+    }
+    let n = p.len();
+    if n < 2 {
+        return;
+    }
+    let (col, hc, ho) = stroke(color, thick);
+    let seg_normal = |i: usize| {
+        let d = (p[(i + 1) % n] - p[i]).normalize_or_zero();
+        vec2(-d.y, d.x)
+    };
+    let offs: Vec<Vec2> = (0..n)
+        .map(|i| {
+            let prev = if i > 0 { Some(seg_normal(i - 1)) } else if closed { Some(seg_normal(n - 1)) } else { None };
+            let next = if i + 1 < n || closed { Some(seg_normal(i)) } else { None };
+            match (prev, next) {
+                (Some(a), Some(b)) => {
+                    let m = (a + b).normalize_or_zero();
+                    let cos = m.dot(b);
+                    // Very sharp turns would make long spikes: fall back to a plain joint.
+                    if cos < 0.25 {
+                        b
+                    } else {
+                        m / cos
+                    }
+                }
+                (Some(a), None) => a,
+                (None, Some(b)) => b,
+                (None, None) => Vec2::ZERO,
+            }
+        })
+        .collect();
+    let count = if closed { n + 1 } else { n };
+    // macroquad batches 10 000 vertices / 5 000 indices per draw: chunk long lines.
+    const CHUNK: usize = 250;
+    let mut start = 0;
+    while start + 1 < count {
+        let end = (start + CHUNK).min(count - 1);
+        let mut vertices = Vec::with_capacity((end - start + 1) * 4);
+        let mut indices: Vec<u16> = Vec::with_capacity((end - start) * 18);
+        for j in start..=end {
+            let (q, m) = (p[j % n], offs[j % n]);
+            vertices.push(v(q + m * ho, clear(col)));
+            vertices.push(v(q + m * hc, col));
+            vertices.push(v(q - m * hc, col));
+            vertices.push(v(q - m * ho, clear(col)));
+        }
+        for s in 0..(end - start) {
+            let (a, b) = ((4 * s) as u16, (4 * (s + 1)) as u16);
+            for k in 0..3u16 {
+                indices.extend_from_slice(&[a + k, a + k + 1, b + k + 1, a + k, b + k + 1, b + k]);
+            }
+        }
+        draw_mesh(&Mesh { vertices, indices, texture: None });
+        start = end;
+    }
+}
+
+/// A filled polygon (convex, or star-shaped around its first point) with smooth edges.
+pub fn aa_poly(points: &[Vec2], color: Color) {
+    let n = points.len();
+    if n < 3 || color.a <= 0.003 {
+        return;
+    }
+    let f = px();
+    let area: f32 = (0..n)
+        .map(|i| {
+            let (a, b) = (points[i], points[(i + 1) % n]);
+            a.x * b.y - b.x * a.y
+        })
+        .sum();
+    let sgn = if area >= 0.0 { 1.0 } else { -1.0 };
+    let out = |i: usize| {
+        let d = (points[(i + 1) % n] - points[i]).normalize_or_zero();
+        vec2(d.y, -d.x) * sgn
+    };
+    let mut vertices = Vec::with_capacity(2 * n);
+    for i in 0..n {
+        let (a, b) = (out((i + n - 1) % n), out(i));
+        let m = (a + b).normalize_or_zero();
+        let cos = m.dot(b);
+        let m = if cos < 0.25 { b } else { m / cos };
+        vertices.push(v(points[i] - m * f * 0.5, color));
+        vertices.push(v(points[i] + m * f * 0.5, clear(color)));
+    }
+    let mut indices: Vec<u16> = Vec::with_capacity((n - 2) * 3 + n * 6);
+    for i in 1..n - 1 {
+        indices.extend_from_slice(&[0, (2 * i) as u16, (2 * (i + 1)) as u16]);
+    }
+    for i in 0..n {
+        let (a, b) = ((2 * i) as u16, (2 * ((i + 1) % n)) as u16);
+        indices.extend_from_slice(&[a, a + 1, b + 1, a, b + 1, b]);
+    }
+    draw_mesh(&Mesh { vertices, indices, texture: None });
+}
+
+/// A diamond (square on its point), `r` from the centre to each corner, with smooth edges.
+pub fn aa_diamond(c: Vec2, r: f32, color: Color) {
+    aa_poly(&[vec2(c.x, c.y - r), vec2(c.x + r, c.y), vec2(c.x, c.y + r), vec2(c.x - r, c.y)], color);
+}
+
+/// A filled band between `top` and `bottom` (same length, left to right), e.g. a waveform,
+/// with per-column colours.
+pub fn band(top: &[Vec2], bottom: &[Vec2], colors: &[Color]) {
+    let n = top.len().min(bottom.len()).min(colors.len());
+    if n < 2 {
+        return;
+    }
+    const CHUNK: usize = 800;
+    let mut start = 0;
+    while start + 1 < n {
+        let end = (start + CHUNK).min(n - 1);
+        let mut vertices = Vec::with_capacity((end - start + 1) * 2);
+        let mut indices: Vec<u16> = Vec::with_capacity((end - start) * 6);
+        for j in start..=end {
+            vertices.push(v(top[j], colors[j]));
+            vertices.push(v(bottom[j], colors[j]));
+        }
+        for s in 0..(end - start) {
+            let (a, b) = ((2 * s) as u16, (2 * (s + 1)) as u16);
+            indices.extend_from_slice(&[a, a + 1, b + 1, a, b + 1, b]);
+        }
+        draw_mesh(&Mesh { vertices, indices, texture: None });
+        start = end;
+    }
 }

@@ -357,19 +357,21 @@ impl Studio {
         draw_rectangle(ox(self.t), overview.y - 2.0, 2.0, overview.h + 4.0, WHITE);
 
         // ---- waveform
+        // One column per physical pixel, drawn as one smooth filled band.
         let mid = wave.y + wave.h / 2.0;
-        let mut px = 0.0;
-        while px < wave.w {
-            let a = xt(wave.x + px).max(0.0);
-            let b = xt(wave.x + px + 2.0).max(0.0);
-            let peak = self.p.song.analysis.peak_range(a, b);
-            let h = peak * (wave.h / 2.0 - 2.0);
-            if h > 0.5 {
-                let played = a < self.t;
-                draw_rectangle(wave.x + px, mid - h, 2.0, h * 2.0, alpha(acc, if played { 0.75 } else { 0.45 }));
-            }
-            px += 2.0;
+        let step = (1.0 / ctx.gfx.scale).max(0.25);
+        let cols = (wave.w / step).ceil() as usize + 1;
+        let (mut top, mut bot, mut cs) = (Vec::with_capacity(cols), Vec::with_capacity(cols), Vec::with_capacity(cols));
+        for i in 0..cols {
+            let x = (wave.x + i as f32 * step).min(wave.x + wave.w);
+            let a = xt(x - step * 0.5).max(0.0);
+            let b = xt(x + step * 0.5).max(0.0);
+            let h = (self.p.song.analysis.peak_range(a, b) * (wave.h / 2.0 - 2.0)).max(step * 0.5);
+            top.push(vec2(x, mid - h));
+            bot.push(vec2(x, mid + h));
+            cs.push(alpha(acc, if a < self.t { 0.75 } else { 0.45 }));
         }
+        draw::band(&top, &bot, &cs);
 
         // ---- onsets
         let hits: Vec<(f64, f32, bool)> = {
@@ -407,7 +409,7 @@ impl Studio {
             for n in self.p.level.notes[gd.index()].iter() {
                 let p = vec2(tx(n.t), ny(n.x));
                 if p.x > x0 - 10.0 && p.x < x1 + 10.0 {
-                    draw_circle_lines(p.x, p.y, 7.0, 1.5, alpha(gd.color(), 0.4));
+                    draw::aa_ring(p, 7.0, 1.5, alpha(gd.color(), 0.4));
                 }
             }
         }
@@ -447,8 +449,8 @@ impl Studio {
                     let tt = n.t + (et - n.t) * k as f64 / steps as f64;
                     vec2(tx(tt), ny(n.slide_x(tt)))
                 }).collect();
-                draw::outline(&pts, 7.0, alpha(col, if on { 0.7 } else { 0.4 }), false);
-                draw_circle(q.x, q.y, 5.0, alpha(col, 0.95));
+                draw::aa_outline(&pts, 7.0, alpha(col, if on { 0.7 } else { 0.4 }), false);
+                draw::aa_disc(q, 5.0, alpha(col, 0.95));
             }
             if p.x < x0 - 14.0 || p.x > x1 + 14.0 {
                 continue;
@@ -456,7 +458,7 @@ impl Studio {
             let size = if n.kind == NoteKind::Chain { 13.0 } else { 19.0 };
             draw_ball(&ctx.gfx, n.kind, p, size, 1.0);
             if on {
-                draw_circle_lines(p.x, p.y, size * 0.72, 2.0, WHITE);
+                draw::aa_ring(p, size * 0.72, 2.0, WHITE);
             }
             // Badges: a custom path, a custom speed.
             if n.from.is_some() || n.curve.is_some() || n.swing.is_some() || n.bank.is_some() || n.arc.is_some() {
@@ -522,7 +524,7 @@ impl Studio {
                                         })
                                         .collect();
                                     if pts.len() > 1 {
-                                        draw::outline(&pts, 1.2, alpha(acc, 0.55), false);
+                                        draw::aa_outline(&pts, 1.2, alpha(acc, 0.55), false);
                                     }
                                 }
                             }
@@ -531,7 +533,7 @@ impl Studio {
                             continue;
                         }
                         let on = matches!(&self.sel, Sel::Key { target, prop: p, idx } if *target == kr.target && p == prop && *idx == k);
-                        draw::diamond(vec2(kx, rr.y + rr.h / 2.0), if on { 7.5 } else { 6.0 }, if on { WHITE } else { acc });
+                        draw::aa_diamond(vec2(kx, rr.y + rr.h / 2.0), if on { 7.5 } else { 6.0 }, if on { WHITE } else { acc });
                     }
                 }
             }
@@ -555,7 +557,7 @@ impl Studio {
             }
             let on = self.sel == Sel::Marker(i);
             draw_rectangle(mx, ruler.y, 1.0, r.y + r.h - ruler.y, alpha(AMBER, if on { 0.6 } else { 0.25 }));
-            draw::poly(&[vec2(mx, ruler.y), vec2(mx + 10.0, ruler.y), vec2(mx + 7.0, ruler.y + 5.0), vec2(mx + 10.0, ruler.y + 10.0), vec2(mx, ruler.y + 10.0)], AMBER);
+            draw::aa_poly(&[vec2(mx, ruler.y), vec2(mx + 10.0, ruler.y), vec2(mx + 7.0, ruler.y + 5.0), vec2(mx + 10.0, ruler.y + 10.0), vec2(mx, ruler.y + 10.0)], AMBER);
             let name = draw::fit(&ctx.gfx, F::UiSemi, &mk.name, 11.0, 0.0, 140.0);
             draw::text_t(&ctx.gfx, F::UiSemi, &name, mx + 13.0, ruler.y + 5.0, 11.0, 0.0, AMBER, Align::Left);
         }
@@ -564,7 +566,7 @@ impl Studio {
         let phx = tx(self.t);
         if phx >= x0 && phx <= x1 {
             draw_rectangle(phx - 1.0, ruler.y, 2.0, r.y + r.h - ruler.y, alpha(WHITE, 0.9));
-            draw::poly(&[vec2(phx - 7.0, ruler.y + RULER_H - 10.0), vec2(phx + 7.0, ruler.y + RULER_H - 10.0), vec2(phx, ruler.y + RULER_H)], WHITE);
+            draw::aa_poly(&[vec2(phx - 7.0, ruler.y + RULER_H - 10.0), vec2(phx + 7.0, ruler.y + RULER_H - 10.0), vec2(phx, ruler.y + RULER_H)], WHITE);
         }
 
         // ---- label column (drawn last: masks anything that scrolled under it)
@@ -1260,7 +1262,7 @@ impl Studio {
             pts.push(vec2(x, vy(v)));
             x += 3.0;
         }
-        draw::outline(&pts, 2.0, acc, false);
+        draw::aa_outline(&pts, 2.0, acc, false);
         let m = ctx.ui.mouse;
         let sel_idx = match &self.sel {
             Sel::Key { idx, .. } => Some(*idx),
@@ -1273,7 +1275,7 @@ impl Studio {
                 continue;
             }
             let on = sel_idx == Some(i);
-            draw::diamond(p, if on { 8.0 } else { 6.5 }, if on { WHITE } else { acc });
+            draw::aa_diamond(p, if on { 8.0 } else { 6.5 }, if on { WHITE } else { acc });
             if (m - p).length() < 9.0 && ctx.ui.pressed && !ctx.ui.consumed {
                 grab = Some(i);
             }

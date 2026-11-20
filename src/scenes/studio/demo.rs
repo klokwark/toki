@@ -263,7 +263,7 @@ impl Studio {
         d.ripples.retain(|(_, t)| d.t - t < 0.5);
         for (p, t) in &d.ripples {
             let k = ((d.t - t) / 0.5) as f32;
-            draw::ring(*p, 6.0 + 26.0 * k, 2.0, alpha(acc, 1.0 - k), 32);
+            draw::aa_ring(*p, 6.0 + 26.0 * k, 2.0, alpha(acc, 1.0 - k));
         }
         // Caption: lower third, over the viewport.
         if let Some((title, sub, t0)) = d.caption {
@@ -297,9 +297,9 @@ impl Studio {
         let pts = [vec2(0.0, 0.0), vec2(0.0, 24.0), vec2(6.0, 18.5), vec2(10.0, 27.5), vec2(14.0, 25.5), vec2(10.0, 17.0), vec2(18.0, 17.0)];
         let shadow: Vec<Vec2> = pts.iter().map(|q| p + *q * s + vec2(2.0, 3.0)).collect();
         let body: Vec<Vec2> = pts.iter().map(|q| p + *q * s).collect();
-        draw::poly(&shadow, alpha(BLACK, 0.45));
-        draw::poly(&body, WHITE);
-        draw::outline(&body, 1.6, BLACK, true);
+        draw::aa_poly(&shadow, alpha(BLACK, 0.45));
+        draw::aa_poly(&body, WHITE);
+        draw::aa_outline(&body, 1.6, BLACK, true);
         if d.down {
             icons::draw(Icon::Hand, p + vec2(22.0, 26.0), 14.0, alpha(acc, 0.9));
         }

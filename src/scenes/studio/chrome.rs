@@ -29,8 +29,8 @@ impl Studio {
         draw_rectangle(r.x, r.y + r.h - 1.0, r.w, 1.0, HAIR);
         // The mark.
         let acc = ctx.stage.accent;
-        draw::disc(vec2(r.x + 18.0, r.y + r.h / 2.0), 7.0, acc, 20);
-        draw::disc(vec2(r.x + 16.0, r.y + r.h / 2.0 - 2.0), 2.4, alpha(WHITE, 0.8), 10);
+        draw::aa_disc(vec2(r.x + 18.0, r.y + r.h / 2.0), 7.0, acc);
+        draw::aa_disc(vec2(r.x + 16.0, r.y + r.h / 2.0 - 2.0), 2.4, alpha(WHITE, 0.8));
         draw::text_t(g, F::UiBold, "STUDIO", r.x + 32.0, r.y + r.h / 2.0 + 1.0, 12.0, 0.3, TEXT, Align::Left);
         let mut x = r.x + 104.0;
         let shot = self.view.shot_menu.take();
@@ -69,7 +69,7 @@ impl Studio {
         let state = if dirty { "Unsaved changes" } else { "Saved" };
         let sw = draw::measure(g, F::Ui, state, 13.0, 0.0);
         draw::text_t(g, F::Ui, state, rx, r.y + r.h / 2.0 + 1.0, 13.0, 0.0, if dirty { AMBER } else { TEXT_FAINT }, Align::Right);
-        draw::disc(vec2(rx - sw - 12.0, r.y + r.h / 2.0), 3.5, if dirty { AMBER } else { MINT }, 12);
+        draw::aa_disc(vec2(rx - sw - 12.0, r.y + r.h / 2.0), 3.5, if dirty { AMBER } else { MINT });
         draw::text_t(g, F::UiSemi, &title, rx - sw - 26.0, r.y + r.h / 2.0 + 1.0, 14.0, 0.02, TEXT, Align::Right);
     }
 

@@ -884,7 +884,8 @@ impl Studio {
             return;
         }
         self.autosave_t = 0.0;
-        if !self.p.dirty() {
+        // The scripted demo's edits are throwaway: never autosave them.
+        if !self.p.dirty() || self.demo.is_some() {
             return;
         }
         let path = autosave_path(&self.p.entry.id);

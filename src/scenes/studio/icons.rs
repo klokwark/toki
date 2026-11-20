@@ -219,7 +219,7 @@ pub fn draw(icon: Icon, c: Vec2, size: f32, color: Color) {
     let o = c - vec2(12.0, 12.0) * s;
     let th = (1.75 * s).max(1.15);
     let pt = |(x, y): (f32, f32)| o + vec2(x, y) * s;
-    let line = |pts: &[Vec2], closed: bool| draw::outline(pts, th, color, closed);
+    let line = |pts: &[Vec2], closed: bool| draw::aa_outline(pts, th, color, closed);
     for op in ops(icon) {
         match op {
             L(p) => {
@@ -232,11 +232,11 @@ pub fn draw(icon: Icon, c: Vec2, size: f32, color: Color) {
             }
             P(p) => {
                 let v: Vec<Vec2> = p.iter().map(|q| pt(*q)).collect();
-                draw::poly(&v, color);
+                draw::aa_poly(&v, color);
             }
-            C(x, y, r) => draw::ring(pt((*x, *y)), r * s, th, color, segs(r * s)),
-            D(x, y, r) => draw::disc(pt((*x, *y)), r * s, color, segs(r * s)),
-            A(x, y, r, a0, a1) => draw::arc(pt((*x, *y)), r * s, th, *a0, *a1, color, segs(r * s)),
+            C(x, y, r) => draw::aa_ring(pt((*x, *y)), r * s, th, color),
+            D(x, y, r) => draw::aa_disc(pt((*x, *y)), r * s, color),
+            A(x, y, r, a0, a1) => draw::aa_arc(pt((*x, *y)), r * s, th, *a0, *a1, color),
             Q(a, b, e) => {
                 let (a, b, e) = (pt(*a), pt(*b), pt(*e));
                 let v: Vec<Vec2> = (0..=16)
@@ -258,8 +258,4 @@ pub fn draw(icon: Icon, c: Vec2, size: f32, color: Color) {
             }
         }
     }
-}
-
-fn segs(r: f32) -> usize {
-    ((r * 2.5) as usize).clamp(12, 48)
 }

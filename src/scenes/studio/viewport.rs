@@ -215,7 +215,8 @@ impl Studio {
         }
         let f = Self::frame_in(Rect::new(r.x, r.y + 34.0, r.w, r.h - 34.0));
         let k = ctx.gfx.fb_h / ctx.gfx.vh;
-        let scale = (k * f.w).min(1920.0) / f.w;
+        // Native resolution (Retina included), up to 2880 px wide.
+        let scale = (k * f.w).min(2880.0) / f.w;
         let px = ((f.w * scale) as u32, (f.h * scale) as u32);
         if let Some(g) = self.view.game.as_mut() {
             self.view.tex = g.studio_render(ctx, px);
@@ -299,7 +300,7 @@ impl Studio {
             let col = kind_color(b.kind);
             if self.view.paths || on {
                 let pts: Vec<Vec2> = b.path.iter().map(|p| to(*p)).collect();
-                draw::outline(&pts, if on { 2.2 } else { 1.2 }, alpha(col, if on { 0.9 } else { 0.35 }), false);
+                draw::aa_outline(&pts, if on { 2.2 } else { 1.2 }, alpha(col, if on { 0.9 } else { 0.35 }), false);
             }
             if self.view.landing {
                 let lp = to(b.land);
@@ -307,7 +308,7 @@ impl Studio {
             }
             if on {
                 let p = to(b.pos);
-                draw_circle_lines(p.x, p.y, (b.r * k + 5.0).max(9.0), 2.0, WHITE);
+                draw::aa_ring(p, (b.r * k + 5.0).max(9.0), 2.0, WHITE);
             }
         }
         // Selected balls that aren't in the air: their whole path, faint.
@@ -315,9 +316,9 @@ impl Studio {
             for &i in sel.iter().filter(|i| !balls.iter().any(|b| b.src == **i)).take(32) {
                 if let Some(b) = g.studio_ball(i) {
                     let pts: Vec<Vec2> = b.path.iter().map(|p| to(*p)).collect();
-                    draw::outline(&pts, 1.6, alpha(kind_color(b.kind), 0.5), false);
+                    draw::aa_outline(&pts, 1.6, alpha(kind_color(b.kind), 0.5), false);
                     let lp = to(b.land);
-                    draw::diamond(lp, 5.0, alpha(kind_color(b.kind), 0.8));
+                    draw::aa_diamond(lp, 5.0, alpha(kind_color(b.kind), 0.8));
                 }
             }
         }
@@ -371,16 +372,16 @@ impl Studio {
         let lane = ld::sample(&self.p.level.doc.lane, ld::LANE_PROPS, "color", self.t).c();
         let lane_col = Color::new(lane[0], lane[1], lane[2], 1.0);
         let pts = [Self::lane_proj(f, -RAIL, 0.0, 0.0).0, Self::lane_proj(f, RAIL, 0.0, 0.0).0, Self::lane_proj(f, RAIL, 0.0, LEN).0, Self::lane_proj(f, -RAIL, 0.0, LEN).0];
-        draw::poly(&pts, alpha(BG1, 0.85));
+        draw::aa_poly(&pts, alpha(BG1, 0.85));
         for k in 0..=8 {
             let z = LEN * k as f32 / 8.0;
             let (a, _) = Self::lane_proj(f, -RAIL, 0.0, z);
             let (b, _) = Self::lane_proj(f, RAIL, 0.0, z);
-            draw_line(a.x, a.y, b.x, b.y, 1.0, alpha(lane_col, 0.08));
+            draw::aa_line(a, b, 1.0, alpha(lane_col, 0.08));
         }
-        draw_line(pts[0].x, pts[0].y, pts[3].x, pts[3].y, 2.0, alpha(lane_col, 0.7));
-        draw_line(pts[1].x, pts[1].y, pts[2].x, pts[2].y, 2.0, alpha(lane_col, 0.7));
-        draw_line(pts[3].x, pts[3].y, pts[2].x, pts[2].y, 2.0, alpha(lane_col, 0.35));
+        draw::aa_line(vec2(pts[0].x, pts[0].y), vec2(pts[3].x, pts[3].y), 2.0, alpha(lane_col, 0.7));
+        draw::aa_line(vec2(pts[1].x, pts[1].y), vec2(pts[2].x, pts[2].y), 2.0, alpha(lane_col, 0.7));
+        draw::aa_line(vec2(pts[3].x, pts[3].y), vec2(pts[2].x, pts[2].y), 2.0, alpha(lane_col, 0.35));
         // Balls in the air + paths.
         let sel = self.sel_notes();
         let approach = self.approach();
@@ -399,7 +400,7 @@ impl Studio {
                     let q = k as f32 / 24.0;
                     Self::lane_proj(f, fx(n, &fl[i], q), fy(n, &fl[i], q), (1.0 - q) * LEN).0
                 }).collect();
-                draw::outline(&path, if selected { 2.0 } else { 1.2 }, alpha(kind_color(n.kind), if selected { 0.85 } else { 0.28 }), false);
+                draw::aa_outline(&path, if selected { 2.0 } else { 1.2 }, alpha(kind_color(n.kind), if selected { 0.85 } else { 0.28 }), false);
             }
             if self.view.landing && (0.0..=1.0).contains(&p) {
                 let (lp, s) = Self::lane_proj(f, n.x, 0.0, 0.0);
@@ -412,7 +413,7 @@ impl Studio {
             let size = 34.0 * s * f.h / 700.0;
             draw_ball(g, n.kind, bp, size, 1.0);
             if selected {
-                draw_circle_lines(bp.x, bp.y, size * 0.7, 2.0, WHITE);
+                draw::aa_ring(bp, size * 0.7, 2.0, WHITE);
             }
             marks.push((i, bp, size * 0.6));
         }
@@ -477,8 +478,8 @@ impl Studio {
                 Handle::Arc => (MINT, "LOB", vec2(12.0, -12.0)),
             };
             let hot = (m - *p).length() < 10.0;
-            draw::diamond(*p, if hot { 9.5 } else { 7.5 }, col);
-            draw::diamond(*p, 3.0, BG0);
+            draw::aa_diamond(*p, if hot { 9.5 } else { 7.5 }, col);
+            draw::aa_diamond(*p, 3.0, BG0);
             // A tag with a dark plate, on its own side so close handles don't collide.
             let w = draw::measure(&ctx.gfx, F::UiBold, label, 10.0, 0.2) + 10.0;
             let tag = Rect::new(if side.x < 0.0 { p.x + side.x - w } else { p.x + side.x }, p.y + side.y - 8.0, w, 16.0);
@@ -752,7 +753,7 @@ impl Studio {
                     let q = k as f32 / 32.0;
                     vec2(xs(fx(n, &fl[i], q)), zy((1.0 - q) * LEN))
                 }).collect();
-                draw::outline(&path, if selected { 2.5 } else { 1.4 }, alpha(kind_color(n.kind), if selected { 0.9 } else { 0.35 }), false);
+                draw::aa_outline(&path, if selected { 2.5 } else { 1.4 }, alpha(kind_color(n.kind), if selected { 0.9 } else { 0.35 }), false);
             }
             if !(-0.05..=1.02).contains(&p) {
                 continue;
@@ -760,7 +761,7 @@ impl Studio {
             let bp = vec2(xs(fx(n, &fl[i], p)), zy((1.0 - p) * LEN));
             draw_ball(g, n.kind, bp, 22.0, 1.0);
             if selected {
-                draw_circle_lines(bp.x, bp.y, 15.0, 2.0, WHITE);
+                draw::aa_ring(bp, 15.0, 2.0, WHITE);
             }
             marks.push((i, bp, 13.0));
             if self.view.landing {
@@ -813,7 +814,7 @@ impl Studio {
                     let q = k as f32 / 32.0;
                     vec2(zx((1.0 - q) * LEN), ground - fy(n, &fl[i], q) * hs)
                 }).collect();
-                draw::outline(&path, if selected { 2.5 } else { 1.2 }, alpha(kind_color(n.kind), if selected { 0.9 } else { 0.3 }), false);
+                draw::aa_outline(&path, if selected { 2.5 } else { 1.2 }, alpha(kind_color(n.kind), if selected { 0.9 } else { 0.3 }), false);
             }
             if !(-0.05..=1.02).contains(&p) {
                 continue;
@@ -824,7 +825,7 @@ impl Studio {
                 self.kit.anchor("vball:sel", Rect::new(bp.x - 10.0, bp.y - 10.0, 20.0, 20.0));
             }
             if selected {
-                draw_circle_lines(bp.x, bp.y, 14.0, 2.0, WHITE);
+                draw::aa_ring(bp, 14.0, 2.0, WHITE);
             }
             if (m - bp).length() < 12.0 {
                 hit = Some(i);
@@ -836,7 +837,7 @@ impl Studio {
             let n = &notes[sel[0]];
             let hp = vec2(zx(0.5 * LEN), ground - fy(n, &fl[sel[0]], 0.5) * hs);
             self.kit.anchor("handle:LOB", Rect::new(hp.x - 8.0, hp.y - 8.0, 16.0, 16.0));
-            draw::diamond(hp, if (m - hp).length() < 10.0 { 9.0 } else { 7.0 }, MINT);
+            draw::aa_diamond(hp, if (m - hp).length() < 10.0 { 9.0 } else { 7.0 }, MINT);
             draw::text_t(g, F::UiBold, "LOB", hp.x + 12.0, hp.y - 10.0, 10.0, 0.2, MINT, Align::Left);
             lob = Some((sel[0], hp));
         }
@@ -933,16 +934,16 @@ impl Studio {
             if selected {
                 self.kit.anchor("gizmo:center", Rect::new(center.x - 6.0, center.y - 6.0, 12.0, 12.0));
                 self.kit.anchor("gizmo:corner2", Rect::new(corners[2].x - 5.0, corners[2].y - 5.0, 10.0, 10.0));
-                draw::outline(&corners, 1.5, ctx.stage.accent, true);
+                draw::aa_outline(&corners, 1.5, ctx.stage.accent, true);
                 for p in corners {
                     draw_rectangle(p.x - 4.0, p.y - 4.0, 8.0, 8.0, WHITE);
                     draw_rectangle_lines(p.x - 4.0, p.y - 4.0, 8.0, 8.0, 1.0, ctx.stage.accent);
                 }
                 let top = rotp(vec2(0.0, -half.y - 26.0));
                 let mid = rotp(vec2(0.0, -half.y));
-                draw_line(mid.x, mid.y, top.x, top.y, 1.0, ctx.stage.accent);
-                draw_circle(top.x, top.y, 5.0, ctx.stage.accent);
-                draw_circle(center.x, center.y, 3.0, WHITE);
+                draw::aa_line(mid, top, 1.0, ctx.stage.accent);
+                draw::aa_disc(top, 5.0, ctx.stage.accent);
+                draw::aa_disc(center, 3.0, WHITE);
                 // Start drags.
                 if ctx.ui.pressed && !ctx.ui.consumed && f.contains(m) {
                     if (m - top).length() < 9.0 {
@@ -961,7 +962,7 @@ impl Studio {
                 }
             } else {
                 if inside {
-                    draw::outline(&corners, 1.0, alpha(ctx.stage.accent, 0.45), true);
+                    draw::aa_outline(&corners, 1.0, alpha(ctx.stage.accent, 0.45), true);
                     draw::text_t(&ctx.gfx, F::UiBold, &Target::Layer(l.id.clone()).label(&self.p), corners[0].x, corners[0].y - 8.0, 10.0, 0.2, alpha(TEXT, 0.8), Align::Left);
                 }
                 if inside && ctx.ui.pressed && !ctx.ui.consumed && kit::alt() {

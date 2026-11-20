@@ -549,6 +549,7 @@ impl Gfx {
             }
         }
         self.scale = self.targets.h as f32 / self.vh;
+        draw::set_px(1.0 / self.scale);
     }
 
     /// Convert window (logical) mouse coordinates to virtual coordinates.
@@ -671,6 +672,7 @@ impl Gfx {
         self.update_dims();
         self.ui_pass = false;
         self.scale = self.targets.h as f32 / self.vh;
+        draw::set_px(1.0 / self.scale);
         set_camera(&self.scene_cam());
         clear_background(BLACK);
     }
@@ -680,6 +682,7 @@ impl Gfx {
         gl_use_default_material();
         self.ui_pass = true;
         self.scale = self.fb_h / self.vh;
+        draw::set_px(1.0 / self.scale);
         set_camera(&self.ui_cam());
     }
 
@@ -833,6 +836,7 @@ impl Gfx {
         self.portrait = false;
         self.mobile_ui = false;
         self.scale = self.targets.h as f32 / self.vh;
+        draw::set_px(1.0 / self.scale);
         self.post = PostFx::default();
         self.shake = Vec2::ZERO;
         self.cam_zoom = 1.0;
@@ -856,6 +860,7 @@ impl Gfx {
         (self.vw, self.vh, self.scale, self.fb_w, self.fb_h, self.ui_pass) = (s.vw, s.vh, s.scale, s.fb_w, s.fb_h, s.ui_pass);
         (self.post, self.shake, self.cam_zoom, self.cam_rot, self.cam_flip) = (s.post, s.shake, s.cam_zoom, s.cam_rot, s.cam_flip);
         (self.capture, self.portrait, self.mobile_ui) = (s.capture, s.portrait, s.mobile_ui);
+        draw::set_px(1.0 / self.scale);
         self.resume_scene();
         tex
     }

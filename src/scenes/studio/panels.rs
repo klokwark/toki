@@ -348,7 +348,7 @@ impl Studio {
                     let label = format!("{}{}", &label[..1], label[1..].to_lowercase());
                     let (cl, _) = list_row(&mut ctx.ui, &ctx.gfx, r, Some(icon), &label, if animated { "animated" } else { sub }, on, acc);
                     if animated {
-                        draw::diamond(vec2(r.x + r.w - 72.0, r.y + r.h / 2.0), 3.5, acc);
+                        draw::aa_diamond(vec2(r.x + r.w - 72.0, r.y + r.h / 2.0), 3.5, acc);
                     }
                     if cl {
                         self.sel = Sel::Target(t);
@@ -1069,7 +1069,7 @@ impl Studio {
                     vec2(xs(viewport::fx(&n, fj, p)), ys(p))
                 })
                 .collect();
-            draw::outline(&pts, 2.0, alpha(kind_color(n.kind), 0.85), false);
+            draw::aa_outline(&pts, 2.0, alpha(kind_color(n.kind), 0.85), false);
             draw_ball(&ctx.gfx, n.kind, *pts.last().unwrap_or(&vec2(0.0, 0.0)), 12.0, 1.0);
         }
         draw::text_t(&ctx.gfx, F::UiBold, "FAR WALL", r.x + 8.0, r.y + 12.0, 9.0, 0.2, TEXT_FAINT, Align::Left);
@@ -1227,7 +1227,7 @@ impl Studio {
         let over = ctx.ui.hover(kr);
         let p = vec2(kr.x + 11.0, kr.y + kr.h / 2.0);
         if key_here.is_some() {
-            draw::diamond(p, 7.0, if selected_key { WHITE } else { acc });
+            draw::aa_diamond(p, 7.0, if selected_key { WHITE } else { acc });
         } else {
             draw::diamond_line(p, 6.5, 1.5, alpha(if animated { acc } else { TEXT_FAINT }, if over { 1.0 } else { 0.6 }));
         }
