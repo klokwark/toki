@@ -216,6 +216,11 @@ impl Col {
     pub(super) fn gap(&mut self, h: f32) {
         self.y += h;
     }
+    /// The rect `next` would give, without taking it.
+    pub(super) fn peek(&self, h: f32) -> Option<Rect> {
+        let r = Rect::new(self.x, self.y, self.w, h);
+        (r.y >= self.top && r.y + r.h <= self.bottom).then_some(r)
+    }
 }
 
 thread_local! {
@@ -1130,6 +1135,9 @@ impl Studio {
         }
         match l.kind {
             LayerKind::Text => {
+                if let Some(r) = c.peek(ROW) {
+                    self.kit.anchor("layer_text", r);
+                }
                 if let Some(text) = self.text_row(ctx, c, &format!("ly_text{id}"), "Text", &l.text, "{lyric} {word} {title} {artist}") {
                     if let Some(m) = self.p.level.doc.layer_mut(id) {
                         m.text = text;
