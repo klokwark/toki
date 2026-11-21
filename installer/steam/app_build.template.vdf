@@ -1,0 +1,27 @@
+// Steam build script for Toki (Windows depot). scripts/windows/package.ps1 -Channel steam fills
+// in @APPID@ / @DEPOTID@ / @DESC@ and writes it to dist\steam\scripts\app_build.vdf, next to
+// the content folder it uploads (dist\steam\content\windows). Upload with steamcmd:
+//   steamcmd +login <steam account> +run_app_build "<repo>\dist\steam\scripts\app_build.vdf" +quit
+// Then Steamworks -> SteamPipe -> Builds: set the build live on a branch.
+"AppBuild"
+{
+	"AppID" "@APPID@"
+	"Desc" "@DESC@"
+	"ContentRoot" "..\content\"
+	"BuildOutput" "..\output\"
+	// "SetLive" "beta"    // uncomment to push straight to a (non-default) branch
+
+	"Depots"
+	{
+		"@DEPOTID@"
+		{
+			"FileMapping"
+			{
+				"LocalPath" "windows\*"
+				"DepotPath" "."
+				"Recursive" "1"
+			}
+			"FileExclusion" "*.pdb"
+		}
+	}
+}

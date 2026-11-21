@@ -55,6 +55,7 @@ Level packages need the level key at build time: `TOKI_LEVEL_KEYS=<kid>:<base64>
   The DMG is built locally because song audio is git-ignored (CI release builds ship without music).
 - **Linux:** `sudo apt install libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libxkbcommon-dev libgtk-3-dev libdbus-1-dev`
 - **Windows:** builds out of the box with the MSVC toolchain.
+  Installer, portable zip, Steam depot and Microsoft Store package: `scripts\windows\package.ps1 -Channel all` ([docs/WINDOWS_DISTRIBUTION.md](docs/WINDOWS_DISTRIBUTION.md), also how to get rid of the SmartScreen warning without paying).
 
 Releases: Actions → release → Run workflow (sets the version, builds `Toki.dmg` + `Toki.exe`, publishes a GitHub Release that tokigame.com serves to the game's self-updater). Test builds: Actions → build → Run workflow. Details: [RELEASING.md](RELEASING.md).
 

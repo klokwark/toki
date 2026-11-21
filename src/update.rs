@@ -10,7 +10,7 @@
 //!    running exe (→ `Toki.exe.old`), start it with the same arguments, quit. Leftovers are
 //!    deleted on the next start.
 //!
-//! Steam / itch.io / dev builds never self-update. Network errors are silent; nothing blocks a
+//! Steam / Microsoft Store / itch.io / dev builds never self-update. Network errors are silent; nothing blocks a
 //! frame; nothing happens during a song.
 
 use std::path::{Path, PathBuf};
@@ -126,8 +126,18 @@ pub fn disabled_reason() -> Option<&'static str> {
         return Some("updates via Steam");
     }
     let exe = std::env::current_exe().ok();
-    if exe.as_ref().and_then(|e| e.parent()).map(|d| d.join("steam_appid.txt").exists()).unwrap_or(false) {
+    let exe_dir = exe.as_ref().and_then(|e| e.parent());
+    if exe_dir.map(|d| d.join("steam_appid.txt").exists()).unwrap_or(false) {
         return Some("updates via Steam");
+    }
+    // Store / Steam packages (scripts/windows/package.ps1) put a distribution.txt next to the
+    // exe, so a copy started straight from its folder still leaves updates to the store.
+    if let Some(why) = exe_dir.and_then(|d| std::fs::read_to_string(d.join("distribution.txt")).ok()).and_then(|t| distribution_reason(&t)) {
+        return Some(why);
+    }
+    // MSIX packages (Microsoft Store) are installed read-only under ...\WindowsApps\.
+    if cfg!(target_os = "windows") && exe.as_ref().is_some_and(|e| e.to_string_lossy().to_ascii_lowercase().contains("\\windowsapps\\")) {
+        return Some("updates via the Microsoft Store");
     }
     if cfg!(target_os = "macos") && running_bundle().is_none() {
         return Some("dev build — not running from Toki.app");
@@ -136,6 +146,17 @@ pub fn disabled_reason() -> Option<&'static str> {
         return Some("updates via itch");
     }
     None
+}
+
+/// The store named in a `distribution.txt` next to the exe ("steam", "msstore", "itch"); a
+/// direct download has no such file, and an unknown name changes nothing.
+fn distribution_reason(text: &str) -> Option<&'static str> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "steam" => Some("updates via Steam"),
+        "msstore" | "microsoft-store" => Some("updates via the Microsoft Store"),
+        "itch" => Some("updates via itch"),
+        _ => None,
+    }
 }
 
 /// macOS: …/Toki.app (from …/Toki.app/Contents/MacOS/<bin>).
@@ -595,6 +616,15 @@ mod tests {
         assert!(Version::parse("x.y.z").is_none());
         assert!(Version::parse("1.2.3.4").is_none());
         assert!(Version::parse(current_version()).is_some());
+    }
+
+    #[test]
+    fn distribution_file() {
+        assert_eq!(distribution_reason("steam\r\n"), Some("updates via Steam"));
+        assert_eq!(distribution_reason(" MSStore "), Some("updates via the Microsoft Store"));
+        assert_eq!(distribution_reason("itch"), Some("updates via itch"));
+        assert_eq!(distribution_reason("direct"), None);
+        assert_eq!(distribution_reason(""), None);
     }
 
     const SHA: &str = "a2546cad00000000000000000000000000000000000000000000000000000000";

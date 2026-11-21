@@ -4,6 +4,9 @@ Nothing runs on GitHub by itself while you develop.
 
 - **Test build:** Actions → **build** → Run workflow → artifacts `Toki-macOS` (Toki.dmg) and
   `Toki-Windows` (Toki.exe).
+- **Windows installer:** every release run also uploads `Toki-Setup-<version>.exe` and a portable
+  zip as the artifact `windows-installer-<version>-files` (not attached to the release). Locally:
+  `scripts\windows\package.ps1` ([docs/WINDOWS_DISTRIBUTION.md](docs/WINDOWS_DISTRIBUTION.md)).
 - **Release:** Actions → **release** → Run workflow. Type the version (e.g. `0.1.3`) or leave it
   empty to use the one in `Cargo.toml`. The workflow sets `Cargo.toml` to that version before
   building (so the game knows its own version), builds both platforms and publishes a GitHub
@@ -88,6 +91,9 @@ itself don't trigger those prompts again.
 then the bundle with the hardened runtime and a secure timestamp (no entitlements: the game needs
 none), notarizes with `xcrun notarytool submit --wait`, staples, and puts the app into `Toki.dmg`
 (signed, notarized and stapled too).
+
+Free ways around the Windows warning (Steam, the Microsoft Store, Microsoft's file submission) and
+the styled installer: [docs/WINDOWS_DISTRIBUTION.md](docs/WINDOWS_DISTRIBUTION.md).
 
 ### Optional — Windows code signing, one of the two
 

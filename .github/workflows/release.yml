@@ -199,6 +199,49 @@ jobs:
             dist/release/Toki.exe
             dist/release/windows-signed.txt
 
+      # --- the styled installer + a portable zip of the same (signed) Toki.exe ---
+      # Uploaded as a workflow artifact, NOT as release assets: tokigame.com's self-updater
+      # reads this release's Toki.exe (docs/WINDOWS_DISTRIBUTION.md).
+      - name: Install Inno Setup 6.7.4
+        shell: pwsh
+        run: |
+          $is = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $is
+          $sha = (Get-FileHash $is -Algorithm SHA256).Hash
+          if ($sha -ne 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C') { throw "Inno Setup download has an unexpected SHA-256: $sha" }
+          Start-Process -FilePath $is -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', '/DIR=C:\InnoSetup' -Wait
+          if (-not (Test-Path 'C:\InnoSetup\ISCC.exe')) { throw 'Inno Setup did not install' }
+      - name: Installer + portable zip
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $sign = if ($env:HAS_AZURE -ne 'true' -and $env:HAS_PFX -eq 'true') { 'pfx' } else { 'none' }
+          ./scripts/windows/package.ps1 -Channel installer,portable -Exe dist/windows/Toki.exe -Sign $sign
+      - name: Sign the installer (Azure Trusted Signing)
+        if: env.HAS_AZURE == 'true'
+        uses: azure/trusted-signing-action@v0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
+          files-folder: dist/packages
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          # Doesn't end in "-<version>", so the publish job's download pattern skips it.
+          name: windows-installer-${{ needs.meta.outputs.version }}-files
+          path: |
+            dist/packages/Toki-Setup-*.exe
+            dist/packages/Toki-*-windows-portable.zip
+
   publish:
     needs: [meta, macos, windows]
     runs-on: ubuntu-latest

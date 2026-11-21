@@ -1,0 +1,202 @@
+<!doctype html>
+<!--
+  Artwork for the Windows installer (installer/windows/toki.iss). One page, three scenes:
+    art.html?scene=back   the wizard background, 596x432 CSS px (Inno's 100% DPI area, 497:360)
+    art.html?scene=side   the Welcome / Finish panel, 202x386 CSS px (164:314)
+    art.html?scene=small  the corner icon on inner pages, 58x58 CSS px, transparent
+    art.html?scene=icon   the app icon filling any square viewport (MSIX logos), transparent
+    art.html?scene=wide   the MSIX wide tile, 310x150 CSS px
+  render.js screenshots each scene at several device scale factors for crisp HiDPI.
+  Text is drawn over the background by Setup in white (forced dark style), so the background
+  stays dark and quiet where the text goes (top-left) and puts the stage action bottom-right.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Kanit"; font-weight: 900; font-style: italic; src: url("../../../assets/fonts/Kanit-BlackItalic.ttf"); }
+  @font-face { font-family: "Chakra Petch"; font-weight: 700; src: url("../../../assets/fonts/ChakraPetch-Bold.ttf"); }
+  @font-face { font-family: "Chakra Petch"; font-weight: 600; src: url("../../../assets/fonts/ChakraPetch-SemiBold.ttf"); }
+
+  :root {
+    --bg0: #07060f; --bg1: #120c2a; --deep: #24103f;
+    --pink: #ff4fd8; --violet: #7c4dff; --ink: #f2f0ff; --dim: #8f88c2; --lilac: #d9ccff;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { background: transparent; overflow: hidden; }
+  .scene { position: relative; overflow: hidden; display: none; }
+  body[data-scene="back"] #back,
+  body[data-scene="side"] #side,
+  body[data-scene="small"] #small,
+  body[data-scene="icon"] #icon,
+  body[data-scene="wide"] #wide { display: block; }
+
+  /* ---------- shared bits ---------- */
+  .hatch { position: absolute; inset: 0; background: repeating-linear-gradient(135deg, rgba(255,255,255,0.022) 0 1px, transparent 1px 9px); }
+  .beam {
+    position: absolute; transform-origin: 50% 0; mix-blend-mode: screen; filter: blur(3px);
+    background: linear-gradient(180deg, rgba(255,255,255,0.16), rgba(217,204,255,0.05) 55%, rgba(217,204,255,0) 82%);
+    clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%);
+  }
+  .spark { position: absolute; fill: #fff; filter: drop-shadow(0 0 4px rgba(255,255,255,0.8)); }
+
+  /* ---------- back: 596 x 432 ---------- */
+  #back {
+    width: 596px; height: 432px;
+    background:
+      radial-gradient(420px 300px at 88% 0%, rgba(59,24,115,0.85) 0%, rgba(59,24,115,0) 70%),
+      radial-gradient(520px 220px at 78% 104%, rgba(110,24,110,0.75) 0%, rgba(74,20,80,0) 72%),
+      linear-gradient(180deg, #0f0a22 0%, var(--bg0) 58%, #0b0716 100%);
+  }
+  #back .b1 { left: 470px; top: -60px; width: 150px; height: 560px; transform: rotate(26deg); opacity: .55; }
+  #back .b2 { left: 330px; top: -60px; width: 120px; height: 560px; transform: rotate(9deg); opacity: .25;
+              background: linear-gradient(180deg, rgba(255,79,216,0.30), rgba(255,79,216,0) 70%); }
+  #back .vig { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(7,6,15,0.55) 0%, rgba(7,6,15,0) 55%); }
+
+  /* ---------- side: 202 x 386 ---------- */
+  #side {
+    width: 202px; height: 386px;
+    background:
+      radial-gradient(260px 200px at 50% 0%, #3b1873 0%, rgba(59,24,115,0) 72%),
+      radial-gradient(240px 160px at 50% 100%, #5a1660 0%, rgba(74,20,80,0) 72%),
+      linear-gradient(180deg, var(--bg1) 0%, var(--bg0) 60%, #0b0716 100%);
+  }
+  #side .b1 { left: -20px; top: -40px; width: 90px; height: 420px; transform: rotate(-16deg); opacity: .7; }
+  #side .b2 { left: 130px; top: -40px; width: 90px; height: 420px; transform: rotate(16deg); opacity: .7; }
+  #side .logo { position: absolute; left: 14px; top: 34px; width: 174px; filter: drop-shadow(0 8px 14px rgba(124,77,255,0.5)); }
+  #side .chip {
+    position: absolute; left: 50%; top: 116px; transform: translateX(-50%) skewX(-14deg);
+    padding: 3px 12px 4px; border-radius: 3px; white-space: nowrap;
+    background: linear-gradient(90deg, var(--pink) 0%, #c04df0 55%, var(--violet) 100%);
+    box-shadow: 0 0 0 1.5px rgba(255,255,255,0.9), 0 0 18px rgba(255,79,216,0.5), 5px 5px 0 var(--deep);
+  }
+  #side .chip span { display: block; transform: skewX(14deg); font: italic 900 15px/1 "Kanit"; letter-spacing: .04em; color: #fff; }
+  #side .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: linear-gradient(180deg, rgba(7,6,15,0), rgba(7,6,15,0.85)); }
+  #side .made {
+    position: absolute; left: 0; right: 0; bottom: 14px; text-align: center;
+    font: 600 7.5px/1.5 "Chakra Petch"; letter-spacing: .3em; color: var(--dim);
+  }
+  #side .made b { display: block; font-weight: 700; color: var(--lilac); letter-spacing: .26em; font-size: 8.5px; }
+  #side .edge { position: absolute; right: 0; top: 0; bottom: 0; width: 1px; background: linear-gradient(180deg, rgba(255,79,216,0), rgba(255,79,216,.7), rgba(255,79,216,0)); }
+
+  /* ---------- small: 58 x 58, transparent ---------- */
+  #small { width: 58px; height: 58px; }
+  #small img { width: 58px; height: 58px; display: block; }
+
+  /* ---------- icon: any square, transparent ---------- */
+  #icon { width: 100vw; height: 100vh; }
+  #icon img { width: 100%; height: 100%; display: block; }
+
+  /* ---------- wide tile: 310 x 150 ---------- */
+  #wide {
+    width: 310px; height: 150px;
+    background:
+      radial-gradient(260px 120px at 50% 0%, #3b1873 0%, rgba(59,24,115,0) 75%),
+      linear-gradient(180deg, var(--bg1) 0%, var(--bg0) 100%);
+  }
+  #wide .logo { position: absolute; left: 50%; top: 50%; width: 200px; transform: translate(-50%, -54%); filter: drop-shadow(0 6px 10px rgba(124,77,255,0.5)); }
+</style>
+</head>
+<body>
+
+<!-- ===================== background ===================== -->
+<div class="scene" id="back">
+  <div class="beam b1"></div><div class="beam b2"></div>
+  <svg width="596" height="432" viewBox="0 0 596 432" style="position:absolute;left:0;top:0">
+    <defs>
+      <linearGradient id="bLane" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#7c4dff" stop-opacity="0.03"/><stop offset="1" stop-color="#ff4fd8" stop-opacity="0.16"/>
+      </linearGradient>
+      <linearGradient id="bEdge" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ff4fd8" stop-opacity="0.12"/><stop offset="1" stop-color="#ff4fd8" stop-opacity="0.75"/>
+      </linearGradient>
+      <linearGradient id="bTrail" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#ff4fd8" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity="0.8"/>
+      </linearGradient>
+      <radialGradient id="bBall"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#ffd9f6"/><stop offset="1" stop-color="#ff4fd8" stop-opacity="0"/></radialGradient>
+      <linearGradient id="bPad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff4fd8"/><stop offset=".6" stop-color="#fff"/></linearGradient>
+      <filter id="bGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+    </defs>
+    <!-- horizon -->
+    <rect x="250" y="300" width="346" height="1" fill="#ff8fe6" opacity=".35"/>
+    <ellipse cx="470" cy="301" rx="160" ry="8" fill="#ff4fd8" opacity=".25" filter="url(#bGlow)"/>
+    <!-- lane -->
+    <polygon points="420,301 520,301 650,432 290,432" fill="url(#bLane)"/>
+    <polyline points="420,301 290,432" stroke="url(#bEdge)" stroke-width="1.5" fill="none"/>
+    <polyline points="520,301 650,432" stroke="url(#bEdge)" stroke-width="1.5" fill="none"/>
+    <g stroke="#d9ccff" stroke-opacity=".10" stroke-width="1">
+      <line x1="445" y1="301" x2="380" y2="432"/><line x1="470" y1="301" x2="470" y2="432"/><line x1="495" y1="301" x2="560" y2="432"/>
+      <line x1="400" y1="322" x2="542" y2="322"/><line x1="372" y1="350" x2="571" y2="350"/><line x1="330" y1="392" x2="610" y2="392"/>
+    </g>
+    <!-- a ball streaking onto the paddle -->
+    <path d="M560 170 Q530 320 500 405" stroke="url(#bTrail)" stroke-width="2.5" fill="none" opacity=".6"/>
+    <circle cx="500" cy="405" r="11" fill="url(#bBall)" opacity=".9"/>
+    <circle cx="500" cy="405" r="4.5" fill="#fff"/>
+    <rect x="455" y="417" width="92" height="6" rx="2" fill="url(#bPad)" filter="url(#bGlow)" opacity=".8"/>
+    <rect x="455" y="417" width="92" height="6" rx="2" fill="url(#bPad)"/>
+  </svg>
+  <div class="hatch"></div>
+  <div class="vig"></div>
+  <svg class="spark" style="left:548px;top:44px;opacity:.7" width="12" height="12" viewBox="0 0 70 70"><path d="M35 0 L44 26 L70 35 L44 44 L35 70 L26 44 L0 35 L26 26 Z"/></svg>
+  <svg class="spark" style="left:388px;top:250px;opacity:.45" width="7" height="7" viewBox="0 0 70 70"><path d="M35 0 L44 26 L70 35 L44 44 L35 70 L26 44 L0 35 L26 26 Z"/></svg>
+</div>
+
+<!-- ===================== side panel ===================== -->
+<div class="scene" id="side">
+  <div class="beam b1"></div><div class="beam b2"></div>
+  <svg width="202" height="386" viewBox="0 0 202 386" style="position:absolute;left:0;top:0">
+    <defs>
+      <linearGradient id="sLane" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#7c4dff" stop-opacity="0.05"/><stop offset="1" stop-color="#ff4fd8" stop-opacity="0.24"/>
+      </linearGradient>
+      <linearGradient id="sEdge" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ff4fd8" stop-opacity="0.2"/><stop offset="1" stop-color="#ff4fd8" stop-opacity="0.95"/>
+      </linearGradient>
+      <linearGradient id="sTrail" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#ff4fd8" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity="0.9"/>
+      </linearGradient>
+      <radialGradient id="sBall"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#ffd9f6"/><stop offset="1" stop-color="#ff4fd8" stop-opacity="0"/></radialGradient>
+      <linearGradient id="sPad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff4fd8"/><stop offset=".55" stop-color="#fff"/></linearGradient>
+      <filter id="sGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
+    </defs>
+    <g transform="translate(0,-34)">
+    <rect x="0" y="232" width="202" height="1" fill="#ff8fe6" opacity=".55"/>
+    <ellipse cx="101" cy="233" rx="80" ry="6" fill="#ff4fd8" opacity=".35" filter="url(#sGlow)"/>
+    <polygon points="76,233 126,233 239,430 -37,430" fill="url(#sLane)"/>
+    <polyline points="76,233 -37,430" stroke="url(#sEdge)" stroke-width="1.5" fill="none"/>
+    <polyline points="126,233 239,430" stroke="url(#sEdge)" stroke-width="1.5" fill="none"/>
+    <g stroke="#d9ccff" stroke-opacity=".16" stroke-width="0.8">
+      <line x1="93" y1="233" x2="53" y2="430"/><line x1="109" y1="233" x2="149" y2="430"/><line x1="0" y1="380" x2="202" y2="380"/>
+      <line x1="62" y1="256" x2="140" y2="256"/><line x1="46" y1="284" x2="156" y2="284"/><line x1="22" y1="326" x2="180" y2="326"/>
+    </g>
+    <path d="M150 150 Q132 270 112 334" stroke="url(#sTrail)" stroke-width="2.5" fill="none" opacity=".75"/>
+    <path d="M44 170 Q64 260 84 318" stroke="url(#sTrail)" stroke-width="1.6" fill="none" opacity=".45"/>
+    <circle cx="112" cy="334" r="11" fill="url(#sBall)"/><circle cx="112" cy="334" r="4.5" fill="#fff"/>
+    <circle cx="84" cy="318" r="7" fill="url(#sBall)" opacity=".85"/><circle cx="84" cy="318" r="3" fill="#fff" opacity=".9"/>
+    <rect x="72" y="344" width="80" height="6" rx="2" fill="url(#sPad)" filter="url(#sGlow)" opacity=".9"/>
+    <rect x="72" y="344" width="80" height="6" rx="2" fill="url(#sPad)"/>
+    <ellipse cx="112" cy="345" rx="50" ry="9" fill="none" stroke="#ff8fe6" stroke-width="1" opacity=".55"/>
+    </g>
+  </svg>
+  <div class="foot"></div>
+  <div class="hatch"></div>
+  <svg class="spark" style="left:22px;top:18px" width="10" height="10" viewBox="0 0 70 70"><path d="M35 0 L44 26 L70 35 L44 44 L35 70 L26 44 L0 35 L26 26 Z"/></svg>
+  <svg class="spark" style="left:172px;top:150px" width="8" height="8" viewBox="0 0 70 70"><path d="M35 0 L44 26 L70 35 L44 44 L35 70 L26 44 L0 35 L26 26 Z"/></svg>
+  <img class="logo" src="../../../website/assets/logo.svg" alt="Toki">
+  <div class="chip"><span>SETUP</span></div>
+  <div class="made"><b>UNPAID INTERN GAMES</b>TOKIGAME.COM</div>
+  <div class="edge"></div>
+</div>
+
+<!-- ===================== small corner icon ===================== -->
+<div class="scene" id="small"><img src="../../../assets/icon/toki-1024.png" alt=""></div>
+
+<div class="scene" id="icon"><img src="../../../assets/icon/toki-1024.png" alt=""></div>
+
+<div class="scene" id="wide"><div class="hatch"></div><img class="logo" src="../../../website/assets/logo.svg" alt="Toki"></div>
+
+<script>
+  document.body.dataset.scene = new URLSearchParams(location.search).get("scene") || "back";
+</script>
+</body>
+</html>
