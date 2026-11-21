@@ -266,7 +266,9 @@ impl Studio {
             draw::aa_ring(*p, 6.0 + 26.0 * k, 2.0, alpha(acc, 1.0 - k));
         }
         // Caption: lower third, over the viewport.
-        if let Some((title, sub, t0)) = d.caption {
+        // TOKI_DEMO_CLEAN=1: no captions (footage for an edit that adds its own titles).
+        let caption = if std::env::var("TOKI_DEMO_CLEAN").is_ok() { None } else { d.caption };
+        if let Some((title, sub, t0)) = caption {
             let age = (d.t - t0) as f32;
             let a = clamp01(age / 0.25);
             let x = 330.0 + (1.0 - a) * 20.0;
