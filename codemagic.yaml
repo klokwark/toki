@@ -1,0 +1,44 @@
+# Codemagic: test build of Toki for macOS (universal: Intel + Apple Silicon, runs on macOS 10.15+).
+# Mirrors the "macos" job of .github/workflows/build.yml, without spending GitHub minutes.
+#
+# Start it by hand in Codemagic (Start new build -> workflow "toki-macos"). Free personal plan:
+# ~500 macOS build minutes/month. Artifact: dist/release/Toki.dmg (ad-hoc signed app inside;
+# first launch: right-click -> Open).
+#
+# Secrets: create an environment variable group "toki" in Codemagic (Team/App settings ->
+# Environment variables) with TOKI_LEVEL_KEYS (same value as the GitHub secret). Optional, for a
+# signed + notarized DMG: APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD, APPLE_TEAM_ID,
+# APPLE_API_KEY_ID, APPLE_API_ISSUER_ID, APPLE_API_KEY_P8_BASE64 (see RELEASING.md).
+workflows:
+  toki-macos:
+    name: Toki macOS
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      groups:
+        - toki
+    cache:
+      cache_paths:
+        - $HOME/.cargo/registry
+        - $HOME/.cargo/git
+        - $CM_BUILD_DIR/target
+    scripts:
+      - name: Rust toolchain
+        script: |
+          if ! command -v rustup >/dev/null; then
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          source "$HOME/.cargo/env"
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          echo "PATH=$HOME/.cargo/bin:$PATH" >> "$CM_ENV"
+      - name: Build tools (whisper.cpp needs cmake)
+        script: command -v cmake >/dev/null || brew install cmake
+      - name: Test
+        script: cargo test --workspace
+      - name: Build universal Toki.app + Toki.dmg
+        script: |
+          TOKI_FEATURES=playtest scripts/bundle_macos.sh
+          scripts/sign_macos.sh
+    artifacts:
+      - dist/release/Toki.dmg
