@@ -18,6 +18,10 @@ Useful switches: `-Channel installer,portable` (several), `-SkipBuild` (reuse `t
 the exe, private builds only), `-Sign auto|none|pfx|selfsigned` (see [Signing](#signing)).
 `Get-Help scripts\windows\package.ps1 -Full` lists everything.
 
+**No Windows PC / no CI minutes?** `scripts/windows/build_on_linux.sh` builds the same exe, installer
+and zip on Linux (cross-compiled with `cargo xwin`, Inno Setup under Wine; setup steps in the
+script's header).
+
 **Needs on the Windows PC:** Rust with the MSVC toolchain, Inno Setup 6.7 or newer
 (`winget install JRSoftware.InnoSetup`), and for signing / MSIX the Windows SDK (Visual Studio
 Installer → Individual components → *Windows 11 SDK*).
