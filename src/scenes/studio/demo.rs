@@ -3,7 +3,6 @@
 //! run as if their keys were pressed, and captions explain each feature. Recorded with
 //! `TOKI_REC_STUDIO=1 toki --record <song> <difficulty> <out>`.
 
-use super::icons::{self, Icon};
 use super::*;
 use crate::input::script_press;
 
@@ -142,15 +141,139 @@ const SCRIPT: &[(f64, Act)] = &[
     (60.7, Click),
 ];
 
+/// More footage for edits (TOKI_DEMO_SCRIPT=edit): moving a ball across the lane, a wall bounce,
+/// a slower ball, scrubbing, every tool, transforms from the menus, a reduced chart, the history,
+/// the shortcut sheet, a modulator and a trigger.
+const SCRIPT_EDIT: &[(f64, Act)] = &[
+    (0.4, Move("tlball:next", 0.0, 0.0, 0.8)),
+    (1.3, Click),
+    (1.5, BeforeSelected(0.9)),
+    (1.8, Move("vball:sel", 0.0, 0.0, 0.8)),
+    (2.7, Down),
+    (2.8, MoveBy(-260.0, 0.0, 1.4)),
+    (4.3, Up),
+    (5.7, Move("mb:Shape", 0.0, 0.0, 0.7)),
+    (6.5, Click),
+    (6.9, Move("menu:Path: bank off the left wall", 0.0, 0.0, 0.6)),
+    (7.6, Click),
+    (8.0, BeforeSelected(1.6)),
+    (8.2, Cmd("play", "SPACE")),
+    (10.6, Cmd("play", "SPACE")),
+    (11.0, Cmd("tool_speed", "S")),
+    (11.1, BeforeSelected(0.9)),
+    (11.3, Move("vball:sel", 0.0, 0.0, 0.5)),
+    (11.9, Down),
+    (12.0, MoveBy(0.0, 130.0, 0.9)),
+    (13.0, Up),
+    (13.3, BeforeSelected(2.4)),
+    (13.5, Cmd("play", "SPACE")),
+    (16.4, Cmd("play", "SPACE")),
+    (16.6, Cmd("tool_select", "V")),
+    (16.8, Move("tl_ruler", -260.0, -6.0, 0.7)),
+    (17.6, Down),
+    (17.7, MoveBy(520.0, 0.0, 1.5)),
+    (19.3, MoveBy(-340.0, 0.0, 1.0)),
+    (20.4, Up),
+    (20.8, Cmd("tool_draw", "D")),
+    (21.0, Move("tlballs", 640.0, 40.0, 0.6)),
+    (21.7, Click),
+    (22.2, Cmd("tool_erase", "E")),
+    (22.5, Click),
+    (23.0, Cmd("tool_path", "P")),
+    (23.5, Cmd("tool_speed", "S")),
+    (24.0, Cmd("tool_knife", "J")),
+    (24.5, Cmd("tool_pattern", "B")),
+    (25.0, Cmd("tool_stretch", "T")),
+    (25.5, Cmd("tool_hand", "H")),
+    (26.0, Cmd("tool_select", "V")),
+    (26.3, Move("tlballs", 180.0, -55.0, 0.6)),
+    (27.0, Down),
+    (27.1, MoveBy(520.0, 110.0, 0.8)),
+    (28.0, Up),
+    (28.3, Move("mb:Balls", 0.0, 0.0, 0.7)),
+    (29.1, Click),
+    (29.5, Move("menu:Mirror", 0.0, 0.0, 0.5)),
+    (30.1, Click),
+    (30.7, Cmd("randomize", "R")),
+    (31.6, Cmd("quantize", "Q")),
+    (32.4, Move("mb:Balls", 0.0, 0.0, 0.6)),
+    (33.1, Click),
+    (33.5, Move("menu:Humanize (tiny random offsets)", 0.0, 0.0, 0.6)),
+    (34.2, Click),
+    (34.8, Move("mb:Chart", 0.0, 0.0, 0.6)),
+    (35.5, Click),
+    (35.9, Move("menu:Make this from the next harder chart", 0.0, 0.0, 0.6)),
+    (36.6, Click),
+    (37.0, Move("mb:Chart", 0.0, 0.0, 0.4)),
+    (37.5, Click),
+    (37.9, Move("menu:Make this from the next harder chart", 0.0, 0.0, 0.4)),
+    (38.4, Click),
+    (39.2, Move("left_tabs#2", 0.0, 0.0, 0.7)),
+    (40.0, Click),
+    (40.5, Move("row:Mirror", 0.0, 0.0, 0.7)),
+    (41.3, Click),
+    (42.3, Move("row:Reduce chart", 0.0, 0.0, 0.6)),
+    (43.0, Click),
+    (43.8, Cmd("help", "F1")),
+    (46.2, Key(KeyCode::Escape)),
+    (46.6, Move("mb:Animate", 0.0, 0.0, 0.7)),
+    (47.4, Click),
+    (47.8, Move("menu:Add a modulator", 0.0, 0.0, 0.6)),
+    (48.5, Click),
+    (49.6, Move("mb:Animate", 0.0, 0.0, 0.6)),
+    (50.3, Click),
+    (50.7, Move("menu:Add a trigger", 0.0, 0.0, 0.6)),
+    (51.4, Click),
+    (52.4, Cmd("play", "SPACE")),
+];
+
+/// Lyrics (TOKI_DEMO_SCRIPT=lyrics, on a song with timed words): retime a word, paste a line,
+/// TRANSCRIBE.
+const SCRIPT_LYRICS: &[(f64, Act)] = &[
+    (0.4, Move("tl_words", -180.0, 0.0, 0.9)),
+    (1.4, Down),
+    (1.5, MoveBy(46.0, 0.0, 0.7)),
+    (2.3, Up),
+    (2.8, Move("row:Lyrics", 0.0, 0.0, 0.8)),
+    (3.7, Click),
+    (4.1, Move("lyr_text", 0.0, -40.0, 0.7)),
+    (4.9, Click),
+    (5.2, Type("The storms we chase are leading us")),
+    (9.6, Move("lyr_go", 0.0, 0.0, 0.7)),
+    (10.4, Click),
+];
+
+/// Just play (TOKI_DEMO_SCRIPT=play): a level running in the Studio.
+const SCRIPT_PLAY: &[(f64, Act)] = &[(0.3, Cmd("play", "SPACE"))];
+
+fn script() -> &'static [(f64, Act)] {
+    match std::env::var("TOKI_DEMO_SCRIPT").as_deref() {
+        Ok("edit") => SCRIPT_EDIT,
+        Ok("lyrics") => SCRIPT_LYRICS,
+        Ok("play") => SCRIPT_PLAY,
+        _ => SCRIPT,
+    }
+}
+
 /// How long the demo runs (the recording stops a little after).
-pub const LENGTH: f64 = 68.0;
+pub fn length() -> f64 {
+    match std::env::var("TOKI_DEMO_SCRIPT").as_deref() {
+        Ok("edit") => 57.0,
+        Ok("lyrics") => 22.0,
+        Ok("play") => 8.0,
+        _ => 68.0,
+    }
+}
 
 pub struct Demo {
     t: f64,
     next: usize,
     cur: Vec2,
-    /// Glide: from, target anchor (or None = fixed point), offset / point, start, duration.
-    glide: Option<(Vec2, Option<&'static str>, Vec2, f64, f32)>,
+    /// Glide: from, target anchor (or None = fixed point), offset / point, start, duration, bend
+    /// (sideways bow of the path, as a fraction of its length; 0 for drags).
+    glide: Option<(Vec2, Option<&'static str>, Vec2, f64, f32, f32)>,
+    /// Alternates the side moves bow to.
+    moves: u32,
     down: bool,
     press: bool,
     release: bool,
@@ -162,7 +285,7 @@ pub struct Demo {
 
 impl Demo {
     pub fn new() -> Demo {
-        Demo { t: 0.0, next: 0, cur: vec2(960.0, 600.0), glide: None, down: false, press: false, release: false, typing: Vec::new(), caption: None, keycap: None, ripples: Vec::new() }
+        Demo { t: 0.0, next: 0, cur: vec2(960.0, 600.0), glide: None, moves: 0, down: false, press: false, release: false, typing: Vec::new(), caption: None, keycap: None, ripples: Vec::new() }
     }
 }
 
@@ -176,16 +299,23 @@ impl Studio {
         d.t += ctx.dt as f64;
         d.press = false;
         d.release = false;
-        while let Some((at, act)) = SCRIPT.get(d.next).copied() {
+        while let Some((at, act)) = script().get(d.next).copied() {
             if at > d.t {
                 break;
             }
             d.next += 1;
             match act {
-                Move(a, dx, dy, dur) => d.glide = Some((d.cur, Some(a), vec2(dx, dy), d.t, dur)),
+                Move(a, dx, dy, dur) => {
+                    d.moves += 1;
+                    let bend = if d.moves % 2 == 0 { 0.16 } else { -0.12 };
+                    d.glide = Some((d.cur, Some(a), vec2(dx, dy), d.t, dur, bend));
+                }
                 MoveBy(dx, dy, dur) => {
                     let to = d.cur + vec2(dx, dy);
-                    d.glide = Some((d.cur, None, to, d.t, dur));
+                    // Drags go straight (they edit something); free moves bow a little.
+                    d.moves += 1;
+                    let bend = if d.down { 0.0 } else if d.moves % 2 == 0 { 0.1 } else { -0.1 };
+                    d.glide = Some((d.cur, None, to, d.t, dur, bend));
                 }
                 Click => {
                     d.press = true;
@@ -222,7 +352,7 @@ impl Studio {
         }
         // The glide (eased, following a moving target).
         let mut moving = false;
-        if let Some((from, anchor, off, t0, dur)) = d.glide {
+        if let Some((from, anchor, off, t0, dur, bend)) = d.glide {
             let target = match anchor {
                 Some(a) => match self.kit.anchors.get(a) {
                     Some(r) if a == "tlballs" => vec2(r.x, r.y + r.h / 2.0) + off,
@@ -232,8 +362,15 @@ impl Studio {
                 None => off,
             };
             let k = (((d.t - t0) / dur.max(0.01) as f64) as f32).clamp(0.0, 1.0);
-            let e = k * k * (3.0 - 2.0 * k);
-            d.cur = from + (target - from) * e;
+            // A hand's move: quick start, long soft landing; free moves overshoot a touch and
+            // settle back, drags land exactly.
+            let u = k - 1.0;
+            let e = if d.down { 1.0 + u * u * u } else { 1.0 + 1.9 * u * u * u + 0.9 * u * u };
+            // Along a gentle arc (a quadratic curve bowed sideways), not a ruler line.
+            let dir = target - from;
+            let ctrl = from + dir * 0.5 + vec2(-dir.y, dir.x) * bend;
+            let w = 1.0 - e;
+            d.cur = from * (w * w) + ctrl * (2.0 * w * e) + target * (e * e);
             moving = true;
             if k >= 1.0 {
                 d.glide = None;
@@ -282,7 +419,8 @@ impl Studio {
             }
         }
         // The key that was "pressed".
-        if let Some((keys, t0)) = d.keycap {
+        let clean = std::env::var("TOKI_DEMO_CLEAN").is_ok();
+        if let Some((keys, t0)) = d.keycap.filter(|_| !clean) {
             let age = (d.t - t0) as f32;
             if age < 1.1 {
                 let a = clamp01((1.1 - age) / 0.3);
@@ -293,22 +431,19 @@ impl Studio {
                 draw::text_t(g, F::Mono, keys, r.x + w / 2.0, r.y + 24.0, 22.0, 0.0, alpha(WHITE, a), Align::Center);
             }
         }
-        // The pointer.
-        let p = d.cur;
-        let s = 1.15;
-        let pts = [vec2(0.0, 0.0), vec2(0.0, 24.0), vec2(6.0, 18.5), vec2(10.0, 27.5), vec2(14.0, 25.5), vec2(10.0, 17.0), vec2(18.0, 17.0)];
-        let shadow: Vec<Vec2> = pts.iter().map(|q| p + *q * s + vec2(2.0, 3.0)).collect();
-        let body: Vec<Vec2> = pts.iter().map(|q| p + *q * s).collect();
-        draw::aa_poly(&shadow, alpha(BLACK, 0.45));
-        draw::aa_poly(&body, WHITE);
-        draw::aa_outline(&body, 1.6, BLACK, true);
-        if d.down {
-            icons::draw(Icon::Hand, p + vec2(22.0, 26.0), 14.0, alpha(acc, 0.9));
-        }
+        // The pointer: Toki's own (as in the game), a touch larger for video, dipping while held.
+        let t = &g.tex_cursor;
+        let k = 46.0 / t.height() * if d.down { 0.88 } else { 1.0 };
+        let size = vec2(t.width(), t.height()) * k;
+        let pos = d.cur - crate::gfx::CURSOR_TIP * k;
+        g.additive(true);
+        draw::glow_raw(g, d.cur + size * 0.3, size.y * 0.7, alpha(acc, 0.22));
+        g.additive(false);
+        draw_texture_ex(t, pos.x, pos.y, WHITE, DrawTextureParams { dest_size: Some(size), ..Default::default() });
     }
 
     pub(super) fn demo_done(&self) -> bool {
-        self.demo.as_ref().is_some_and(|d| d.t > LENGTH)
+        self.demo.as_ref().is_some_and(|d| d.t > length())
     }
 }
 
@@ -322,7 +457,8 @@ pub fn demo_scene(ctx: &mut Ctx, song: &str, diff: usize) -> Box<dyn Scene> {
     ctx.dev.bot = true;
     let mut st = Studio::new(ctx, e, Difficulty::from_index(diff), loaded);
     let drop = st.p.level.show.parts.iter().find(|p| matches!(p.section, crate::show::Section::Drop)).map(|p| p.t).unwrap_or(30.0);
-    st.t = drop + 2.0;
+    // TOKI_DEMO_AT=<seconds>: start somewhere else than the first drop.
+    st.t = std::env::var("TOKI_DEMO_AT").ok().and_then(|v| v.parse().ok()).unwrap_or(drop + 2.0);
     st.tl.t0 = st.t - 3.0;
     st.tl.pps = 190.0;
     st.markers.clear();

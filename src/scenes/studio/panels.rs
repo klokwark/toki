@@ -630,6 +630,7 @@ impl Studio {
                 continue;
             }
             let r = Rect::new(list.x + 6.0, y, list.w - 16.0, row - 2.0);
+            self.kit.anchor(&format!("row:{label}"), r);
             let current = n == undo.len();
             let over = ctx.ui.hover(r);
             if current {

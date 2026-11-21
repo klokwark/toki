@@ -37,6 +37,7 @@ impl Studio {
         for (mi, (menu, name)) in MENUS.iter().enumerate() {
             let w = draw::measure(g, F::UiSemi, name, 14.0, 0.02) + 22.0;
             let mr = Rect::new(x, r.y + 2.0, w, r.h - 4.0);
+            self.kit.anchor(&format!("mb:{name}"), mr);
             let over = ctx.ui.hover(mr);
             let open = self.view.menu_open == Some(mi);
             if open || over {

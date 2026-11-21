@@ -630,6 +630,8 @@ impl Studio {
         }
 
         // ---- input
+        self.kit.anchor("tl_ruler", ruler);
+        self.kit.anchor("tl_words", words);
         self.timeline_input(ctx, TlRects { r, x0, x1, overview, ruler, sect, balls, words, anim }, &rows, &notes, start, span_sel);
     }
 
