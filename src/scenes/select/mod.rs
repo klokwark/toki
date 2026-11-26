@@ -1,6 +1,6 @@
 //! Song select: SONGS · PLAYLISTS · PLAYER MAPS. A SORT chip, GENRE / MOOD filters and search
 //! work on every tab; rows show artist, genre, BPM, length, difficulty dots, grade, ♥ and NEW.
-//! No level numbers anywhere (deliberate; see view::SORTS). The left
+//! No level numbers anywhere (deliberate; see view::SORT_KEYS). The left
 //! panel shows the selected song; the right-edge drawer holds the song board, rankings and
 //! friends. Keyboard and mouse drive everything.
 
@@ -31,7 +31,7 @@ use crate::input::{is_key_down, is_key_pressed};
 
 use super::game::{Game, Launch, Mods};
 use super::report::{ReportDialog, Target};
-use view::{Filters, SORTS};
+use view::Filters;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -40,7 +40,15 @@ pub enum Tab {
     Players,
 }
 
-const TABS: [(Tab, &str); 3] = [(Tab::Songs, "SONGS"), (Tab::Playlists, "PLAYLISTS"), (Tab::Players, "PLAYER MAPS")];
+const TABS: [Tab; 3] = [Tab::Songs, Tab::Playlists, Tab::Players];
+
+fn tab_name(t: Tab) -> &'static str {
+    match t {
+        Tab::Songs => t!("menus.select.tab_songs"),
+        Tab::Playlists => t!("menus.select.tab_playlists"),
+        Tab::Players => t!("menus.select.tab_player_maps"),
+    }
+}
 const SEARCH: &str = "select_search";
 /// PLAY and the option chips for a level that can't be played.
 const LOCKED_BUTTON: Color = Color::new(0.36, 0.36, 0.41, 1.0);
@@ -367,7 +375,7 @@ impl Select {
         }
         // QA: TOKI_SELECT_TAB=0|1|2 (SONGS / PLAYLISTS / PLAYER MAPS), TOKI_SELECT_DRAWER=0|1|2.
         if let Some(t) = std::env::var("TOKI_SELECT_TAB").ok().and_then(|v| v.parse::<usize>().ok()).filter(|t| *t < TABS.len()) {
-            s.tab = TABS[t].0;
+            s.tab = TABS[t];
         }
         if let Some(t) = std::env::var("TOKI_SELECT_DRAWER").ok().and_then(|v| v.parse::<usize>().ok()) {
             s.drawer.open_on(t.min(2));
@@ -541,7 +549,7 @@ impl Select {
     }
 
     fn report_label(&self, ctx: &Ctx) -> Option<&'static str> {
-        self.report_target(ctx).map(|t| if t.kind == crate::online::reports::TargetType::Playlist { "REPORT PLAYLIST" } else { "REPORT MAP" })
+        self.report_target(ctx).map(|t| if t.kind == crate::online::reports::TargetType::Playlist { t!("menus.select.report_playlist") } else { t!("menus.select.report_map") })
     }
 
     fn open_report(&mut self, ctx: &mut Ctx) {
@@ -554,7 +562,7 @@ impl Select {
             None => {
                 // Studio songs aren't reported here; your own maps and playlists can't be.
                 if self.current().map(|e| e.player).unwrap_or(false) {
-                    ctx.online.toast("That's your own map", false);
+                    ctx.online.toast(t!("menus.select.toast_own_map"), false);
                 }
             }
         }
@@ -563,13 +571,13 @@ impl Select {
     fn toggle_favorite(&mut self, ctx: &mut Ctx) {
         let Some(e) = self.current().cloned() else { return };
         if !Self::online_song(ctx, &e) {
-            ctx.online.toast("Only songs on tokigame.com can be favorites", false);
+            ctx.online.toast(t!("menus.select.toast_fav_online_only"), false);
             ctx.play(Sfx::UiError);
             return;
         }
         // Logged in = online or offline with a saved session (offline changes are queued).
         if !matches!(ctx.account.status, Status::Online | Status::Offline) {
-            ctx.online.toast("Log in to keep favorites", false);
+            ctx.online.toast(t!("menus.select.toast_fav_login"), false);
             ctx.play(Sfx::UiError);
             return;
         }
@@ -580,7 +588,7 @@ impl Select {
         ctx.online.playlists.set_favorite(&e.id, on, r, t.as_ref());
         ctx.play(if on { Sfx::UiSelect } else { Sfx::UiToggle });
         if !Self::online(ctx) {
-            ctx.online.toast("Offline — your favorites sync when you're back", true);
+            ctx.online.toast(t!("menus.select.toast_fav_offline"), true);
         }
         if self.open_pl.as_deref() == Some(crate::online::types::FAVORITES) {
             self.rebuild(ctx);
@@ -604,7 +612,7 @@ impl Select {
                     }
                 }
                 _ => {
-                    ctx.online.toast("This song is still downloading", false);
+                    ctx.online.toast(t!("menus.select.toast_still_downloading"), false);
                     ctx.play(Sfx::UiError);
                 }
             }
@@ -713,7 +721,7 @@ impl Select {
     }
 
     fn cycle_sort(&mut self, ctx: &mut Ctx) {
-        self.sort = (self.sort + 1) % SORTS.len();
+        self.sort = (self.sort + 1) % view::SORT_KEYS.len();
         ctx.settings.select_sort_key = view::SORT_KEYS[self.sort].to_string();
         ctx.settings.save();
         if self.tab == Tab::Players {
@@ -843,10 +851,10 @@ impl Select {
             return None;
         }
         if is_key_pressed(KeyCode::Q) || is_key_pressed(KeyCode::E) {
-            let i = TABS.iter().position(|t| t.0 == self.tab).unwrap_or(0);
+            let i = TABS.iter().position(|t| *t == self.tab).unwrap_or(0);
             let n = TABS.len();
             let next = if is_key_pressed(KeyCode::E) { (i + 1) % n } else { (i + n - 1) % n };
-            self.set_tab(ctx, TABS[next].0);
+            self.set_tab(ctx, TABS[next]);
             return None;
         }
         if self.tab == Tab::Playlists && self.open_pl.is_none() {
@@ -1090,15 +1098,15 @@ impl Select {
     /// What the PLAY button says for the selection.
     fn play_label(&self, ctx: &Ctx) -> String {
         match self.current() {
-            Some(e) if e.locked.is_some() => "LOCKED".to_string(),
+            Some(e) if e.locked.is_some() => t!("menus.select.locked").to_string(),
             Some(e) if is_stand_in(e) => match ctx.lib.player_dl.get(&e.id) {
                 Some(d) if d.active() => format!("{:.0}%", d.fraction() * 100.0),
-                Some(d) if d.error.is_some() => "RETRY".to_string(),
-                _ if self.remote.get(&e.id).map(|r| r.kind == "studio").unwrap_or(false) => "WAIT".to_string(),
-                _ => "GET MAP".to_string(),
+                Some(d) if d.error.is_some() => t!("menus.retry").to_string(),
+                _ if self.remote.get(&e.id).map(|r| r.kind == "studio").unwrap_or(false) => t!("menus.select.wait").to_string(),
+                _ => t!("menus.select.get_map").to_string(),
             },
-            None if self.tab == Tab::Playlists && self.open_pl.is_none() => "OPEN".to_string(),
-            _ => "PLAY".to_string(),
+            None if self.tab == Tab::Playlists && self.open_pl.is_none() => t!("menus.select.open").to_string(),
+            _ => t!("menus.title.play").to_string(),
         }
     }
 }
@@ -1382,7 +1390,7 @@ impl Scene for Select {
         }
 
         // ---------------------------------------------------- chrome
-        if ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") && self.loading.is_none() && !block {
+        if ui::esc_back(&mut ctx.ui, &ctx.gfx, t!("menus.back")) && self.loading.is_none() && !block {
             // (Esc itself is handled in update.)
             if ctx.ui.pressed {
                 self.acts.push(Act::Back);
@@ -1440,11 +1448,11 @@ impl Scene for Select {
             let g = &ctx.gfx;
             draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.6));
             let p = h.progress();
-            draw::text_fancy(g, F::Hero, "GET READY", vw / 2.0, vh / 2.0 - 20.0, 72.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
+            draw::text_fancy(g, F::Hero, t!("menus.select.get_ready"), vw / 2.0, vh / 2.0 - 20.0, 72.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
             let bar = Rect::new(vw / 2.0 - 220.0, vh / 2.0 + 40.0, 440.0, 8.0);
             draw::skew(bar, 6.0, alpha(WHITE, 0.15));
             draw::skew(Rect::new(bar.x, bar.y, bar.w * p, bar.h), 6.0, acc);
-            draw::text_t(g, F::UiBold, "LOADING TRACK", vw / 2.0, vh / 2.0 + 74.0, 16.0, 0.36, TEXT_DIM, Align::Center);
+            draw::text_t(g, F::UiBold, t!("menus.select.loading_track"), vw / 2.0, vh / 2.0 + 74.0, 16.0, 0.36, TEXT_DIM, Align::Center);
         }
     }
 }
@@ -1531,8 +1539,9 @@ impl Select {
                 }
             } else {
                 draw::chamfer(Rect::new(cx - cs / 2.0, cy - cs / 2.0, cs, cs), 20.0, alpha(BG2, 0.9));
-                let m = if self.tab == Tab::Playlists && self.open_pl.is_none() { "PICK A PLAYLIST" } else if cur.is_some() { "LOADING ART" } else { "NO SONG" };
-                draw::text_t(g, F::UiBold, m, cx, cy, 18.0, 0.3, TEXT_DIM, Align::Center);
+                let m = if self.tab == Tab::Playlists && self.open_pl.is_none() { t!("menus.select.pick_playlist") } else if cur.is_some() { t!("menus.select.loading_art") } else { t!("menus.select.no_song") };
+                let m = draw::fit(g, F::UiBold, m, 18.0, 0.3, cs - 40.0);
+                draw::text_t(g, F::UiBold, &m, cx, cy, 18.0, 0.3, TEXT_DIM, Align::Center);
             }
         }
 
@@ -1541,9 +1550,9 @@ impl Select {
         if let Some(e) = &cur {
             let fav = ctx.online.playlists.is_favorite(&e.id);
             let g = &ctx.gfx;
-            let title = draw::fit(g, F::Hero, &e.meta.title.to_uppercase(), 54.0, 0.0, cs + 110.0);
+            let title = draw::fit(g, F::Hero, &crate::i18n::upper(&e.meta.title), 54.0, 0.0, cs + 110.0);
             draw::text_fancy(g, F::Hero, &title, cx, base_y + 78.0, 54.0, 0.0, WHITE, brighten(acc, 0.5), scale_rgb(acc, 0.35), 0.0, Align::Center);
-            let artist = draw::fit(g, F::UiBold, &e.meta.artist.to_uppercase(), 21.0, 0.16, cs + 60.0);
+            let artist = draw::fit(g, F::UiBold, &crate::i18n::upper(&e.meta.artist), 21.0, 0.16, cs + 60.0);
             let aw = draw::measure(g, F::UiBold, &artist, 21.0, 0.16);
             draw::text_t(g, F::UiBold, &artist, cx, base_y + 122.0, 21.0, 0.16, TEXT, Align::Center);
             let mut parts = vec![format!("{:.0} BPM", e.meta.bpm), fmt_time(e.meta.duration)];
@@ -1552,7 +1561,7 @@ impl Select {
             }
             if let Some(r) = self.remote.get(&e.id) {
                 if let Some(c) = r.charter.as_ref().filter(|_| r.kind != "studio") {
-                    parts.push(format!("MAP BY {}", c.username.to_uppercase()));
+                    parts.push(t!("menus.select.map_by", name = crate::i18n::upper(&c.username)));
                 }
             }
             let meta = draw::fit(g, F::UiSemi, &parts.join("  ·  "), 17.0, 0.12, cs + 120.0);
@@ -1560,7 +1569,7 @@ impl Select {
             // Moods as small chips (centred, as many as fit).
             let moods: Vec<&String> = e.meta.moods.iter().take(5).collect();
             if !moods.is_empty() {
-                let widths: Vec<f32> = moods.iter().map(|m| draw::measure(g, F::UiBold, &m.to_uppercase(), 12.0, 0.14) + 22.0).collect();
+                let widths: Vec<f32> = moods.iter().map(|m| draw::measure(g, F::UiBold, &crate::i18n::upper(m), 12.0, 0.14) + 22.0).collect();
                 let mut total: f32 = widths.iter().sum::<f32>() + 8.0 * (moods.len() as f32 - 1.0);
                 let mut n = moods.len();
                 while total > cs + 120.0 && n > 1 {
@@ -1572,7 +1581,7 @@ impl Select {
                     let r = Rect::new(x, base_y + 172.0, widths[i], 24.0);
                     draw::chamfer(r, 5.0, alpha(mix(BG1, acc, 0.25), 0.9));
                     draw::chamfer_line(r, 5.0, 1.0, alpha(acc, 0.6));
-                    draw::text_t(g, F::UiBold, &moods[i].to_uppercase(), r.x + r.w / 2.0, r.y + 12.0, 12.0, 0.14, TEXT, Align::Center);
+                    draw::text_t(g, F::UiBold, &crate::i18n::upper(moods[i]), r.x + r.w / 2.0, r.y + 12.0, 12.0, 0.14, TEXT, Align::Center);
                     x += widths[i] + 8.0;
                 }
             }
@@ -1592,8 +1601,8 @@ impl Select {
             }
             if let Some(d) = ctx.lib.player_dl.get(&e.id) {
                 let line = match &d.error {
-                    Some(err) => format!("DOWNLOAD FAILED: {}", err.to_uppercase()),
-                    None => format!("DOWNLOADING  {:.0}%", d.fraction() * 100.0),
+                    Some(err) => t!("menus.select.download_failed", why = crate::i18n::upper(err)),
+                    None => t!("menus.select.downloading", pct = format!("{:.0}", d.fraction() * 100.0)),
                 };
                 let g = &ctx.gfx;
                 let line = draw::fit(g, F::UiBold, &line, 15.0, 0.2, cs + 160.0);
@@ -1632,7 +1641,7 @@ impl Select {
             draw::chamfer(r0, 14.0, mix(alpha(hex(0x0d0a1e), 0.88), col, a));
             draw::chamfer_line(r0, 14.0, 1.5, alpha(mix(col, WHITE, 0.3 * hov), 0.35 + 0.65 * a.max(hov)));
             draw_rectangle(r0.x + 14.0, r0.y, r0.w - 14.0, 4.0, alpha(col, 1.0 - a * 0.6));
-            // Names only: level numbers are deliberately not shown (see view::SORTS).
+            // Names only: level numbers are deliberately not shown (see view::SORT_KEYS).
             let name_col = if info.is_some() { mix(mix(col, WHITE, 0.15), BG0, a) } else { alpha(TEXT_FAINT, 1.0) };
             draw::text_t(g, F::Hero, d.name(), r0.x + tw / 2.0 + 4.0, r0.y + th / 2.0 + 2.0, 24.0 + 4.0 * a, 0.02, name_col, Align::Center);
             if a > 0.5 && !locked {
@@ -1654,18 +1663,19 @@ impl Select {
         let full = lw + 60.0;
         // Tabs.
         let g = &ctx.gfx;
-        let sort_label = format!("SORT: {}", SORTS[self.sort]);
+        let sort_label = t!("menus.select.sort", name = view::sort_name(self.sort));
         let sort_w = draw::measure(g, F::UiBold, &sort_label, 17.0, 0.08) + 54.0;
-        let natural: f32 = TABS.iter().map(|t| draw::measure(g, F::Hero, t.1, 28.0, 0.02) + 44.0 + 8.0).sum();
+        let natural: f32 = TABS.iter().map(|t| draw::measure(g, F::Hero, tab_name(*t), 28.0, 0.02) + 44.0 + 8.0).sum();
         let k = ((full - sort_w - 20.0) / natural).min(1.0);
         let mut x = lx;
         let y = 70.0;
-        for (t, label) in TABS {
+        for t in TABS {
+            let label = tab_name(t);
             let w = (draw::measure(&ctx.gfx, F::Hero, label, 28.0, 0.02) + 44.0) * k;
             let r = Rect::new(x, y - 26.0, w, 52.0);
             let over = r.contains(ctx.ui.mouse);
             if over {
-                ctx.ui.hot = ui::id(label);
+                ctx.ui.hot = ui::id(&format!("sel_tab{t:?}"));
                 if ctx.ui.pressed && !ctx.ui.consumed && self.loading.is_none() {
                     ctx.ui.consumed = true;
                     self.acts.push(Act::Tab(t));
@@ -1694,11 +1704,11 @@ impl Select {
         if !grid {
             let open = self.pop.as_ref().map(|p| p.kind);
             let gsel = open == Some(PopKind::Genre) || self.filters.genre.is_some();
-            if glyph_chip(ctx, "sel_genre", Rect::new(lx, fy - 20.0, 170.0, 40.0), "GENRE", Glyph::Down, gsel, acc) {
+            if glyph_chip(ctx, "sel_genre", Rect::new(lx, fy - 20.0, 170.0, 40.0), t!("menus.select.genre"), Glyph::Down, gsel, acc) {
                 self.acts.push(Act::Pop(PopKind::Genre));
             }
             let msel = open == Some(PopKind::Mood) || !self.filters.moods.is_empty();
-            if glyph_chip(ctx, "sel_mood", Rect::new(lx + 184.0, fy - 20.0, 170.0, 40.0), "MOOD", Glyph::Down, msel, acc) {
+            if glyph_chip(ctx, "sel_mood", Rect::new(lx + 184.0, fy - 20.0, 170.0, 40.0), t!("menus.select.mood"), Glyph::Down, msel, acc) {
                 self.acts.push(Act::Pop(PopKind::Mood));
             }
             // Active filters as removable pills.
@@ -1712,7 +1722,7 @@ impl Select {
                 pills.push((m.clone(), Act::ClearMood(m.clone())));
             }
             for (i, (label, act)) in pills.iter().enumerate() {
-                let text = label.to_uppercase();
+                let text = crate::i18n::upper(label);
                 let w = draw::measure(&ctx.gfx, F::UiBold, &text, 14.0, 0.08) + 50.0;
                 if px + w > limit {
                     let more = format!("+{}", pills.len() - i);
@@ -1724,18 +1734,18 @@ impl Select {
                 }
                 px += w + 8.0;
             }
-            let count = format!("{} {}", self.items.len(), if self.tab == Tab::Players { "MAPS" } else { "SONGS" });
+            let count = if self.tab == Tab::Players { tn!("menus.select.n_maps", self.items.len()) } else { tn!("menus.select.n_songs", self.items.len()) };
             draw::text_t(&ctx.gfx, F::UiBold, &count, sr.x - 16.0, fy, 13.0, 0.24, TEXT_DIM, Align::Right);
         } else {
             let n = ctx.online.playlists.index.len();
             if n > 0 {
-                draw::text_t(&ctx.gfx, F::UiBold, &format!("{n} PLAYLISTS"), sr.x - 16.0, fy, 13.0, 0.24, TEXT_DIM, Align::Right);
+                draw::text_t(&ctx.gfx, F::UiBold, &tn!("menus.select.n_playlists", n), sr.x - 16.0, fy, 13.0, 0.24, TEXT_DIM, Align::Right);
             }
         }
         let ph = match self.tab {
-            Tab::Players => "SEARCH MAPS  /",
-            Tab::Playlists if grid => "SEARCH PLAYLISTS  /",
-            _ => "SEARCH SONGS  /",
+            Tab::Players => t!("menus.select.search_maps_key"),
+            Tab::Playlists if grid => t!("menus.select.search_playlists_key"),
+            _ => t!("menus.select.search_songs_key"),
         };
         ctx.ui.text_field_ex(&ctx.gfx, SEARCH, sr, "", &mut self.q_edit, &FieldOpts { max_chars: 60, placeholder: ph, scene_keys: true, ..FieldOpts::default() });
         if self.q_edit.is_empty() && ctx.ui.focus != ui::id(SEARCH) {
@@ -1846,7 +1856,7 @@ impl Select {
                 draw::text_t(g, F::UiBold, "BPM", bpm_x + 4.0, cy, 11.0, 0.2, alpha(TEXT_DIM, fade), Align::Left);
                 text_r = genre_r - 170.0;
                 if !e.meta.genre.is_empty() {
-                    let gt = draw::fit(g, F::UiBold, &e.meta.genre.to_uppercase(), 12.0, 0.12, 150.0);
+                    let gt = draw::fit(g, F::UiBold, &crate::i18n::upper(&e.meta.genre), 12.0, 0.12, 150.0);
                     let w = draw::measure(g, F::UiBold, &gt, 12.0, 0.12) + 16.0;
                     tag(g, genre_r - w, cy, &gt, 12.0, alpha(mix(BG1, ea, 0.35), 0.9 * fade), alpha(TEXT, fade));
                 }
@@ -1867,14 +1877,14 @@ impl Select {
             let text_x = tx + ts + 18.0;
             let maxw = (text_r - text_x).max(80.0);
             let is_new = !e.player && self.new_ids.contains(&e.id);
-            let new_w = if is_new { 54.0 } else { 0.0 };
+            let new_w = if is_new { draw::measure(g, F::UiBold, t!("menus.select.new"), 11.0, 0.12) + 11.0 * 1.3 + 16.0 } else { 0.0 };
             let (tf, ts2) = if selected { (F::Hero, 30.0) } else { (F::UiBold, 25.0) };
-            let title = draw::fit(g, tf, &e.meta.title.to_uppercase(), ts2, 0.02, maxw - new_w);
+            let title = draw::fit(g, tf, &crate::i18n::upper(&e.meta.title), ts2, 0.02, maxw - new_w);
             let tw = draw::measure(g, tf, &title, ts2, 0.02);
             let title_col = if selected { WHITE } else { mix(TEXT_DIM, TEXT, 0.55) };
             draw::text_t(g, tf, &title, text_x, cy - rh * 0.14, ts2, 0.02, alpha(title_col, fade), Align::Left);
             if is_new {
-                tag(g, text_x + tw + 12.0, cy - rh * 0.14, "NEW", 11.0, alpha(AMBER, fade), BG0);
+                tag(g, text_x + tw + 12.0, cy - rh * 0.14, t!("menus.select.new"), 11.0, alpha(AMBER, fade), BG0);
             }
             if let Some(l) = locked {
                 let msg = draw::fit(g, F::UiBold, l.message(), 14.0, 0.12, maxw);
@@ -1915,33 +1925,34 @@ impl Select {
             if !q.is_empty() {
                 what = if what.is_empty() { format!("\"{q}\"") } else { format!("\"{q}\" + {what}") };
             }
-            (format!("NO {} MATCH {}", if self.tab == Tab::Players { "MAPS" } else { "SONGS" }, what.to_uppercase()), "Try fewer filters.".into())
+            let what = crate::i18n::upper(&what);
+            (if self.tab == Tab::Players { t!("menus.select.no_maps_match", what = what) } else { t!("menus.select.no_songs_match", what = what) }, t!("menus.select.fewer_filters").into())
         } else {
             match self.tab {
                 Tab::Players => {
                     let p = &ctx.online.player;
                     if p.loading() {
-                        ("LOADING MAPS…".into(), String::new())
+                        (t!("menus.select.loading_maps").into(), String::new())
                     } else if let Some(e) = &p.error {
-                        ("CAN'T LOAD PLAYER MAPS".into(), e.message())
+                        (t!("menus.select.cant_load_maps").into(), e.message())
                     } else if !Self::online(ctx) {
-                        ("PLAYER MAPS ARE ONLINE".into(), "Connect to tokigame.com to browse them.".into())
+                        (t!("menus.select.maps_online").into(), t!("menus.select.maps_online_sub").into())
                     } else {
-                        ("NO PLAYER MAPS YET".into(), "Publish yours from the SONG BUILDER.".into())
+                        (t!("menus.select.no_maps_yet").into(), t!("menus.select.no_maps_yet_sub").into())
                     }
                 }
                 Tab::Playlists => {
                     let id = self.open_pl.clone().unwrap_or_default();
                     let pl = &ctx.online.playlists;
                     if pl.loading(&id) && !pl.opened.contains_key(&id) {
-                        ("LOADING PLAYLIST…".into(), String::new())
+                        (t!("menus.select.loading_playlist").into(), String::new())
                     } else if let Some(e) = pl.open_err.get(&id).filter(|_| !pl.opened.contains_key(&id)) {
-                        ("CAN'T LOAD THIS PLAYLIST".into(), if Self::online(ctx) { e.message() } else { "You're offline.".into() })
+                        (t!("menus.select.cant_load_playlist").into(), if Self::online(ctx) { e.message() } else { t!("menus.select.you_offline").into() })
                     } else {
-                        ("THIS PLAYLIST IS EMPTY".into(), "Press P on any song to add it.".into())
+                        (t!("menus.select.playlist_empty").into(), t!("menus.select.playlist_empty_sub").into())
                     }
                 }
-                Tab::Songs => ("NO SONGS YET".into(), "Drop mp3 / ogg / wav files into the songs folder or import them in the SONG BUILDER.".into()),
+                Tab::Songs => (t!("menus.select.no_songs_yet").into(), t!("menus.select.no_songs_yet_sub").into()),
             }
         };
         let g = &ctx.gfx;
@@ -1949,12 +1960,13 @@ impl Select {
         draw::text_t(g, F::Hero, &head, lx + 30.0, y, 40.0, 0.0, TEXT, Align::Left);
         let sub = draw::fit(g, F::UiSemi, &sub, 19.0, 0.02, Self::geom(ctx).1 - 40.0);
         draw::text_t(g, F::UiSemi, &sub, lx + 32.0, y + 46.0, 19.0, 0.02, TEXT_DIM, Align::Left);
-        if filtered && ctx.ui.button(&ctx.gfx, "sel_clearall", Rect::new(lx + 30.0, y + 80.0, 260.0, 54.0), "CLEAR FILTERS", true) {
+        let clear_w = (draw::measure(&ctx.gfx, F::UiBold, t!("menus.select.clear_filters"), 54.0 * 0.4, 0.14) + 70.0).max(260.0);
+        if filtered && ctx.ui.button(&ctx.gfx, "sel_clearall", Rect::new(lx + 30.0, y + 80.0, clear_w, 54.0), t!("menus.select.clear_filters"), true) {
             self.acts.push(Act::ClearFilters);
             self.acts.push(Act::ClearSearch);
         }
         let failed = self.tab == Tab::Players && ctx.online.player.error.is_some() && !filtered;
-        if failed && ctx.ui.button(&ctx.gfx, "sel_retry", Rect::new(lx + 30.0, y + 80.0, 220.0, 54.0), "RETRY", true) {
+        if failed && ctx.ui.button(&ctx.gfx, "sel_retry", Rect::new(lx + 30.0, y + 80.0, 220.0, 54.0), t!("menus.retry"), true) {
             self.browse_players(ctx, true);
         }
     }
@@ -1979,30 +1991,32 @@ impl Select {
         let g = &ctx.gfx;
         draw::poly(&[vec2(r.x, r.y), vec2(r.x + r.w, r.y), vec2(r.x + r.w - 26.0, r.y + r.h), vec2(r.x, r.y + r.h)], alpha(hex(0xeeeaf6), 0.94));
         let dark = hex(0x2c2742);
-        draw::text_t(g, F::Hero, "BEST", r.x + 24.0, r.y + 30.0, 26.0, 0.0, scale_rgb(acc, 0.6), Align::Left);
+        draw::text_t(g, F::Hero, t!("menus.select.best"), r.x + 24.0, r.y + 30.0, 26.0, 0.0, scale_rgb(acc, 0.6), Align::Left);
+        let best_w = draw::measure(g, F::Hero, t!("menus.select.best"), 26.0, 0.0);
         match best {
             Some((b, online)) => {
                 if online {
-                    draw::text_t(g, F::UiBold, "ONLINE", r.x + 96.0, r.y + 30.0, 12.0, 0.24, scale_rgb(acc, 0.6), Align::Left);
+                    draw::text_t(g, F::UiBold, t!("menus.select.online"), r.x + 24.0 + (best_w + 14.0).max(72.0), r.y + 30.0, 12.0, 0.24, scale_rgb(acc, 0.6), Align::Left);
                 }
                 draw::text_t(g, F::Hero, &thousands(b.score), r.x + 24.0, r.y + 66.0, 32.0, 0.0, dark, Align::Left);
                 draw::text_t(g, F::UiBold, &format!("{:.2}%", b.accuracy * 100.0), r.x + 240.0, r.y + 66.0, 18.0, 0.06, dark, Align::Left);
                 draw::grade(g, &b.grade, vec2(r.x + r.w - 76.0, r.y + 48.0), 62.0 * 0.72, 1.0);
                 if b.full_combo {
-                    draw::text_t(g, F::UiBold, "FULL COMBO", r.x + 240.0, r.y + 30.0, 14.0, 0.2, scale_rgb(acc, 0.7), Align::Left);
+                    draw::text_t(g, F::UiBold, t!("menus.full_combo"), r.x + 240.0, r.y + 30.0, 14.0, 0.2, scale_rgb(acc, 0.7), Align::Left);
                 }
             }
-            None => draw::text_t(g, F::UiBold, "NO PLAYS YET", r.x + 24.0, r.y + 66.0, 20.0, 0.16, alpha(dark, 0.6), Align::Left),
+            None => draw::text_t(g, F::UiBold, t!("menus.no_plays_yet"), r.x + 24.0, r.y + 66.0, 20.0, 0.16, alpha(dark, 0.6), Align::Left),
         }
         // Rank on this board, reserved space (no jump when it arrives).
         let rank_line = match (&rank, Self::online_song(ctx, &e), Self::online(ctx)) {
-            (Some(m), _, true) => format!("#{} WORLDWIDE", thousands(m.rank)),
-            (None, true, true) if has_best => "NOT RANKED YET".into(),
+            (Some(m), _, true) => t!("menus.select.worldwide", rank = thousands(m.rank)),
+            (None, true, true) if has_best => t!("menus.not_ranked_yet").into(),
             _ => String::new(),
         };
+        let rank_line = draw::fit(g, F::UiBold, &rank_line, 14.0, 0.16, r.w - 360.0 - 34.0);
         draw::text_t(g, F::UiBold, &rank_line, r.x + 360.0, r.y + 66.0, 14.0, 0.16, scale_rgb(acc, 0.6), Align::Left);
         if let Some(c) = &e.authors[self.diff] {
-            draw::text_t(g, F::UiSemi, &format!("CHART BY {}", c.to_uppercase()), r.x + r.w + 24.0, r.y + 30.0, 14.0, 0.2, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::UiSemi, &t!("menus.select.chart_by", name = crate::i18n::upper(c)), r.x + r.w + 24.0, r.y + 30.0, 14.0, 0.2, TEXT_DIM, Align::Left);
         }
         self.draw_mods(ctx, r, false);
     }
@@ -2011,15 +2025,16 @@ impl Select {
     /// windows. `off`: grey, and clicks do nothing.
     fn draw_mods(&mut self, ctx: &mut Ctx, r: Rect, off: bool) {
         let acc = ctx.stage.accent;
-        let practice = match self.mods.practice {
-            0 => "PRACTICE".to_string(),
-            100 => "PRACTICE".to_string(),
-            p => format!("PRACTICE {p}%"),
-        };
-        let names = [("NO FAIL".to_string(), self.mods.no_fail), ("AUTO".to_string(), self.mods.auto), ("MIRROR".to_string(), self.mods.mirror), (practice, self.mods.practice > 0)];
+        let names = self.mod_names();
         let x0 = r.x + r.w + 24.0;
         let room = ctx.gfx.vw - 30.0 - x0;
-        let widths = [96.0f32, 80.0, 96.0, 150.0];
+        // Each chip as wide as its label needs (at least the English widths); PRACTICE leaves
+        // room for its speed.
+        let mut widths = [96.0f32, 80.0, 96.0, 150.0];
+        for (i, w) in widths.iter_mut().enumerate() {
+            let label = if i == 3 { t!("menus.mods.practice_pct", p = 75) } else { names[i].0.clone() };
+            *w = w.max(draw::measure(&ctx.gfx, F::UiBold, &label, 40.0 * 0.42, 0.08) + 22.0);
+        }
         let k = (room / (widths.iter().sum::<f32>() + 8.0 * 3.0)).min(1.0);
         let mut mx = x0;
         for (i, (name, on)) in names.iter().enumerate() {
@@ -2031,8 +2046,17 @@ impl Select {
             }
         }
         if self.mods.practice > 0 && !off {
-            draw::text_t(&ctx.gfx, F::UiBold, "NOTHING SAVED · L LOOPS A SECTION", x0, r.y + 106.0, 12.0, 0.2, AMBER, Align::Left);
+            draw::text_t(&ctx.gfx, F::UiBold, t!("menus.select.practice_note"), x0, r.y + 106.0, 12.0, 0.2, AMBER, Align::Left);
         }
+    }
+
+    /// The mods' chip labels (PRACTICE with its speed) and whether each is on.
+    pub(super) fn mod_names(&self) -> [(String, bool); 4] {
+        let practice = match self.mods.practice {
+            0 | 100 => t!("menus.mods.practice").to_string(),
+            p => t!("menus.mods.practice_pct", p = p),
+        };
+        [(t!("menus.mods.no_fail").to_string(), self.mods.no_fail), (t!("menus.mods.auto").to_string(), self.mods.auto), (t!("menus.mods.mirror").to_string(), self.mods.mirror), (practice, self.mods.practice > 0)]
     }
 
     // ------------------------------------------------------------ ULTRA warning
@@ -2044,7 +2068,27 @@ impl Select {
         let col = Difficulty::Ultra.color();
         draw_rectangle(0.0, 0.0, vw, vh, alpha(BLACK, 0.72 * k));
         let w = 860.0f32.min(vw - 80.0);
-        let h = 430.0;
+        // Paragraphs (their lines as the text breaks them, wrapped further if too wide).
+        let paras = [
+            (t!("menus.select.ultra_head"), WHITE, F::UiBold, 20.0),
+            (t!("menus.select.ultra_lane"), TEXT, F::UiSemi, 18.0),
+            (t!("menus.select.ultra_board"), TEXT, F::UiSemi, 18.0),
+            (t!("menus.select.ultra_dizzy"), TEXT_DIM, F::UiSemi, 18.0),
+        ];
+        let mut lines: Vec<(String, Color, F, f32, f32)> = Vec::new();
+        let mut ly = 0.0;
+        for (pi, (text, c, f, size)) in paras.iter().enumerate() {
+            if pi >= 2 {
+                ly += 12.0;
+            }
+            for part in text.split('\n') {
+                for l in crate::ui::wrap_text(&ctx.gfx, *f, part, *size, 0.02, w - 60.0) {
+                    lines.push((l, *c, *f, *size, ly));
+                    ly += 34.0;
+                }
+            }
+        }
+        let h = 430.0f32.max(150.0 + ly + 86.0);
         let r = Rect::new(vw / 2.0 - w / 2.0, vh / 2.0 - h / 2.0 + (1.0 - k) * 30.0, w, h);
         let g = &ctx.gfx;
         g.additive(true);
@@ -2055,25 +2099,15 @@ impl Select {
         // The title shakes a little: it's that kind of level.
         let jit = vec2((t * 37.0).sin() * 2.0, (t * 29.0).cos() * 1.5) * (0.5 + 0.5 * (t * 3.0).sin().abs());
         draw::text_fancy(g, F::Hero, "ULTRA", r.x + w / 2.0 + jit.x, r.y + 78.0 + jit.y, 84.0, 0.04, alpha(WHITE, k), alpha(col, k), alpha(scale_rgb(col, 0.3), k), 0.0, Align::Center);
-        let lines = [
-            ("THIS IS THE MOST INTENSE WAY TO PLAY THIS SONG.", WHITE),
-            ("The lane rolls, spins and turns upside down,", TEXT),
-            ("the paddle is smaller and the balls come faster.", TEXT),
-            ("Because it's this intense, ULTRA is not on the leaderboard:", TEXT),
-            ("your scores stay on this device.", TEXT),
-            ("Feeling dizzy? Pause and take a break.", TEXT_DIM),
-        ];
-        for (i, (s, c)) in lines.iter().enumerate() {
-            let size = if i == 0 { 20.0 } else { 18.0 };
-            let f = if i == 0 { F::UiBold } else { F::UiSemi };
-            draw::text_t(g, f, s, r.x + w / 2.0, r.y + 150.0 + i as f32 * 34.0 + if i >= 3 { 12.0 } else { 0.0 } + if i >= 5 { 12.0 } else { 0.0 }, size, 0.02, alpha(*c, k), Align::Center);
+        for (s, c, f, size, ly) in &lines {
+            draw::text_t(g, *f, s, r.x + w / 2.0, r.y + 150.0 + ly, *size, 0.02, alpha(*c, k), Align::Center);
         }
         let bw = 220.0;
         let by = r.y + h - 72.0;
-        if ctx.ui.button(&ctx.gfx, "ultra_back", Rect::new(r.x + w / 2.0 - bw - 12.0, by, bw, 48.0), "BACK", false) {
+        if ctx.ui.button(&ctx.gfx, "ultra_back", Rect::new(r.x + w / 2.0 - bw - 12.0, by, bw, 48.0), t!("menus.back"), false) {
             self.acts.push(Act::UltraBack);
         }
-        if ctx.ui.button(&ctx.gfx, "ultra_go", Rect::new(r.x + w / 2.0 + 12.0, by, bw, 48.0), "PLAY ULTRA", true) {
+        if ctx.ui.button(&ctx.gfx, "ultra_go", Rect::new(r.x + w / 2.0 + 12.0, by, bw, 48.0), t!("menus.select.play_ultra"), true) {
             self.acts.push(Act::UltraGo);
         }
     }
@@ -2099,10 +2133,11 @@ impl Select {
         draw::chamfer(Rect::new(r.x + 6.0, r.y + 8.0, r.w, r.h), 12.0, alpha(BLACK, 0.4 * k));
         draw::chamfer(r, 12.0, alpha(hex(0x0d0a1e), 0.97 * k));
         draw::chamfer_line(r, 12.0, 1.5, alpha(acc, 0.8 * k));
-        let head = if kind == PopKind::Genre { "GENRE" } else { "MOODS · ALL MUST MATCH" };
-        draw::text_t(g, F::UiBold, head, r.x + 16.0, r.y + 22.0, 12.0, 0.26, alpha(TEXT_DIM, k), Align::Left);
+        let head = if kind == PopKind::Genre { t!("menus.select.genre") } else { t!("menus.select.moods_all") };
+        let head = draw::fit(g, F::UiBold, head, 12.0, 0.26, r.w - 32.0);
+        draw::text_t(g, F::UiBold, &head, r.x + 16.0, r.y + 22.0, 12.0, 0.26, alpha(TEXT_DIM, k), Align::Left);
         if opts.is_empty() {
-            draw::text_t(g, F::UiSemi, "No tags in this view", r.x + 16.0, r.y + 58.0, 16.0, 0.02, alpha(TEXT_DIM, k), Align::Left);
+            draw::text_t(g, F::UiSemi, t!("menus.select.no_tags"), r.x + 16.0, r.y + 58.0, 16.0, 0.02, alpha(TEXT_DIM, k), Align::Left);
             return;
         }
         // Keep the keyboard selection visible.
@@ -2165,35 +2200,43 @@ impl Select {
         let (vw, vh) = (g.vw, g.vh);
         let searching = ctx.ui.focus == ui::id(SEARCH);
         let hints: Vec<(&str, &str)> = if self.dialog.is_some() {
-            vec![("ENTER", "OK"), ("ESC", "CANCEL")]
+            vec![("ENTER", t!("menus.ok")), ("ESC", t!("menus.cancel"))]
         } else if let Some(p) = &self.pop {
             if p.kind == PopKind::Picker {
-                vec![("↑ ↓", "PLAYLIST"), ("ENTER", "ADD / REMOVE"), ("ESC", "CLOSE")]
+                vec![("↑ ↓", t!("menus.select.hint_playlist")), ("ENTER", t!("menus.select.hint_add_remove")), ("ESC", t!("menus.close"))]
             } else {
-                vec![("↑ ↓", "TAG"), ("ENTER", "TOGGLE"), ("BKSP", "CLEAR"), ("ESC", "CLOSE")]
+                vec![("↑ ↓", t!("menus.select.hint_tag")), ("ENTER", t!("menus.select.hint_toggle")), ("BKSP", t!("menus.select.hint_clear")), ("ESC", t!("menus.close"))]
             }
         } else if self.drawer.open {
             self.drawer.hints()
         } else if searching {
-            vec![("ENTER", "DONE"), ("ESC", "CLEAR")]
+            vec![("ENTER", t!("menus.done")), ("ESC", t!("menus.select.hint_clear"))]
         } else if self.tab == Tab::Playlists && self.open_pl.is_none() {
             let own = self.focused_playlist(ctx).map(|p| p.kind == "user").unwrap_or(false);
-            let mut v = vec![("TAB", "PANEL"), ("Q E", "TABS"), ("/", "SEARCH"), ("N", "NEW")];
+            let mut v = vec![("TAB", t!("menus.select.hint_panel")), ("Q E", t!("menus.select.hint_tabs")), ("/", t!("menus.select.hint_search")), ("N", t!("menus.select.hint_new"))];
             if own {
-                v.push(("R", "RENAME"));
-                v.push(("V", "PROFILE"));
-                v.push(("DEL", "DELETE"));
+                v.push(("R", t!("menus.rename")));
+                v.push(("V", t!("menus.select.hint_profile")));
+                v.push(("DEL", t!("menus.delete")));
             }
-            v.push(("↑ ↓ ← →", "PICK"));
+            v.push(("↑ ↓ ← →", t!("menus.select.hint_pick")));
             v
         } else {
-            let mut v = vec![("TAB", "PANEL"), ("Q E", "TABS"), ("O", "SORT"), ("G M", "FILTER"), ("/", "SEARCH"), ("F", "FAVORITE"), ("P", "ADD TO")];
+            let mut v = vec![
+                ("TAB", t!("menus.select.hint_panel")),
+                ("Q E", t!("menus.select.hint_tabs")),
+                ("O", t!("menus.select.hint_sort")),
+                ("G M", t!("menus.select.hint_filter")),
+                ("/", t!("menus.select.hint_search")),
+                ("F", t!("menus.select.hint_favorite")),
+                ("P", t!("menus.select.hint_add_to")),
+            ];
             let own = self.tab == Tab::Playlists && self.open_pl.as_ref().and_then(|id| ctx.online.playlists.find(id)).map(|p| p.is_own()).unwrap_or(false);
             if own {
-                v.push(("SHIFT ↑ ↓", "MOVE"));
-                v.push(("DEL", "REMOVE"));
+                v.push(("SHIFT ↑ ↓", t!("menus.select.hint_move")));
+                v.push(("DEL", t!("menus.select.hint_remove")));
             }
-            v.push(("← →", "LEVEL"));
+            v.push(("← →", t!("menus.select.hint_level")));
             v
         };
         let play_w = 260.0;

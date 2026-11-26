@@ -23,12 +23,12 @@ impl Select {
         let idx = &ctx.online.playlists.index;
         let mut out = Vec::new();
         let sections: [(&'static str, &dyn Fn(&Playlist) -> bool); 4] =
-            [("YOUR PLAYLISTS", &|p: &Playlist| p.is_own()), ("FEATURED", &|p: &Playlist| p.kind == "curated"), ("GENRES", &|p: &Playlist| p.kind == "genre"), ("MOODS", &|p: &Playlist| p.kind == "mood")];
+            [("own", &|p: &Playlist| p.is_own()), ("featured", &|p: &Playlist| p.kind == "curated"), ("genres", &|p: &Playlist| p.kind == "genre"), ("moods", &|p: &Playlist| p.kind == "mood")];
         for (name, pick) in sections {
             for p in idx.iter().filter(|p| pick(p) && hit(p)) {
                 out.push(Tile { section: name, pl: Some(p.clone()) });
             }
-            if name == "YOUR PLAYLISTS" && ctx.account.token().is_some() && q.is_empty() {
+            if name == "own" && ctx.account.token().is_some() && q.is_empty() {
                 out.push(Tile { section: name, pl: None });
             }
         }
@@ -48,12 +48,12 @@ impl Select {
         match (ctx.account.status, ctx.account.token().cloned()) {
             (Status::Online, Some(t)) => Some(t),
             (Status::Offline, _) => {
-                ctx.online.toast("You're offline — playlists are read-only", false);
+                ctx.online.toast(t!("menus.select.pl.toast_offline"), false);
                 ctx.play(Sfx::UiError);
                 None
             }
             _ => {
-                ctx.online.toast("Log in to make playlists", false);
+                ctx.online.toast(t!("menus.select.pl.toast_login"), false);
                 ctx.play(Sfx::UiError);
                 None
             }
@@ -111,7 +111,7 @@ impl Select {
                 if let Some(t) = Self::can_edit(ctx) {
                     let on = !p.is_public.unwrap_or(false);
                     ctx.online.playlists.set_public(&p.id, on, &t);
-                    ctx.online.toast(if on { format!("\"{}\" shows on your profile", p.title) } else { format!("\"{}\" is hidden from your profile", p.title) }, true);
+                    ctx.online.toast(if on { t!("menus.select.pl.toast_public", name = p.title) } else { t!("menus.select.pl.toast_hidden", name = p.title) }, true);
                     ctx.play(Sfx::UiToggle);
                 }
             }
@@ -139,7 +139,7 @@ impl Select {
                 }
                 // Reordering works on the playlist order (no sort / search / filters on top).
                 if self.sort != view::SORT_DEFAULT || self.filters.active() || !self.q_applied.is_empty() {
-                    ctx.online.toast("Set SORT: DEFAULT and clear search + filters to reorder", false);
+                    ctx.online.toast(t!("menus.select.pl.toast_reorder"), false);
                     ctx.play(Sfx::UiError);
                     return;
                 }
@@ -281,14 +281,16 @@ impl Select {
                     draw::chamfer(r, 12.0, alpha(BG2, 0.5 + 0.2 * pulse));
                     draw_rectangle(r.x, r.y + r.h + 18.0, r.w * 0.7, 14.0, alpha(BG2, 0.6));
                 }
-                draw::text_t(g, F::UiBold, "LOADING PLAYLISTS…", lx, top + 10.0, 14.0, 0.24, TEXT_DIM, Align::Left);
+                draw::text_t(g, F::UiBold, t!("menus.select.pl.loading"), lx, top + 10.0, 14.0, 0.24, TEXT_DIM, Align::Left);
             } else {
                 let offline = !Self::online(ctx);
                 let g = &ctx.gfx;
-                let (head, sub) = if offline { ("PLAYLISTS NEED TOKIGAME.COM", "You're offline and there's no saved copy yet.".to_string()) } else { ("CAN'T LOAD PLAYLISTS", err.map(|e| e.message()).unwrap_or_default()) };
-                draw::text_t(g, F::Hero, head, lx + 30.0, top + 90.0, 40.0, 0.0, TEXT, Align::Left);
+                let (head, sub) = if offline { (t!("menus.select.pl.need_online"), t!("menus.select.pl.need_online_sub").to_string()) } else { (t!("menus.select.pl.cant_load"), err.map(|e| e.message()).unwrap_or_default()) };
+                let head = draw::fit(g, F::Hero, head, 40.0, 0.0, lw - 40.0);
+                let sub = draw::fit(g, F::UiSemi, &sub, 19.0, 0.02, lw - 40.0);
+                draw::text_t(g, F::Hero, &head, lx + 30.0, top + 90.0, 40.0, 0.0, TEXT, Align::Left);
                 draw::text_t(g, F::UiSemi, &sub, lx + 32.0, top + 136.0, 19.0, 0.02, TEXT_DIM, Align::Left);
-                if !offline && ctx.ui.button(&ctx.gfx, "pl_retry", Rect::new(lx + 30.0, top + 170.0, 220.0, 54.0), "RETRY", true) {
+                if !offline && ctx.ui.button(&ctx.gfx, "pl_retry", Rect::new(lx + 30.0, top + 170.0, 220.0, 54.0), t!("menus.retry"), true) {
                     ctx.online.playlists.refresh(ctx.account.token(), ctx.time as f64, true);
                 }
             }
@@ -298,9 +300,11 @@ impl Select {
         let tiles = self.tiles(ctx);
         if tiles.is_empty() {
             let g = &ctx.gfx;
-            let q = self.q_applied.trim().to_uppercase();
-            draw::text_t(g, F::Hero, &format!("NO PLAYLISTS MATCH \"{q}\""), lx + 30.0, top + 90.0, 40.0, 0.0, TEXT, Align::Left);
-            if ctx.ui.button(&ctx.gfx, "pl_clearq", Rect::new(lx + 30.0, top + 130.0, 260.0, 54.0), "CLEAR SEARCH", true) {
+            let q = crate::i18n::upper(self.q_applied.trim());
+            let head = draw::fit(g, F::Hero, &t!("menus.select.pl.no_match", q = q), 40.0, 0.0, lw - 40.0);
+            draw::text_t(g, F::Hero, &head, lx + 30.0, top + 90.0, 40.0, 0.0, TEXT, Align::Left);
+            let bw = (draw::measure(g, F::UiBold, t!("menus.select.pl.clear_search"), 54.0 * 0.4, 0.14) + 70.0).max(260.0);
+            if ctx.ui.button(&ctx.gfx, "pl_clearq", Rect::new(lx + 30.0, top + 130.0, bw, 54.0), t!("menus.select.pl.clear_search"), true) {
                 self.acts.push(Act::ClearSearch);
             }
             self.grid_rects.clear();
@@ -348,11 +352,17 @@ impl Select {
         for (hy, name) in heads {
             let y = hy + off + 12.0;
             if y > top - 20.0 && y < bottom {
+                let name = match name {
+                    "own" => t!("menus.select.pl.sec_own"),
+                    "featured" => t!("menus.select.pl.sec_featured"),
+                    "genres" => t!("menus.select.pl.sec_genres"),
+                    _ => t!("menus.select.pl.sec_moods"),
+                };
                 ui::header(&ctx.gfx, lx, y, lw, name, alpha(acc, fade_at(y)));
             }
         }
         if ctx.online.playlists.stale && !Self::online(ctx) {
-            draw::text_t(&ctx.gfx, F::UiBold, "OFFLINE · SAVED COPY", lx + lw, 180.0, 12.0, 0.24, AMBER, Align::Right);
+            draw::text_t(&ctx.gfx, F::UiBold, t!("menus.select.pl.offline_saved"), lx + lw, 180.0, 12.0, 0.24, AMBER, Align::Right);
         }
         let k_in = ease_out_cubic(clamp01(self.intro * 2.0));
         for (i, t) in tiles.iter().enumerate() {
@@ -382,16 +392,17 @@ impl Select {
                 Some(p) => {
                     self.collage(ctx, p, cover, acc);
                     let g = &ctx.gfx;
-                    let title = draw::fit(g, F::UiBold, &p.title.to_uppercase(), 18.0, 0.06, TILE_W);
+                    let title = draw::fit(g, F::UiBold, &crate::i18n::upper(&p.title), 18.0, 0.06, TILE_W);
                     draw::text_t(g, F::UiBold, &title, r.x, r.y + TILE_W + 24.0 - lift, 18.0, 0.06, alpha(if selected { WHITE } else { TEXT }, fade), Align::Left);
-                    let mut sub = format!("{} song{}", p.song_count, if p.song_count == 1 { "" } else { "s" });
+                    let mut sub = tn!("menus.select.pl.n_songs", p.song_count);
                     if p.kind == "user" || p.is_favorites() {
                         if p.is_public == Some(true) {
-                            sub += " · on profile";
+                            sub += &format!(" · {}", t!("menus.select.pl.on_profile_lower"));
                         }
                     } else if let Some(o) = p.owner.as_ref().filter(|_| p.kind == "user") {
                         sub += &format!(" · @{}", o.username);
                     }
+                    let sub = draw::fit(g, F::UiSemi, &sub, 14.0, 0.04, TILE_W);
                     draw::text_t(g, F::UiSemi, &sub, r.x, r.y + TILE_W + 46.0 - lift, 14.0, 0.04, alpha(TEXT_DIM, fade), Align::Left);
                 }
                 None => {
@@ -399,8 +410,9 @@ impl Select {
                     draw::chamfer(cover, 14.0, alpha(mix(BG1, acc, if over { 0.25 } else { 0.12 }), 0.9 * fade));
                     draw::chamfer_line(cover, 14.0, 1.5, alpha(acc, 0.7 * fade));
                     super::glyph(cover.center(), 46.0, super::Glyph::Plus, alpha(WHITE, fade));
-                    draw::text_t(g, F::UiBold, "NEW PLAYLIST", r.x, r.y + TILE_W + 24.0 - lift, 18.0, 0.06, alpha(TEXT, fade), Align::Left);
-                    draw::text_t(g, F::UiSemi, "press N", r.x, r.y + TILE_W + 46.0 - lift, 14.0, 0.04, alpha(TEXT_DIM, fade), Align::Left);
+                    let head = draw::fit(g, F::UiBold, t!("menus.select.pl.new_playlist"), 18.0, 0.06, TILE_W);
+                    draw::text_t(g, F::UiBold, &head, r.x, r.y + TILE_W + 24.0 - lift, 18.0, 0.06, alpha(TEXT, fade), Align::Left);
+                    draw::text_t(g, F::UiSemi, t!("menus.select.pl.press_n"), r.x, r.y + TILE_W + 46.0 - lift, 14.0, 0.04, alpha(TEXT_DIM, fade), Align::Left);
                 }
             }
             if selected {
@@ -420,7 +432,7 @@ impl Select {
         let p = self.focused_playlist(ctx);
         let loading = ctx.online.playlists.loading(&id);
         let y = 208.0;
-        let title = p.as_ref().map(|p| p.title.to_uppercase()).unwrap_or_else(|| "PLAYLIST".into());
+        let title = p.as_ref().map(|p| crate::i18n::upper(&p.title)).unwrap_or_else(|| t!("menus.select.pl.playlist").into());
         let count = p.as_ref().map(|p| p.song_count).unwrap_or(self.items.len() as u64);
         // ◂ back.
         let br = Rect::new(lx - 6.0, y - 22.0, 40.0, 44.0);
@@ -440,12 +452,12 @@ impl Select {
         let head = draw::fit(g, F::Hero, &title, 30.0, 0.02, lw - tools_w - 220.0);
         draw::text_t(g, F::Hero, &head, lx + 34.0, y, 30.0, 0.02, WHITE, Align::Left);
         let hw = draw::measure(g, F::Hero, &head, 30.0, 0.02);
-        let mut sub = format!("·  {count} song{}", if count == 1 { "" } else { "s" });
+        let mut sub = format!("·  {}", tn!("menus.select.pl.n_songs", count));
         if let Some(o) = p.as_ref().and_then(|p| p.owner.clone()).filter(|_| !own) {
-            sub += &format!("  ·  BY @{}", o.username.to_uppercase());
+            sub += &format!("  ·  {}", t!("menus.select.pl.by", name = crate::i18n::upper(&o.username)));
         }
         if loading {
-            sub += "  ·  UPDATING…";
+            sub += &format!("  ·  {}", t!("menus.select.pl.updating"));
         }
         draw::text_t(g, F::UiBold, &sub, lx + 48.0 + hw, y + 2.0, 15.0, 0.16, TEXT_DIM, Align::Left);
         if let Some(d) = p.as_ref().map(|p| p.description.clone()).filter(|d| !d.is_empty()) {
@@ -454,7 +466,8 @@ impl Select {
         }
         // Someone else's playlist: report it.
         if let Some(pp) = p.as_ref().filter(|p| p.kind == "user" && !p.is_own()) {
-            if !pp.owner.as_ref().is_some_and(|o| crate::scenes::report::is_me(ctx, &o.username)) && ctx.ui.chip(&ctx.gfx, "pl_report", Rect::new(lx + lw - 120.0, y - 18.0, 120.0, 36.0), "REPORT", false, CORAL) {
+            let rw = (draw::measure(&ctx.gfx, F::UiBold, t!("menus.report"), 36.0 * 0.42, 0.08) + 30.0).max(120.0);
+            if !pp.owner.as_ref().is_some_and(|o| crate::scenes::report::is_me(ctx, &o.username)) && ctx.ui.chip(&ctx.gfx, "pl_report", Rect::new(lx + lw - rw, y - 18.0, rw, 36.0), t!("menus.report"), false, CORAL) {
                 self.acts.push(Act::Report);
             }
         }
@@ -465,9 +478,9 @@ impl Select {
         let fav = p.is_favorites();
         let public = p.is_public.unwrap_or(false);
         let items: Vec<(&str, String, Act, bool)> = vec![
-            ("pl_del", "DELETE".into(), Act::Delete, !fav),
-            ("pl_ren", "RENAME".into(), Act::Rename, !fav),
-            ("pl_pub", if public { "ON PROFILE".into() } else { "SHOW ON PROFILE".into() }, Act::Public, true),
+            ("pl_del", t!("menus.delete").into(), Act::Delete, !fav),
+            ("pl_ren", t!("menus.rename").into(), Act::Rename, !fav),
+            ("pl_pub", if public { t!("menus.select.pl.on_profile").into() } else { t!("menus.select.pl.show_on_profile").into() }, Act::Public, true),
         ];
         for (key, label, act, show) in items {
             if !show {
@@ -490,7 +503,7 @@ impl Select {
             x -= 10.0;
         }
         if !online {
-            draw::text_t(&ctx.gfx, F::UiBold, "OFFLINE · READ-ONLY", lx + lw, y + 30.0, 12.0, 0.24, AMBER, Align::Right);
+            draw::text_t(&ctx.gfx, F::UiBold, t!("menus.select.pl.offline_readonly"), lx + lw, y + 30.0, 12.0, 0.24, AMBER, Align::Right);
         }
     }
 
@@ -530,14 +543,14 @@ impl Select {
         let Some(e) = self.current() else { return Vec::new() };
         let pls = &ctx.online.playlists;
         let mut v: Vec<(String, String, Option<bool>)> = pls.own().into_iter().map(|p| (p.id.clone(), p.title.clone(), pls.contains(&p.id, &e.id))).collect();
-        v.push((String::new(), "New playlist…".into(), None));
+        v.push((String::new(), t!("menus.select.pl.new_playlist_item").into(), None));
         v
     }
 
     pub(super) fn open_picker(&mut self, ctx: &mut Ctx) {
         let Some(e) = self.current().cloned() else { return };
         if !Self::online_song(ctx, &e) {
-            ctx.online.toast("Only songs on tokigame.com can go in playlists", false);
+            ctx.online.toast(t!("menus.select.pl.toast_online_only"), false);
             ctx.play(Sfx::UiError);
             return;
         }
@@ -568,7 +581,7 @@ impl Select {
         } else {
             ctx.online.playlists.set_song(&id, r, !has, &t);
         }
-        ctx.online.toast(if has { format!("Removed from \"{title}\"") } else { format!("Added to \"{title}\"") }, true);
+        ctx.online.toast(if has { t!("menus.select.pl.toast_removed", name = title) } else { t!("menus.select.pl.toast_added", name = title) }, true);
         ctx.play(if has { Sfx::UiBack } else { Sfx::UiSelect });
         if self.open_pl.as_deref() == Some(id.as_str()) {
             self.rebuild(ctx);
@@ -602,7 +615,7 @@ impl Select {
         draw::chamfer(Rect::new(r.x + 6.0, r.y + 8.0, r.w, r.h), 12.0, alpha(BLACK, 0.4 * k));
         draw::chamfer(r, 12.0, alpha(hex(0x0d0a1e), 0.97 * k));
         draw::chamfer_line(r, 12.0, 1.5, alpha(acc, 0.8 * k));
-        let head = draw::fit(g, F::UiBold, &format!("ADD \"{}\" TO", title.to_uppercase()), 12.0, 0.2, r.w - 30.0);
+        let head = draw::fit(g, F::UiBold, &t!("menus.select.pl.add_to", name = crate::i18n::upper(&title)), 12.0, 0.2, r.w - 30.0);
         draw::text_t(g, F::UiBold, &head, r.x + 16.0, r.y + 24.0, 12.0, 0.2, TEXT_DIM, Align::Left);
         let mut picks = Vec::new();
         for (i, (id, label, has)) in rows.iter().enumerate() {
@@ -685,7 +698,7 @@ impl Select {
         match d.kind.clone() {
             DialogKind::NewPlaylist(song) => {
                 if name.is_empty() {
-                    ctx.online.toast("Give the playlist a name", false);
+                    ctx.online.toast(t!("menus.select.pl.toast_need_name"), false);
                     ctx.play(Sfx::UiError);
                     self.dialog = Some(Dialog { text: d.text, ..d });
                     ctx.ui.focus = ui::id("pl_dialog_name");
@@ -694,7 +707,7 @@ impl Select {
                 let first = song.and_then(|id| self.items.iter().find(|e| e.id == id).cloned()).map(|e| self.remote_of(ctx, &e));
                 let with_song = first.is_some();
                 ctx.online.playlists.create(&name, first, &t);
-                ctx.online.toast(if with_song { format!("Made \"{name}\" with this song") } else { format!("Made \"{name}\"") }, true);
+                ctx.online.toast(if with_song { t!("menus.select.pl.toast_made_with_song", name = name) } else { t!("menus.select.pl.toast_made", name = name) }, true);
                 ctx.play(Sfx::UiSelect);
             }
             DialogKind::Rename(id) => {
@@ -705,7 +718,7 @@ impl Select {
             }
             DialogKind::Delete(id) => {
                 ctx.online.playlists.delete(&id, &t);
-                ctx.online.toast(format!("Deleted \"{}\"", d.text), true);
+                ctx.online.toast(t!("menus.select.pl.toast_deleted", name = d.text), true);
                 ctx.play(Sfx::UiBack);
                 if self.open_pl.as_deref() == Some(id.as_str()) {
                     self.playlist_act(ctx, Act::ClosePlaylist);
@@ -727,16 +740,17 @@ impl Select {
         draw::chamfer(r, 22.0, alpha(hex(0x0d0a1e), 0.98));
         draw::chamfer_line(r, 22.0, 1.5, alpha(acc, 0.8));
         let (head, ok) = match &d.kind {
-            DialogKind::NewPlaylist(_) => ("NEW PLAYLIST", "CREATE"),
-            DialogKind::Rename(_) => ("RENAME PLAYLIST", "RENAME"),
-            DialogKind::Delete(_) => ("DELETE PLAYLIST?", "DELETE"),
+            DialogKind::NewPlaylist(_) => (t!("menus.select.pl.new_playlist"), t!("menus.select.pl.create")),
+            DialogKind::Rename(_) => (t!("menus.select.pl.rename_playlist"), t!("menus.rename")),
+            DialogKind::Delete(_) => (t!("menus.select.pl.delete_playlist"), t!("menus.delete")),
         };
-        draw::text_t(&ctx.gfx, F::Hero, head, r.x + 40.0, r.y + 52.0, 36.0, 0.02, WHITE, Align::Left);
+        let head = draw::fit(&ctx.gfx, F::Hero, head, 36.0, 0.02, w - 80.0);
+        draw::text_t(&ctx.gfx, F::Hero, &head, r.x + 40.0, r.y + 52.0, 36.0, 0.02, WHITE, Align::Left);
         if matches!(d.kind, DialogKind::Delete(_)) {
-            let line = draw::fit(&ctx.gfx, F::UiSemi, &format!("\"{}\" goes away for good. Scores aren't affected.", d.text), 19.0, 0.02, w - 80.0);
+            let line = draw::fit(&ctx.gfx, F::UiSemi, &t!("menus.select.pl.delete_line", name = d.text), 19.0, 0.02, w - 80.0);
             draw::text_t(&ctx.gfx, F::UiSemi, &line, r.x + 40.0, r.y + 120.0, 19.0, 0.02, TEXT, Align::Left);
         } else {
-            ctx.ui.text_field_ex(&ctx.gfx, "pl_dialog_name", Rect::new(r.x + 40.0, r.y + 96.0, w - 80.0, 56.0), "", &mut d.text, &FieldOpts { max_chars: NAME_MAX, placeholder: "night drive", scene_keys: true, ..FieldOpts::default() });
+            ctx.ui.text_field_ex(&ctx.gfx, "pl_dialog_name", Rect::new(r.x + 40.0, r.y + 96.0, w - 80.0, 56.0), "", &mut d.text, &FieldOpts { max_chars: NAME_MAX, placeholder: t!("menus.select.pl.name_placeholder"), scene_keys: true, ..FieldOpts::default() });
             let n = d.text.chars().count();
             draw::text_t(&ctx.gfx, F::Ui, &format!("{n}/{NAME_MAX}"), r.x + w - 40.0, r.y + 170.0, 13.0, 0.04, TEXT_FAINT, Align::Right);
         }
@@ -748,7 +762,7 @@ impl Select {
             let br = Rect::new(r.x + 40.0, r.y + r.h - 82.0, 220.0, 56.0);
             draw::skew_line(Rect::new(br.x - 4.0, br.y - 4.0, br.w + 8.0, br.h + 8.0), br.h * 0.28, 1.5, alpha(CORAL, 0.8));
         }
-        if ctx.ui.button(&ctx.gfx, "pl_dialog_cancel", Rect::new(r.x + 280.0, r.y + r.h - 82.0, 200.0, 56.0), "CANCEL", false) {
+        if ctx.ui.button(&ctx.gfx, "pl_dialog_cancel", Rect::new(r.x + 280.0, r.y + r.h - 82.0, 200.0, 56.0), t!("menus.cancel"), false) {
             self.acts.push(Act::DialogCancel);
         }
     }

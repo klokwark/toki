@@ -17,14 +17,30 @@ use macroquad::prelude::*;
 // Keyboard *and* controller (see input.rs).
 use crate::input::is_key_pressed;
 
-const MODES: [(&str, &str, &str); 6] = [
-    ("PLAY", "Pick a track and rally to the beat", "play"),
-    ("TUTORIAL", "Learn the moves in under two minutes", "learn"),
-    ("FRIENDS", "Friends, their scores, profiles", "friends"),
-    ("BUILDER", "Import songs and craft your own charts", "build"),
-    ("SETTINGS", "Audio, controls, style, account", "gear"),
-    ("CREDITS", "The people and the music", "star"),
-];
+/// The modes' icons; names and blurbs come from `mode_name` / `mode_desc`.
+const MODES: [&str; 6] = ["play", "learn", "friends", "build", "gear", "star"];
+
+fn mode_name(i: usize) -> &'static str {
+    match i {
+        0 => t!("menus.title.play"),
+        1 => t!("menus.title.tutorial"),
+        2 => t!("menus.title.friends"),
+        3 => t!("menus.title.builder"),
+        4 => t!("menus.title.settings"),
+        _ => t!("menus.title.credits"),
+    }
+}
+
+fn mode_desc(i: usize) -> &'static str {
+    match i {
+        0 => t!("menus.title.play_desc"),
+        1 => t!("menus.title.tutorial_desc"),
+        2 => t!("menus.title.friends_desc"),
+        3 => t!("menus.title.builder_desc"),
+        4 => t!("menus.title.settings_desc"),
+        _ => t!("menus.title.credits_desc"),
+    }
+}
 
 /// Left edge of the list and the rail.
 const RAIL_X: f32 = 128.0;
@@ -172,7 +188,7 @@ impl Title {
             }
             None => {
                 ctx.play(Sfx::UiError);
-                self.flash = Some(("THAT SONG ISN'T READY - PICK IT IN SONG SELECT".into(), 4.0));
+                self.flash = Some((t!("menus.title.song_not_ready").into(), 4.0));
                 None
             }
         }
@@ -185,7 +201,7 @@ impl Title {
                 Some(l) => Some(l),
                 None => {
                     ctx.play(Sfx::UiError);
-                    self.flash = Some(("THE TUTORIAL SONG ISN'T DOWNLOADED YET - TRY AGAIN IN A MOMENT".into(), 4.0));
+                    self.flash = Some((t!("menus.title.tut_not_yet").into(), 4.0));
                     None
                 }
             },
@@ -390,13 +406,13 @@ impl Scene for Title {
         super::now_playing(ctx, 40.0, vh - 92.0);
         account_line(ctx, 40.0, vh - 30.0);
         let hints: Vec<(&str, &str)> = if self.focus == Focus::Card {
-            vec![("↑ ↓", "MODES"), ("←", "BACK TO LIST"), ("ESC", "QUIT")]
+            vec![("↑ ↓", t!("menus.title.hint_modes")), ("←", t!("menus.title.hint_back_to_list")), ("ESC", t!("menus.title.quit"))]
         } else if self.last.is_some() {
-            vec![("↑ ↓", "MODES"), ("→", "JUMP BACK IN"), ("ESC", "QUIT")]
+            vec![("↑ ↓", t!("menus.title.hint_modes")), ("→", t!("menus.title.jump_back_in")), ("ESC", t!("menus.title.quit"))]
         } else {
-            vec![("↑ ↓", "MODES"), ("ESC", "QUIT")]
+            vec![("↑ ↓", t!("menus.title.hint_modes")), ("ESC", t!("menus.title.quit"))]
         };
-        let label = if self.focus == Focus::Card { "JUMP IN" } else { MODES[self.sel].0 };
+        let label = if self.focus == Focus::Card { t!("menus.title.jump_in") } else { mode_name(self.sel) };
         let bw = draw::measure(&ctx.gfx, F::Hero, label, 34.0, 0.02) + 84.0;
         ui::hint_bar_fit(&ctx.gfx, vw - bw - 80.0, vh - 56.0, (vw - bw - 820.0).max(300.0), &hints);
         super::import_status(ctx);
@@ -445,7 +461,8 @@ impl Title {
         draw::diamond(vec2(RAIL_X, my), 9.0 + 3.0 * pulse, mix(acc, WHITE, 0.35));
         draw_line(RAIL_X, top - 6.0, RAIL_X, my - 14.0, 3.0, alpha(acc, 0.7 * appear_rail));
 
-        for (i, (name, desc, icon)) in MODES.iter().enumerate() {
+        for (i, icon) in MODES.iter().enumerate() {
+            let (name, desc) = (mode_name(i), mode_desc(i));
             let (cy, size) = row(i);
             let a = self.anim[i];
             let appear = ease_out_cubic(clamp01(self.intro * 2.4 - 0.15 - i as f32 * 0.12));
@@ -479,7 +496,7 @@ impl Title {
                 if i == 0 {
                     draw::text_t(g, F::UiSemi, desc, lx + 4.0, cy + size * 0.62, 19.0, 0.02, alpha(WHITE, 0.85 * k), Align::Left);
                     if ctx.lib.songs.is_empty() {
-                        draw::text_t(g, F::UiBold, "NO SONGS YET - OPEN BUILDER", lx + 4.0, cy + size * 0.62 + 30.0, 14.0, 0.14, alpha(AMBER, k), Align::Left);
+                        draw::text_t(g, F::UiBold, t!("menus.title.no_songs"), lx + 4.0, cy + size * 0.62 + 30.0, 14.0, 0.14, alpha(AMBER, k), Align::Left);
                     }
                 } else {
                     draw::text_t(g, F::UiSemi, desc, lx + tw + 34.0, cy + 2.0, 16.0, 0.02, alpha(TEXT, 0.8 * k), Align::Left);
@@ -516,7 +533,7 @@ impl Title {
             Some((e, d, best)) => {
                 let cover = ctx.cover(&e);
                 let g = &ctx.gfx;
-                draw::text_t(g, F::UiBold, "JUMP BACK IN", card.x + 32.0, card.y + 36.0, 14.0, 0.4, alpha(acc, k), Align::Left);
+                draw::text_t(g, F::UiBold, t!("menus.title.jump_back_in"), card.x + 32.0, card.y + 36.0, 14.0, 0.4, alpha(acc, k), Align::Left);
                 let cs = 196.0;
                 let cr = Rect::new(card.x + 32.0, card.y + 66.0, cs, cs);
                 g.additive(true);
@@ -529,7 +546,7 @@ impl Title {
                 }
                 let tx = cr.x + cs + 34.0;
                 let tw = card.x + card.w - tx - 30.0;
-                let title = draw::fit(g, F::Hero, &e.meta.title.to_uppercase(), 44.0, 0.0, tw);
+                let title = draw::fit(g, F::Hero, &crate::i18n::upper(&e.meta.title), 44.0, 0.0, tw);
                 draw::text_t(g, F::Hero, &title, tx, cr.y + 26.0, 44.0, 0.0, alpha(WHITE, k), Align::Left);
                 let artist = draw::fit(g, F::UiSemi, &e.meta.artist, 19.0, 0.04, tw);
                 draw::text_t(g, F::UiSemi, &artist, tx, cr.y + 66.0, 19.0, 0.04, alpha(TEXT_DIM, k), Align::Left);
@@ -553,7 +570,7 @@ impl Title {
                         draw::text_t(g, F::Mono, &line, bx + gw, dr.y + 17.0, 16.0, 0.0, alpha(TEXT, k), Align::Left);
                     }
                     None => {
-                        let line = draw::fit(g, F::UiSemi, "Not cleared yet", 16.0, 0.02, room);
+                        let line = draw::fit(g, F::UiSemi, t!("menus.title.not_cleared"), 16.0, 0.02, room);
                         draw::text_t(g, F::UiSemi, &line, bx, dr.y + 16.0, 16.0, 0.02, alpha(TEXT_DIM, k), Align::Left);
                     }
                 }
@@ -566,7 +583,7 @@ impl Title {
                 if focus > 0.5 {
                     draw::skew_line(Rect::new(br.x - 5.0, br.y - 5.0, br.w + 10.0, br.h + 10.0), 14.0, 1.5, alpha(acc, (0.35 + 0.4 * pulse) * k));
                 }
-                draw::text_t(g, F::Hero, "PLAY", br.x + br.w / 2.0 - 16.0, br.y + br.h / 2.0, 28.0, 0.02, alpha(if hot > 0.5 { BG0 } else { WHITE }, k), Align::Center);
+                draw::text_t(g, F::Hero, t!("menus.title.play"), br.x + br.w / 2.0 - 16.0, br.y + br.h / 2.0, 28.0, 0.02, alpha(if hot > 0.5 { BG0 } else { WHITE }, k), Align::Center);
                 let gx = br.x + br.w - 40.0;
                 let gy = br.y + br.h / 2.0;
                 let gc = alpha(if hot > 0.5 { BG0 } else { WHITE }, k);
@@ -580,17 +597,19 @@ impl Title {
             }
             None => {
                 let g = &ctx.gfx;
-                draw::text_t(g, F::UiBold, "WELCOME", card.x + 32.0, card.y + 36.0, 14.0, 0.4, alpha(acc, k), Align::Left);
-                draw::text_t(g, F::Hero, "PICK YOUR FIRST TRACK", card.x + 32.0, card.y + 104.0, 44.0, 0.0, alpha(WHITE, k), Align::Left);
+                draw::text_t(g, F::UiBold, t!("menus.title.welcome"), card.x + 32.0, card.y + 36.0, 14.0, 0.4, alpha(acc, k), Align::Left);
+                let head = draw::fit(g, F::Hero, t!("menus.title.first_track"), 44.0, 0.0, card.w - 64.0);
+                draw::text_t(g, F::Hero, &head, card.x + 32.0, card.y + 104.0, 44.0, 0.0, alpha(WHITE, k), Align::Left);
                 let n = ctx.lib.songs.len();
-                let line = if n == 0 { "Your library is empty - the Song Builder imports audio files.".to_string() } else { format!("{n} songs are ready in your library. PLAY opens song select.") };
+                let line = if n == 0 { t!("menus.title.library_empty").to_string() } else { tn!("menus.title.songs_ready", n) };
+                let line = draw::fit(g, F::UiSemi, &line, 18.0, 0.02, card.w - 64.0);
                 draw::text_t(g, F::UiSemi, &line, card.x + 32.0, card.y + 152.0, 18.0, 0.02, alpha(TEXT_DIM, k), Align::Left);
             }
         }
 
         // ---- your numbers
         let ty = card.y + card.h + 26.0;
-        let tiles = [("CLEARED", self.cleared.to_string()), ("S-RANKS", self.s_ranks.to_string()), ("FULL COMBOS", self.full_combos.to_string())];
+        let tiles = [(t!("menus.title.cleared"), self.cleared.to_string()), (t!("menus.title.s_ranks"), self.s_ranks.to_string()), (t!("menus.title.full_combos"), self.full_combos.to_string())];
         let gap = 16.0;
         let tw = (w - gap * 2.0) / 3.0;
         for (i, (label, value)) in tiles.iter().enumerate() {
@@ -599,7 +618,8 @@ impl Title {
             draw::chamfer(r, 14.0, alpha(hex(0x0d0a1e), 0.8 * k));
             draw::chamfer_line(r, 14.0, 1.0, alpha(LINE, 0.9 * k));
             draw::text_t(g, F::HeroB, value, r.x + 24.0, r.y + 44.0, 46.0, 0.0, alpha(WHITE, k), Align::Left);
-            draw::text_t(g, F::UiBold, label, r.x + 26.0, r.y + 82.0, 12.0, 0.3, alpha(TEXT_DIM, k), Align::Left);
+            let label = draw::fit(g, F::UiBold, label, 12.0, 0.3, r.w - 36.0);
+            draw::text_t(g, F::UiBold, &label, r.x + 26.0, r.y + 82.0, 12.0, 0.3, alpha(TEXT_DIM, k), Align::Left);
         }
 
         // ---- friends online
@@ -614,13 +634,13 @@ impl Title {
         let friends = ctx.online.social.friends.as_ref().map(|f| f.friends.clone());
         {
             let g = &ctx.gfx;
-            draw::text_t(g, F::UiBold, "FRIENDS", x + 2.0, y, 14.0, 0.4, alpha(acc, k), Align::Left);
+            draw::text_t(g, F::UiBold, t!("menus.title.friends"), x + 2.0, y, 14.0, 0.4, alpha(acc, k), Align::Left);
         }
         let msg = match (status, &friends) {
-            (Status::Offline, _) => Some("Offline - Toki keeps trying to reconnect."),
-            (Status::LoggedOut, _) | (Status::Idle, _) => Some("Log in to see who's playing."),
-            (_, None) => Some("Loading…"),
-            (_, Some(f)) if f.is_empty() => Some("No friends yet - add some under FRIENDS."),
+            (Status::Offline, _) => Some(t!("menus.title.friends_offline")),
+            (Status::LoggedOut, _) | (Status::Idle, _) => Some(t!("menus.title.friends_login")),
+            (_, None) => Some(t!("menus.loading")),
+            (_, Some(f)) if f.is_empty() => Some(t!("menus.title.friends_none")),
             _ => None,
         };
         if let Some(m) = msg {
@@ -633,8 +653,8 @@ impl Title {
         let online = list.iter().filter(|f| f.online).count();
         {
             let g = &ctx.gfx;
-            let lw = draw::measure(g, F::UiBold, "FRIENDS", 14.0, 0.4);
-            draw::text_t(g, F::UiBold, &format!("·  {online} ONLINE"), x + lw + 14.0, y, 14.0, 0.3, alpha(if online > 0 { MINT } else { TEXT_DIM }, k), Align::Left);
+            let lw = draw::measure(g, F::UiBold, t!("menus.title.friends"), 14.0, 0.4);
+            draw::text_t(g, F::UiBold, &format!("·  {}", t!("menus.title.online", n = online)), x + lw + 14.0, y, 14.0, 0.3, alpha(if online > 0 { MINT } else { TEXT_DIM }, k), Align::Left);
         }
         let s = 50.0;
         let step = 84.0;
@@ -680,9 +700,9 @@ impl Title {
             &[vec2(off, cy + band_h / 2.0 + 50.0), vec2(vw + off, cy + band_h / 2.0 - 30.0), vec2(vw + off, cy + band_h / 2.0 - 22.0), vec2(off, cy + band_h / 2.0 + 58.0)],
             alpha(WHITE, 0.9 * k),
         );
-        draw::text_stroke(g, F::Hero, "QUIT GAME?", vw / 2.0, cy - 6.0, 110.0, 0.0, WHITE, scale_rgb(acc, 0.35), 4.0, Align::Center);
+        draw::text_stroke(g, F::Hero, t!("menus.title.quit_game"), vw / 2.0, cy - 6.0, 110.0, 0.0, WHITE, scale_rgb(acc, 0.35), 4.0, Align::Center);
         // Buttons.
-        let labels = [("ENTER", "QUIT"), ("ESC", "STAY")];
+        let labels = [("ENTER", t!("menus.title.quit")), ("ESC", t!("menus.title.stay"))];
         for (i, (key, label)) in labels.iter().enumerate() {
             let w = 300.0;
             let r = Rect::new(vw / 2.0 - w - 20.0 + i as f32 * (w + 40.0), cy + 170.0, w, 70.0);
@@ -731,7 +751,7 @@ pub fn account_line(ctx: &Ctx, x: f32, y: f32) {
     };
     let mut x = x;
     if let Some(n) = name {
-        let lead = "logged in as";
+        let lead = t!("menus.title.logged_in_as");
         draw::text_t(g, F::UiSemi, lead, x, y, 14.0, 0.04, TEXT_DIM, Align::Left);
         x += draw::measure(g, F::UiSemi, lead, 14.0, 0.04) + 8.0;
         let n = draw::fit(g, F::UiBold, &n, 15.0, 0.04, 360.0);
@@ -739,11 +759,11 @@ pub fn account_line(ctx: &Ctx, x: f32, y: f32) {
         x += draw::measure(g, F::UiBold, &n, 15.0, 0.04) + 14.0;
     }
     if offline {
-        let w = draw::measure(g, F::UiBold, "OFFLINE", 12.0, 0.2) + 20.0;
+        let w = draw::measure(g, F::UiBold, t!("menus.title.offline"), 12.0, 0.2) + 20.0;
         let r = Rect::new(x, y - 12.0, w, 24.0);
         draw::chamfer(r, 5.0, alpha(AMBER, 0.16));
         draw::chamfer_line(r, 5.0, 1.2, AMBER);
-        draw::text_t(g, F::UiBold, "OFFLINE", r.x + w / 2.0, y, 12.0, 0.2, AMBER, Align::Center);
+        draw::text_t(g, F::UiBold, t!("menus.title.offline"), r.x + w / 2.0, y, 12.0, 0.2, AMBER, Align::Center);
     }
 }
 
@@ -761,7 +781,7 @@ impl Title {
             if is_key_pressed(KeyCode::Escape) || click == Some(false) || !ctx.lib.download.active() {
                 if !ctx.lib.download.active() {
                     ctx.play(Sfx::UiError);
-                    self.flash = Some(("THE TUTORIAL SONG COULDN'T BE DOWNLOADED - TRY TUTORIAL AGAIN LATER".into(), 5.0));
+                    self.flash = Some((t!("menus.title.tut_failed").into(), 5.0));
                 }
                 self.tut = None;
                 self.sel = 1;
@@ -791,7 +811,7 @@ impl Title {
             tut.t = 0.0;
         } else {
             ctx.play(Sfx::UiError);
-            self.flash = Some(("THE TUTORIAL SONG ISN'T DOWNLOADED YET - TRY TUTORIAL AGAIN LATER".into(), 5.0));
+            self.flash = Some((t!("menus.title.tut_later").into(), 5.0));
             self.tut = None;
             self.sel = 1;
         }
@@ -814,20 +834,20 @@ impl Title {
         );
         draw::hatch(Rect::new(0.0, cy - 170.0, vw, 340.0), 16.0, 1.0, alpha(WHITE, 0.04 * k));
         if tut.waiting {
-            draw::text_stroke(g, F::Hero, "GETTING THE TUTORIAL", vw / 2.0, cy - 30.0, 84.0, 0.0, WHITE, scale_rgb(acc, 0.35), 4.0, Align::Center);
+            draw::text_stroke(g, F::Hero, t!("menus.title.tut_getting"), vw / 2.0, cy - 30.0, 84.0, 0.0, WHITE, scale_rgb(acc, 0.35), 4.0, Align::Center);
             let dl = &ctx.lib.download;
             let bar = Rect::new(vw / 2.0 - 300.0, cy + 40.0, 600.0, 10.0);
             draw::skew(bar, 6.0, alpha(WHITE, 0.25));
             draw::skew(Rect::new(bar.x, bar.y, bar.w * dl.fraction(), bar.h), 6.0, WHITE);
             let line = format!("{}  ·  {}", dl.headline(), dl.bytes_line().to_uppercase());
             draw::text_t(g, F::UiBold, &line, vw / 2.0, cy + 78.0, 15.0, 0.16, alpha(WHITE, 0.9), Align::Center);
-            draw::text_t(g, F::UiSemi, "It starts by itself as soon as the song is here.", vw / 2.0, cy + 108.0, 17.0, 0.02, alpha(WHITE, 0.8), Align::Center);
+            draw::text_t(g, F::UiSemi, t!("menus.title.tut_autostart"), vw / 2.0, cy + 108.0, 17.0, 0.02, alpha(WHITE, 0.8), Align::Center);
         } else {
-            draw::text_stroke(g, F::Hero, "FIRST TIME HERE?", vw / 2.0, cy - 40.0, 96.0, 0.0, WHITE, scale_rgb(acc, 0.35), 4.0, Align::Center);
-            draw::text_t(g, F::UiSemi, "Learn the moves in a short tutorial on \"pretend\" (under 2 minutes).", vw / 2.0, cy + 34.0, 21.0, 0.02, alpha(WHITE, 0.9), Align::Center);
-            draw::text_t(g, F::UiSemi, "You can always find it again under TUTORIAL.", vw / 2.0, cy + 66.0, 17.0, 0.02, alpha(WHITE, 0.7), Align::Center);
+            draw::text_stroke(g, F::Hero, t!("menus.title.first_time"), vw / 2.0, cy - 40.0, 96.0, 0.0, WHITE, scale_rgb(acc, 0.35), 4.0, Align::Center);
+            draw::text_t(g, F::UiSemi, t!("menus.title.tut_offer"), vw / 2.0, cy + 34.0, 21.0, 0.02, alpha(WHITE, 0.9), Align::Center);
+            draw::text_t(g, F::UiSemi, t!("menus.title.tut_find_again"), vw / 2.0, cy + 66.0, 17.0, 0.02, alpha(WHITE, 0.7), Align::Center);
         }
-        let labels: &[(&str, &str, bool)] = if tut.waiting { &[("ESC", "CANCEL", false)] } else { &[("ENTER", "PLAY TUTORIAL", true), ("ESC", "NOT NOW", false)] };
+        let labels: &[(&str, &str, bool)] = if tut.waiting { &[("ESC", t!("menus.cancel"), false)] } else { &[("ENTER", t!("menus.title.play_tutorial"), true), ("ESC", t!("menus.title.not_now"), false)] };
         let w = 400.0;
         let total = labels.len() as f32 * w + (labels.len() as f32 - 1.0) * 40.0;
         for (i, (key, label, yes)) in labels.iter().enumerate() {
@@ -894,8 +914,8 @@ pub fn draw_icon(kind: &str, c: Vec2, s: f32, col: Color, acc: Color) {
 
 // ---------------------------------------------------------------- phones
 
-/// Modes on a phone: (index in MODES, label). No Song Builder (it needs files and a mouse).
-const PHONE_MODES: [(usize, &str); 4] = [(1, "TUTORIAL"), (2, "FRIENDS"), (4, "SETTINGS"), (5, "CREDITS")];
+/// Modes on a phone (index in MODES). No Song Builder (it needs files and a mouse).
+const PHONE_MODES: [usize; 4] = [1, 2, 4, 5];
 
 impl Title {
     /// Phones: the logo, JUMP BACK IN, your numbers, and the modes as big buttons (PLAY first,
@@ -917,7 +937,7 @@ impl Title {
         crate::logo::draw_logo(&ctx.gfx, 0, logo_c - vec2(0.0, (1.0 - lk) * 40.0), 0.34, 1.0, ctx.time, beat.pulse, acc, acc2);
         let mut y = if port { 290.0 } else { 230.0 };
         if let Some(u) = &ctx.account.user {
-            let hi = format!("HI, @{}", u.username.to_uppercase());
+            let hi = t!("menus.title.hi", name = crate::i18n::upper(&u.username));
             mui::label(ctx, F::UiBold, &hi, lx + lw / 2.0, y - 34.0, 22.0, lw, TEXT_DIM, Align::Center);
         }
 
@@ -935,36 +955,37 @@ impl Title {
             }
             let tx = r.x + cs + 34.0;
             let tw = r.w - cs - 60.0;
-            draw::text_t(&ctx.gfx, F::UiBold, "JUMP BACK IN", tx, r.y + 30.0, 17.0, 0.3, acc, Align::Left);
-            mui::label(ctx, F::Hero, &l.entry.meta.title.to_uppercase(), tx, r.y + 70.0, 38.0, tw, WHITE, Align::Left);
+            draw::text_t(&ctx.gfx, F::UiBold, t!("menus.title.jump_back_in"), tx, r.y + 30.0, 17.0, 0.3, acc, Align::Left);
+            mui::label(ctx, F::Hero, &crate::i18n::upper(&l.entry.meta.title), tx, r.y + 70.0, 38.0, tw, WHITE, Align::Left);
             let sub = match &l.best {
-                Some(b) => format!("{}  ·  BEST {} {:.1}%", l.diff.name(), b.grade, b.accuracy * 100.0),
+                Some(b) => format!("{}  ·  {} {} {:.1}%", l.diff.name(), t!("menus.title.best"), b.grade, b.accuracy * 100.0),
                 None => l.diff.name().to_string(),
             };
             mui::label(ctx, F::UiBold, &sub, tx, r.y + 112.0, 20.0, tw, mix(l.diff.color(), WHITE, 0.3), Align::Left);
             y += 170.0;
         }
         // Your numbers.
-        let tiles = [("CLEARED", self.cleared.to_string()), ("S-RANKS", self.s_ranks.to_string()), ("FULL COMBOS", self.full_combos.to_string())];
+        let tiles = [(t!("menus.title.cleared"), self.cleared.to_string()), (t!("menus.title.s_ranks"), self.s_ranks.to_string()), (t!("menus.title.full_combos"), self.full_combos.to_string())];
         let tw = (lw - 24.0) / 3.0;
         for (i, (name, v)) in tiles.iter().enumerate() {
             let r = Rect::new(lx + i as f32 * (tw + 12.0), y, tw, 92.0);
             mui::card(r);
             draw::text_t(&ctx.gfx, F::Hero, v, r.center().x, r.y + 40.0, 38.0, 0.0, WHITE, Align::Center);
-            draw::text_t(&ctx.gfx, F::UiBold, name, r.center().x, r.y + 74.0, 15.0, 0.22, TEXT_DIM, Align::Center);
+            mui::label(ctx, F::UiBold, name, r.center().x, r.y + 74.0, 15.0, r.w - 12.0, TEXT_DIM, Align::Center);
         }
 
         // Buttons: PLAY big, then the other modes two by two (upright: anchored to the bottom).
         let (tile_h, play_h, gap) = (112.0, 150.0, 16.0);
         let block = play_h + gap + 2.0 * tile_h + gap;
         let by = if port { vh - 56.0 - block } else { (vh - block) / 2.0 };
-        if mui::button(ctx, "m_play", Rect::new(rx, by, rw, play_h), "PLAY", true) {
+        if mui::button(ctx, "m_play", Rect::new(rx, by, rw, play_h), t!("menus.title.play"), true) {
             self.sel = 0;
             self.focus = Focus::List;
             self.next_clicked = true;
         }
         let hw = (rw - gap) / 2.0;
-        for (k, (idx, name)) in PHONE_MODES.iter().enumerate() {
+        for (k, idx) in PHONE_MODES.iter().enumerate() {
+            let name = mode_name(*idx);
             let r = Rect::new(rx + (k % 2) as f32 * (hw + gap), by + play_h + gap + (k / 2) as f32 * (tile_h + gap), hw, tile_h);
             if mui::button(ctx, &format!("m_mode{idx}"), r, name, false) {
                 self.sel = *idx;
@@ -978,9 +999,9 @@ impl Title {
         }
         ctx.ui.mouse = real;
         if self.quit_confirm {
-            self.draw_mobile_dialog(ctx, "QUIT TOKI?", "See you on the next drop.", "QUIT", "STAY", false);
+            self.draw_mobile_dialog(ctx, t!("menus.title.quit_toki"), t!("menus.title.quit_bye"), t!("menus.title.quit"), t!("menus.title.stay"), false);
         } else if self.tut.is_some() {
-            self.draw_mobile_dialog(ctx, "FIRST TIME HERE?", "Learn the moves in a short tutorial (under 2 minutes).", "PLAY TUTORIAL", "NOT NOW", true);
+            self.draw_mobile_dialog(ctx, t!("menus.title.first_time"), t!("menus.title.tut_offer_phone"), t!("menus.title.play_tutorial"), t!("menus.title.not_now"), true);
         }
     }
 
