@@ -1,9 +1,10 @@
 //! Immediate-mode UI kit with the Toki look: skewed neon buttons,
-//! bracketed focus, sliders, toggles, cycle pickers and text fields.
+//! bracketed focus, settings rows (slider, switch, picker, button) and text fields.
 
 use std::collections::HashMap;
 
 use crate::gfx::draw::{self, Align, F};
+use crate::gfx::icons::{self, Icon};
 use crate::gfx::Gfx;
 use crate::sfx::Sfx;
 use crate::util::*;
@@ -62,9 +63,11 @@ pub struct Ui {
     /// `knav` (this frame's keys) during update; without `knav.on` nothing changes.
     pub knav_focus: Option<usize>,
     pub knav: KNav,
-    knav_count: usize,
-    /// How many focusable widgets the previous frame drew.
-    pub knav_last: usize,
+    /// Where this frame's focusable widgets are, in keyboard order (scrolling lists keep the
+    /// focused one in view with it).
+    pub knav_rects: Vec<Rect>,
+    /// The same for the previous frame.
+    pub knav_prev: Vec<Rect>,
     /// Phones: the finger as menu input (tap, scroll, drag), see mobile.rs.
     touch: crate::mobile::TouchMenu,
     /// Phones: is the on-screen keyboard up (a text field has focus)?
@@ -141,16 +144,21 @@ impl Ui {
             knav: KNav::default(),
             touch: Default::default(),
             keyboard_up: false,
-            knav_count: 0,
-            knav_last: 0,
+            knav_rects: Vec::new(),
+            knav_prev: Vec::new(),
         }
     }
 
-    /// The next widget in keyboard order: is it the focused one?
-    fn knext(&mut self) -> bool {
-        let i = self.knav_count;
-        self.knav_count += 1;
+    /// The next widget in keyboard order (drawn at `r`): is it the focused one?
+    fn knext(&mut self, r: Rect) -> bool {
+        let i = self.knav_rects.len();
+        self.knav_rects.push(r);
         self.knav.on && self.knav_focus == Some(i)
+    }
+
+    /// Will the next widget in keyboard order be the focused one? (Without counting it.)
+    fn knext_peek(&self) -> bool {
+        self.knav.on && self.knav_focus == Some(self.knav_rects.len())
     }
 
     /// Outline the focused widget.
@@ -161,7 +169,7 @@ impl Ui {
     /// Scenes that opt in: move the focus with ↑ / ↓ (keyboard, D-pad, stick); the mouse
     /// moving hides it again.
     pub fn knav_update(&mut self, up: bool, down: bool, left: bool, right: bool, activate: bool) -> bool {
-        let n = self.knav_last;
+        let n = self.knav_prev.len();
         let before = self.knav_focus;
         if self.mouse_moved && !(up || down || left || right || activate) {
             self.knav_focus = None;
@@ -246,8 +254,7 @@ impl Ui {
             self.active = 0;
         }
         self.caret_t += dt;
-        self.knav_last = self.knav_count;
-        self.knav_count = 0;
+        self.knav_prev = std::mem::take(&mut self.knav_rects);
         self.knav = KNav::default();
     }
 
@@ -294,7 +301,7 @@ impl Ui {
 
     pub fn button_ex(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, primary: bool, enabled: bool) -> bool {
         let id = id(key);
-        let kf = self.knext();
+        let kf = self.knext(r);
         let (over, mut clicked) = if enabled { self.interact(id, r) } else { (false, false) };
         if kf {
             self.kmark(r);
@@ -347,7 +354,7 @@ impl Ui {
     /// Small square icon-ish button with a text glyph.
     pub fn chip(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, selected: bool, color: Color) -> bool {
         let id = id(key);
-        let kf = self.knext();
+        let kf = self.knext(r);
         let (over, mut clicked) = self.interact(id, r);
         if kf {
             self.kmark(r);
@@ -374,29 +381,59 @@ impl Ui {
         clicked
     }
 
-    fn row_bg(&mut self, g: &Gfx, id: u64, r: Rect, label: &str, over: bool) -> f32 {
-        let h = self.anim(id, over || self.active == id, 14.0);
-        draw::chamfer(r, 8.0, alpha(mix(self.bg1(), self.accent, 0.08 * h), 0.85));
-        draw::chamfer_line(r, 8.0, 1.0, alpha(mix(self.line(), self.accent, h * 0.8), 0.9));
-        draw::poly(
-            &[vec2(r.x, r.y + 8.0), vec2(r.x + 4.0, r.y + 8.0 + 4.0), vec2(r.x + 4.0, r.y + r.h - 4.0), vec2(r.x, r.y + r.h)],
-            alpha(self.accent, 0.3 + 0.7 * h),
-        );
-        draw::text_t(g, F::UiSemi, label, r.x + 24.0, r.y + r.h / 2.0, r.h * 0.36, 0.1, mix(TEXT_DIM, TEXT, h), Align::Left);
-        h
+    // ------------------------------------------------------------ settings rows
+    //
+    // A settings row: an icon, the label and a dim description on the left, the control on the
+    // right (`row_ctl`; on narrow rows a wide control goes under the text). Hovering anywhere on
+    // the row lights it up; the keyboard focus outlines it.
+
+    /// The text side of a settings row: hover fill and accent tick, icon, label, description.
+    /// `h` is how lit it is (hover / focus, 0..1).
+    pub fn row_text(&self, g: &Gfx, r: Rect, t: &RowText, h: f32) {
+        let k = row_k(g);
+        let acc = self.accent;
+        if h > 0.01 {
+            draw::chamfer(r, 10.0 * k, alpha(mix(self.bg1(), acc, 0.12), 0.9 * h));
+            draw::poly(&[vec2(r.x, r.y + 10.0 * k), vec2(r.x + 4.0, r.y + 14.0 * k), vec2(r.x + 4.0, r.y + r.h - 6.0), vec2(r.x, r.y + r.h - 2.0)], alpha(acc, h));
+        }
+        let (tx, tw) = row_text_col(g, r, t.ctl);
+        let text_h = if stacked(g, r.w, t.ctl) { r.h - BAND * k } else { r.h };
+        let ly = if t.desc.is_empty() { r.y + text_h / 2.0 } else { r.y + 25.0 * k };
+        if let Some(i) = t.icon {
+            icons::draw(i, vec2(r.x + 31.0 * k, ly), 26.0 * k, mix(TEXT_DIM, acc, h));
+        }
+        let label = draw::fit(g, F::UiSemi, t.label, 21.0 * k, 0.06, tw);
+        draw::text_t(g, F::UiSemi, &label, tx, ly, 21.0 * k, 0.06, mix(TEXT, WHITE, h), Align::Left);
+        for (i, l) in t.desc.iter().enumerate() {
+            draw::text_t(g, F::Ui, l, tx, r.y + (48.0 + 22.0 * i as f32) * k, 16.0 * k, 0.02, mix(TEXT_DIM, TEXT, 0.25 * h), Align::Left);
+        }
     }
 
-    /// Horizontal slider row. Returns true while the value changes.
+    /// Hover / focus amount of a row: lit while the mouse is over it, it's focused or dragged.
+    fn row_lit(&mut self, id: u64, r: Rect, focused: bool) -> f32 {
+        let over = self.hover(r);
+        if over {
+            self.hot = id;
+        }
+        self.anim(id ^ 0x2f2f, over || focused || self.active == id, 14.0)
+    }
+
+    /// Slider row (drag or click on the track; ← → step with the keyboard). Returns true while
+    /// the value changes.
     #[allow(clippy::too_many_arguments)]
-    pub fn slider(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, v: &mut f32, min: f32, max: f32, step: f32, fmt: &dyn Fn(f32) -> String) -> bool {
+    pub fn slider(&mut self, g: &Gfx, key: &str, r: Rect, t: &RowText, v: &mut f32, min: f32, max: f32, step: f32, fmt: &dyn Fn(f32) -> String) -> bool {
         let id = id(key);
-        let kf = self.knext();
-        let (over, clicked) = self.interact(id, r);
-        let h = self.row_bg(g, id, r, label, over || kf);
+        let k = row_k(g);
+        let kf = self.knext(r);
+        let ctl = row_ctl(g, r, t.ctl);
+        let (_, clicked) = self.interact(id, ctl);
+        let h = self.row_lit(id, r, kf);
+        self.row_text(g, r, t, h);
         if kf {
             self.kmark(r);
         }
-        let track = Rect::new(r.x + r.w * 0.48, r.y + r.h / 2.0 - 3.0, r.w * 0.36, 6.0);
+        let cy = ctl.y + ctl.h / 2.0;
+        let track = Rect::new(ctl.x + 8.0 * k, cy - 3.0 * k, ctl.w - 112.0 * k, 6.0 * k);
         let old = *v;
         if kf && (self.knav.left || self.knav.right) {
             let st = if step > 0.0 { step } else { (max - min) / 20.0 };
@@ -412,32 +449,29 @@ impl Ui {
             }
             *v = nv.clamp(min, max);
         }
-        if over && self.wheel != 0.0 {
-            *v = (*v + step.max((max - min) / 100.0) * self.wheel.signum()).clamp(min, max);
-        }
-        let t = clamp01((*v - min) / (max - min));
+        let f = clamp01((*v - min) / (max - min));
         draw::skew(track, 0.0, alpha(self.bg2(), 1.0));
-        draw::grad_h(Rect::new(track.x, track.y, track.w * t, track.h), alpha(self.accent, 0.5), self.accent);
-        let kx = track.x + track.w * t;
-        draw::diamond(vec2(kx, track.y + 3.0), 9.0 + 3.0 * h, mix(TEXT, self.accent, 0.3));
+        draw::grad_h(Rect::new(track.x, track.y, track.w * f, track.h), alpha(self.accent, 0.5), self.accent);
+        let kx = track.x + track.w * f;
+        draw::diamond(vec2(kx, cy), (9.0 + 3.0 * h) * k, mix(TEXT, self.accent, 0.3));
         g.additive(true);
-        draw::glow_raw(g, vec2(kx, track.y + 3.0), 26.0, alpha(self.accent, 0.25 + 0.3 * h));
+        draw::glow_raw(g, vec2(kx, cy), 26.0 * k, alpha(self.accent, 0.25 + 0.3 * h));
         g.additive(false);
-        draw::text_t(g, F::Mono, &fmt(*v), r.x + r.w - 20.0, r.y + r.h / 2.0, r.h * 0.36, 0.0, TEXT, Align::Right);
-        if (*v - old).abs() > 1e-6 && step > 0.0 && self.active == id && !clicked {
-            // tick sound when stepping by drag is too noisy; only on click / wheel
-        }
-        if (*v - old).abs() > 1e-6 && (clicked || self.wheel != 0.0) {
+        draw::text_t(g, F::Mono, &fmt(*v), ctl.x + ctl.w - 6.0 * k, cy, 21.0 * k, 0.0, TEXT, Align::Right);
+        if (*v - old).abs() > 1e-6 && clicked {
             self.sounds.push(Sfx::UiScroll);
         }
         (*v - old).abs() > 1e-6
     }
 
-    pub fn toggle(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, v: &mut bool) -> bool {
+    /// On / off switch row: a click anywhere on the row flips it.
+    pub fn toggle(&mut self, g: &Gfx, key: &str, r: Rect, t: &RowText, v: &mut bool) -> bool {
         let id = id(key);
-        let kf = self.knext();
-        let (over, mut clicked) = self.interact(id, r);
-        self.row_bg(g, id, r, label, over || kf);
+        let k = row_k(g);
+        let kf = self.knext(r);
+        let (_, mut clicked) = self.interact(id, r);
+        let h = self.row_lit(id, r, kf);
+        self.row_text(g, r, t, h);
         if kf {
             self.kmark(r);
             clicked |= self.knav.activate || (self.knav.left && *v) || (self.knav.right && !*v);
@@ -446,32 +480,27 @@ impl Ui {
             *v = !*v;
             self.sounds.push(Sfx::UiToggle);
         }
-        let k = self.anim(id ^ 0x55, *v, 16.0);
-        let sw = Rect::new(r.x + r.w - 110.0, r.y + r.h / 2.0 - 13.0, 84.0, 26.0);
-        draw::skew(sw, 8.0, alpha(mix(self.bg2(), self.accent, 0.25 * k), 1.0));
-        draw::skew_line(sw, 8.0, 1.5, alpha(mix(self.line(), self.accent, k), 1.0));
-        let kx = lerp(sw.x + 6.0, sw.x + sw.w - 34.0, k);
-        draw::skew(Rect::new(kx, sw.y + 4.0, 30.0, sw.h - 8.0), 6.0, mix(TEXT_FAINT, self.accent, k));
-        draw::text_t(
-            g,
-            F::UiBold,
-            if *v { "ON" } else { "OFF" },
-            sw.x - 16.0,
-            r.y + r.h / 2.0,
-            r.h * 0.32,
-            0.12,
-            if *v { self.accent } else { TEXT_FAINT },
-            Align::Right,
-        );
+        let on = self.anim(id ^ 0x55, *v, 16.0);
+        let ctl = row_ctl(g, r, t.ctl);
+        let cy = ctl.y + ctl.h / 2.0;
+        let sw = Rect::new(ctl.x + ctl.w - 84.0 * k, cy - 14.0 * k, 80.0 * k, 28.0 * k);
+        draw::skew(sw, 8.0 * k, alpha(mix(self.bg2(), self.accent, 0.25 * on), 1.0));
+        draw::skew_line(sw, 8.0 * k, 1.5, alpha(mix(self.line(), self.accent, on.max(0.4 * h)), 1.0));
+        let kx = lerp(sw.x + 6.0 * k, sw.x + sw.w - 34.0 * k, on);
+        draw::skew(Rect::new(kx, sw.y + 4.0 * k, 30.0 * k, sw.h - 8.0 * k), 6.0 * k, mix(TEXT_FAINT, self.accent, on));
+        let (word, col) = if *v { ("ON", self.accent) } else { ("OFF", TEXT_FAINT) };
+        draw::text_t(g, F::UiBold, word, sw.x - 16.0 * k, cy, 17.0 * k, 0.12, col, Align::Right);
         clicked
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn cycle(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, opts: &[&str], idx: &mut usize) -> bool {
+    /// Picker row: ‹ value ›. The left arrow steps back, the rest of the row forward.
+    pub fn cycle(&mut self, g: &Gfx, key: &str, r: Rect, t: &RowText, opts: &[&str], idx: &mut usize) -> bool {
         let id = id(key);
-        let kf = self.knext();
-        let (over, clicked) = self.interact(id, r);
-        self.row_bg(g, id, r, label, over || kf);
+        let k = row_k(g);
+        let kf = self.knext(r);
+        let (_, clicked) = self.interact(id, r);
+        let h = self.row_lit(id, r, kf);
+        self.row_text(g, r, t, h);
         let old = *idx;
         if kf {
             self.kmark(r);
@@ -481,22 +510,41 @@ impl Ui {
                 *idx = (*idx + 1) % opts.len();
             }
         }
-        let left = Rect::new(r.x + r.w * 0.48, r.y, 40.0, r.h);
+        let ctl = row_ctl(g, r, t.ctl);
+        let cy = ctl.y + ctl.h / 2.0;
+        let bx = Rect::new(ctl.x, cy - 21.0 * k, ctl.w, 42.0 * k);
+        let back = Rect::new(bx.x, ctl.y, 56.0 * k, ctl.h);
         if clicked {
-            if left.contains(self.mouse) {
+            if back.contains(self.mouse) {
                 *idx = (*idx + opts.len() - 1) % opts.len();
             } else {
                 *idx = (*idx + 1) % opts.len();
             }
         }
-        let cx = r.x + r.w * 0.48 + (r.w * 0.52 - 20.0) / 2.0;
-        draw::text_t(g, F::UiBold, "<", r.x + r.w * 0.48 + 16.0, r.y + r.h / 2.0, r.h * 0.4, 0.0, alpha(self.accent, 0.8), Align::Center);
-        draw::text_t(g, F::UiBold, ">", r.x + r.w - 26.0, r.y + r.h / 2.0, r.h * 0.4, 0.0, alpha(self.accent, 0.8), Align::Center);
-        draw::text_t(g, F::UiBold, opts[*idx], cx, r.y + r.h / 2.0, r.h * 0.36, 0.14, TEXT, Align::Center);
+        draw::chamfer(bx, 8.0 * k, alpha(mix(self.bg2(), self.accent, 0.1 * h), 0.9));
+        draw::chamfer_line(bx, 8.0 * k, 1.0, alpha(mix(self.line(), self.accent, 0.6 * h), 1.0));
+        let arrow = alpha(self.accent, 0.6 + 0.4 * h);
+        icons::draw(Icon::Left, vec2(bx.x + 24.0 * k, cy), 22.0 * k, arrow);
+        icons::draw(Icon::Right, vec2(bx.x + bx.w - 24.0 * k, cy), 22.0 * k, arrow);
+        let shown = draw::fit(g, F::UiBold, opts[*idx], 18.0 * k, 0.12, bx.w - 96.0 * k);
+        draw::text_t(g, F::UiBold, &shown, bx.x + bx.w / 2.0, cy, 18.0 * k, 0.12, TEXT, Align::Center);
         if *idx != old {
             self.sounds.push(Sfx::UiToggle);
         }
         *idx != old
+    }
+
+    /// Row with a button (`label`) in the control column. True when the button is pressed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn row_button(&mut self, g: &Gfx, key: &str, r: Rect, t: &RowText, label: &str, primary: bool, enabled: bool) -> bool {
+        let k = row_k(g);
+        // Lit with the row, but only the button is a target (and makes the hover sound).
+        let focused = self.knext_peek();
+        let h = self.anim(id(key) ^ 0x7070, self.hover(r) || focused, 14.0);
+        self.row_text(g, r, t, h);
+        let ctl = row_ctl(g, r, t.ctl);
+        let b = Rect::new(ctl.x, ctl.y + ctl.h / 2.0 - 24.0 * k, ctl.w - 14.0 * k, 48.0 * k);
+        self.button_ex(g, key, b, label, primary, enabled)
     }
 
     /// Text field with options: masking, length cap, placeholder, disabled state, and
@@ -721,6 +769,87 @@ pub fn wrap_text(g: &Gfx, f: F, s: &str, size: f32, tracking: f32, max_w: f32) -
         out.push(cur);
     }
     out
+}
+
+/// What a settings row says: an optional leading icon, the label, and a dim description under
+/// it, already wrapped to the row (`row_lines`); and what kind of control it has.
+#[derive(Clone, Copy)]
+pub struct RowText<'a> {
+    pub icon: Option<Icon>,
+    pub label: &'a str,
+    pub desc: &'a [String],
+    pub ctl: RowCtl,
+}
+
+/// What a settings row has on its right: nothing, something small (a switch, a short value) that
+/// always stays beside the text, or something wide (slider, picker, buttons) that goes under the
+/// text on narrow rows (phones held upright).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RowCtl {
+    None,
+    Small,
+    Wide,
+}
+
+/// Settings rows are drawn this much larger on phones (thumbs, a smaller canvas).
+pub fn row_k(g: &Gfx) -> f32 {
+    if g.mobile_ui {
+        1.3
+    } else {
+        1.0
+    }
+}
+
+/// Height a wide control takes under the text of a narrow row.
+const BAND: f32 = 56.0;
+
+/// Rows narrower than this (times `row_k`) put wide controls under their text.
+const NARROW: f32 = 700.0;
+
+/// Does a row `w` wide put its control (of kind `c`) under the text?
+fn stacked(g: &Gfx, w: f32, c: RowCtl) -> bool {
+    c == RowCtl::Wide && w < NARROW * row_k(g)
+}
+
+/// A settings row's control rect: the right column, or a wide control's band under the text
+/// on a narrow row.
+pub fn row_ctl(g: &Gfx, r: Rect, c: RowCtl) -> Rect {
+    let k = row_k(g);
+    if stacked(g, r.w, c) {
+        let x = r.x + 62.0 * k;
+        return Rect::new(x, r.y + r.h - BAND * k, r.x + r.w - 16.0 * k - x, (BAND - 8.0) * k);
+    }
+    let w = if r.w < NARROW * k { 190.0 * k } else { (r.w * 0.36).clamp(220.0, 340.0 * k) };
+    Rect::new(r.x + r.w - w - 16.0 * k, r.y, w, r.h)
+}
+
+/// A settings row's text column (after the icon, before the control): x and width.
+pub fn row_text_col(g: &Gfx, r: Rect, c: RowCtl) -> (f32, f32) {
+    let k = row_k(g);
+    let x = r.x + 62.0 * k;
+    // Narrow rows: the text has the whole width unless a small control sits beside it.
+    let end = if r.w < NARROW * k && c != RowCtl::Small { r.x + r.w - 16.0 * k } else { row_ctl(g, r, RowCtl::Small).x - 28.0 * k };
+    (x, end - x)
+}
+
+/// A description wrapped to the text column of a settings row `w` wide.
+pub fn row_lines(g: &Gfx, w: f32, desc: &str, c: RowCtl) -> Vec<String> {
+    if desc.is_empty() {
+        return Vec::new();
+    }
+    let (_, tw) = row_text_col(g, Rect::new(0.0, 0.0, w, 0.0), c);
+    wrap_text(g, F::Ui, desc, 16.0 * row_k(g), 0.02, tw)
+}
+
+/// Height of a settings row `w` wide with `lines` lines of description.
+pub fn row_h(g: &Gfx, w: f32, lines: usize, c: RowCtl) -> f32 {
+    let k = row_k(g);
+    let text = if lines == 0 { 62.0 * k } else { (50.0 + 22.0 * lines as f32) * k };
+    if stacked(g, w, c) {
+        text + (BAND - 6.0) * k
+    } else {
+        text
+    }
 }
 
 /// Section header: small tracked label with a rule.

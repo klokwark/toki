@@ -18,7 +18,8 @@ mod balls;
 mod chrome;
 mod commands;
 pub mod demo;
-mod icons;
+// The vector icons live in gfx (Settings draws them too); `super::icons` still names them here.
+use crate::gfx::icons;
 mod kit;
 pub use kit::BG;
 mod lyrics_panel;

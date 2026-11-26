@@ -90,7 +90,8 @@ pub struct Settings {
     pub pause_on_blur: bool,
 }
 
-/// The IN THE BACKGROUND choices (Settings → AUDIO), in `background_audio` order.
+/// The GAME SOUND choices (Settings → AUDIO → WINDOW IN THE BACKGROUND), in `background_audio`
+/// order.
 pub const BACKGROUND_AUDIO: [&str; 4] = ["KEEP PLAYING", "MUFFLE", "MUFFLE, THEN MUTE", "MUTE"];
 /// "MUFFLE, THEN MUTE": seconds in the background before the game goes silent.
 pub const BACKGROUND_MUTE_AFTER: f32 = 10.0;
