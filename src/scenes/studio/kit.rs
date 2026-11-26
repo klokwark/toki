@@ -23,13 +23,15 @@ use toki_level::doc::Ease;
 
 // ---------------------------------------------------------------- palette
 
-pub const PANEL: Color = hex(0x0b0919);
-pub const PANEL_HI: Color = hex(0x14112e);
-pub const PANEL_HEAD: Color = hex(0x100d26);
-pub const FIELD: Color = hex(0x06050e);
-pub const FIELD_HI: Color = hex(0x0d0b20);
-pub const HAIR: Color = hex(0x231f4a);
-pub const HAIR_HI: Color = hex(0x3a3478);
+/// The editor's background: matte black (Studio and Song Builder).
+pub const BG: Color = hex(0x212529);
+pub const PANEL: Color = hex(0x1b1e21);
+pub const PANEL_HI: Color = hex(0x2b3035);
+pub const PANEL_HEAD: Color = hex(0x25292d);
+pub const FIELD: Color = hex(0x16181b);
+pub const FIELD_HI: Color = hex(0x1f2225);
+pub const HAIR: Color = hex(0x343a40);
+pub const HAIR_HI: Color = hex(0x495057);
 pub const SHADOW: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.55 };
 
 /// Standard row height for controls.

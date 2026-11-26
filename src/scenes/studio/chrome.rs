@@ -25,7 +25,7 @@ impl Studio {
             self.view.menu_open = None;
         }
         let g = &ctx.gfx;
-        draw::grad_v(r, hex(0x0e0b22), hex(0x090716));
+        draw::grad_v(r, hex(0x2a2e33), hex(0x212529));
         draw_rectangle(r.x, r.y + r.h - 1.0, r.w, 1.0, HAIR);
         // The mark.
         let acc = ctx.stage.accent;
@@ -370,7 +370,7 @@ impl Studio {
 
     pub(super) fn draw_status(&mut self, ctx: &mut Ctx, r: Rect) {
         let g = &ctx.gfx;
-        draw_rectangle(r.x, r.y, r.w, r.h, hex(0x08061a));
+        draw_rectangle(r.x, r.y, r.w, r.h, hex(0x1a1d20));
         draw_rectangle(r.x, r.y, r.w, 1.0, HAIR);
         let cy = r.y + r.h / 2.0 + 1.0;
         let (_, icon, name, _, hint) = TOOLS.iter().find(|t| t.0 == self.tool).copied().unwrap_or(TOOLS[0]);

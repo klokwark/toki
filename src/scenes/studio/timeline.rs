@@ -231,7 +231,7 @@ impl Studio {
     pub(super) fn draw_timeline(&mut self, ctx: &mut Ctx, r: Rect) {
         self.view_w_cache = r.w;
         let acc = ctx.stage.accent;
-        draw_rectangle(r.x, r.y, r.w, r.h, hex(0x07061a));
+        draw_rectangle(r.x, r.y, r.w, r.h, hex(0x1a1d20));
         draw_rectangle(r.x, r.y, r.w, 1.0, HAIR_HI);
         let x0 = r.x + LABEL_W;
         let x1 = r.x + r.w - 10.0;
@@ -288,9 +288,9 @@ impl Studio {
 
         // Track backgrounds (alternating).
         for (i, tr) in [wave, hits_r, sect, balls, words].iter().enumerate() {
-            draw_rectangle(r.x, tr.y, r.w, tr.h, if i % 2 == 0 { hex(0x0b0920) } else { hex(0x09081c) });
+            draw_rectangle(r.x, tr.y, r.w, tr.h, if i % 2 == 0 { hex(0x1e2124) } else { hex(0x1b1e21) });
         }
-        draw_rectangle(r.x, anim.y - 3.0, r.w, anim.h + 3.0, hex(0x08071a));
+        draw_rectangle(r.x, anim.y - 3.0, r.w, anim.h + 3.0, hex(0x191c1f));
 
         // Grid: beats faint, bars brighter.
         let beat = self.p.beat_len();
@@ -571,7 +571,7 @@ impl Studio {
 
         // ---- label column (drawn last: masks anything that scrolled under it)
         let g = &ctx.gfx;
-        draw_rectangle(r.x, r.y + 1.0, LABEL_W, r.h - 1.0, hex(0x0c0a22));
+        draw_rectangle(r.x, r.y + 1.0, LABEL_W, r.h - 1.0, hex(0x25292d));
         draw_rectangle(r.x + LABEL_W - 1.0, r.y, 1.0, r.h, HAIR);
         let label = |text: &str, row: Rect, col: Color, icon: Icon| {
             icons::draw(icon, vec2(r.x + 18.0, row.y + row.h / 2.0), 13.0, col);
@@ -1239,7 +1239,7 @@ impl Studio {
 
     fn draw_graph(&mut self, ctx: &mut Ctx, area: Rect, tx: impl Fn(f64) -> f32 + Copy, xt: impl Fn(f32) -> f64 + Copy) {
         let acc = ctx.stage.accent;
-        draw_rectangle(area.x, area.y, area.w, area.h, hex(0x060514));
+        draw_rectangle(area.x, area.y, area.w, area.h, hex(0x16181b));
         let Some((target, prop)) = self.graph_prop() else {
             draw::text_t(&ctx.gfx, F::Ui, "Graph editor: select a key (or a layer with animated props) to see its curve. Drag keys in time and value.", area.x + 10.0, area.y + 16.0, 13.0, 0.0, TEXT_FAINT, Align::Left);
             return;

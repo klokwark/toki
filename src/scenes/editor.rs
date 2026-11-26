@@ -241,6 +241,11 @@ impl EditorHub {
 }
 
 impl Scene for EditorHub {
+    /// The Song Builder sits on the editor's matte black, not the menu stage.
+    fn draw_bg(&mut self, _ctx: &mut Ctx) {
+        clear_background(crate::scenes::studio::BG);
+    }
+
     fn name(&self) -> &'static str {
         "builder"
     }
@@ -426,6 +431,7 @@ impl Scene for EditorHub {
     }
 
     fn draw(&mut self, ctx: &mut Ctx) {
+        ctx.ui.neutral = true;
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         let acc = ctx.stage.accent;
         // Under an overlay the hub's own widgets must not see the mouse (a click on the
@@ -448,7 +454,7 @@ impl Scene for EditorHub {
         let top = 260.0;
         let bottom = vh - 140.0;
         let row = 84.0;
-        draw::chamfer(Rect::new(lx - 20.0, top - 20.0, lw + 40.0, bottom - top + 40.0), 20.0, alpha(hex(0x0d0a1e), 0.82));
+        draw::chamfer(Rect::new(lx - 20.0, top - 20.0, lw + 40.0, bottom - top + 40.0), 20.0, alpha(hex(0x1b1e21), 0.82));
         for (k, (i, e)) in songs.iter().enumerate() {
             let i = *i;
             let y = (top + bottom) / 2.0 + (k as f32 - self.scroll) * row;
@@ -508,7 +514,7 @@ impl Scene for EditorHub {
                 self.diff = d;
                 ctx.ui.sounds.push(Sfx::UiToggle);
             }
-            draw::chamfer(r, 10.0, if on { dd.color() } else { alpha(hex(0x0d0a1e), 0.85) });
+            draw::chamfer(r, 10.0, if on { dd.color() } else { alpha(hex(0x1b1e21), 0.85) });
             draw::chamfer_line(r, 10.0, 1.5, alpha(dd.color(), 0.8));
             draw::text_t(g, F::HeroB, dd.name(), r.x + r.w / 2.0, r.y + r.h / 2.0, 18.0, 0.04, if on { BG0 } else { dd.color() }, Align::Center);
         }
@@ -716,7 +722,7 @@ impl EditorHub {
         draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.86 * k));
         let (w, h) = (1000.0, 700.0);
         let r = Rect::new((vw - w) / 2.0, (vh - h) / 2.0 + (1.0 - k) * 30.0, w, h);
-        draw::chamfer(r, 24.0, alpha(hex(0x0d0a1e), 0.98));
+        draw::chamfer(r, 24.0, alpha(hex(0x1b1e21), 0.98));
         draw::chamfer_line(r, 24.0, 1.5, alpha(acc, 0.8));
         let x = r.x + 50.0;
         let iw = w - 100.0;
@@ -748,7 +754,7 @@ impl EditorHub {
             c.act = Some(ConfirmAct::Tick);
         }
         let nudge = (c.nudge * 14.0).sin().abs() * clamp01(c.nudge / 0.3);
-        draw::chamfer(tr, 12.0, alpha(mix(hex(0x161230), CORAL, nudge * 0.35), if over { 1.0 } else { 0.85 }));
+        draw::chamfer(tr, 12.0, alpha(mix(hex(0x2b3035), CORAL, nudge * 0.35), if over { 1.0 } else { 0.85 }));
         draw::chamfer_line(tr, 12.0, 1.5, if c.tick { alpha(acc, 0.9) } else { alpha(mix(LINE, CORAL, nudge), 1.0) });
         let bx = Rect::new(tr.x + 24.0, tr.y + tr.h / 2.0 - 20.0, 40.0, 40.0);
         draw::chamfer(bx, 6.0, if c.tick { acc } else { alpha(WHITE, 0.06) });
@@ -1149,7 +1155,7 @@ impl EditorHub {
         let w = cols as f32 * (cw + gap) - gap + 80.0;
         let h = rows as f32 * (ch + gap) + 190.0;
         let r = Rect::new((vw - w) / 2.0, (vh - h) / 2.0, w, h);
-        draw::chamfer(r, 22.0, alpha(hex(0x0d0a1e), 0.98));
+        draw::chamfer(r, 22.0, alpha(hex(0x1b1e21), 0.98));
         draw::chamfer_line(r, 22.0, 1.5, alpha(acc, 0.8));
         let title = draw::fit(&ctx.gfx, F::Hero, &format!("MOODS · {}", e.meta.title.to_uppercase()), 32.0, 0.02, w - 80.0);
         draw::text_t(&ctx.gfx, F::Hero, &title, r.x + 40.0, r.y + 50.0, 32.0, 0.02, WHITE, Align::Left);
@@ -1180,7 +1186,7 @@ impl EditorHub {
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.82));
         let pr = Rect::new(vw / 2.0 - 520.0, 160.0, 1040.0, 760.0);
-        draw::chamfer(pr, 24.0, alpha(hex(0x0d0a1e), 0.97));
+        draw::chamfer(pr, 24.0, alpha(hex(0x1b1e21), 0.97));
         draw::chamfer_line(pr, 24.0, 1.5, alpha(acc, 0.7));
         draw::text_t(&ctx.gfx, F::Hero, "MY MAPS", pr.x + 50.0, pr.y + 60.0, 48.0, 0.0, WHITE, Align::Left);
         let x = pr.x + 50.0;

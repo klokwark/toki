@@ -50,6 +50,8 @@ pub struct Ui {
     pub sounds: Vec<Sfx>,
     pub chars: Vec<char>,
     pub accent: Color,
+    /// Widgets on neutral, matte-black surfaces (the Song Builder) instead of the menus' indigo.
+    pub neutral: bool,
     /// Set by widgets this frame when they consumed the click.
     pub consumed: bool,
     caret_t: f32,
@@ -131,6 +133,7 @@ impl Ui {
             sounds: Vec::new(),
             chars: Vec::new(),
             accent: CYAN,
+            neutral: false,
             consumed: false,
             caret_t: 0.0,
             bs_t: 0.0,
@@ -238,6 +241,7 @@ impl Ui {
         self.last_hot = self.hot;
         self.hot = 0;
         self.consumed = false;
+        self.neutral = false;
         if !self.down {
             self.active = 0;
         }
@@ -274,6 +278,16 @@ impl Ui {
     // ------------------------------------------------------------ widgets
 
     /// Skewed neon button. `primary` fills with the accent color.
+    fn bg1(&self) -> Color {
+        if self.neutral { hex(0x2b3035) } else { BG1 }
+    }
+    fn bg2(&self) -> Color {
+        if self.neutral { hex(0x343a40) } else { BG2 }
+    }
+    fn line(&self) -> Color {
+        if self.neutral { hex(0x495057) } else { LINE }
+    }
+
     pub fn button(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, primary: bool) -> bool {
         self.button_ex(g, key, r, label, primary, true)
     }
@@ -293,8 +307,8 @@ impl Ui {
         let lift = h * 3.0;
         let rr = Rect::new(r.x, r.y - lift, r.w, r.h);
         if !enabled {
-            draw::skew(rr, sk, alpha(BG2, 0.6));
-            draw::skew_line(rr, sk, 1.5, alpha(LINE, 0.8));
+            draw::skew(rr, sk, alpha(self.bg2(), 0.6));
+            draw::skew_line(rr, sk, 1.5, alpha(self.line(), 0.8));
             draw::text_t(g, F::UiSemi, label, rr.x + rr.w / 2.0 + sk / 2.0, rr.y + rr.h / 2.0, r.h * 0.38, 0.12, TEXT_FAINT, Align::Center);
             return false;
         }
@@ -305,8 +319,8 @@ impl Ui {
             g.additive(false);
             draw::text_t(g, F::UiBold, label, rr.x + rr.w / 2.0 + sk / 2.0, rr.y + rr.h / 2.0, r.h * 0.4, 0.14, BG0, Align::Center);
         } else {
-            draw::skew(rr, sk, alpha(mix(BG1, acc, 0.12 * h), 0.85));
-            draw::skew_line(rr, sk, 1.5 + h, alpha(mix(LINE, acc, h), 1.0));
+            draw::skew(rr, sk, alpha(mix(self.bg1(), acc, 0.12 * h), 0.85));
+            draw::skew_line(rr, sk, 1.5 + h, alpha(mix(self.line(), acc, h), 1.0));
             // sweeping highlight
             if h > 0.01 {
                 let w = rr.w * h;
@@ -341,8 +355,8 @@ impl Ui {
         }
         let over = over || kf;
         let h = self.anim(id, over || selected, 16.0);
-        draw::chamfer(r, 6.0, alpha(mix(BG1, color, 0.18 * h + if selected { 0.25 } else { 0.0 }), 0.92));
-        draw::chamfer_line(r, 6.0, 1.5, alpha(mix(LINE, color, h), 1.0));
+        draw::chamfer(r, 6.0, alpha(mix(self.bg1(), color, 0.18 * h + if selected { 0.25 } else { 0.0 }), 0.92));
+        draw::chamfer_line(r, 6.0, 1.5, alpha(mix(self.line(), color, h), 1.0));
         draw::text_t(
             g,
             F::UiBold,
@@ -362,8 +376,8 @@ impl Ui {
 
     fn row_bg(&mut self, g: &Gfx, id: u64, r: Rect, label: &str, over: bool) -> f32 {
         let h = self.anim(id, over || self.active == id, 14.0);
-        draw::chamfer(r, 8.0, alpha(mix(BG1, self.accent, 0.08 * h), 0.85));
-        draw::chamfer_line(r, 8.0, 1.0, alpha(mix(LINE, self.accent, h * 0.8), 0.9));
+        draw::chamfer(r, 8.0, alpha(mix(self.bg1(), self.accent, 0.08 * h), 0.85));
+        draw::chamfer_line(r, 8.0, 1.0, alpha(mix(self.line(), self.accent, h * 0.8), 0.9));
         draw::poly(
             &[vec2(r.x, r.y + 8.0), vec2(r.x + 4.0, r.y + 8.0 + 4.0), vec2(r.x + 4.0, r.y + r.h - 4.0), vec2(r.x, r.y + r.h)],
             alpha(self.accent, 0.3 + 0.7 * h),
@@ -402,7 +416,7 @@ impl Ui {
             *v = (*v + step.max((max - min) / 100.0) * self.wheel.signum()).clamp(min, max);
         }
         let t = clamp01((*v - min) / (max - min));
-        draw::skew(track, 0.0, alpha(BG2, 1.0));
+        draw::skew(track, 0.0, alpha(self.bg2(), 1.0));
         draw::grad_h(Rect::new(track.x, track.y, track.w * t, track.h), alpha(self.accent, 0.5), self.accent);
         let kx = track.x + track.w * t;
         draw::diamond(vec2(kx, track.y + 3.0), 9.0 + 3.0 * h, mix(TEXT, self.accent, 0.3));
@@ -434,8 +448,8 @@ impl Ui {
         }
         let k = self.anim(id ^ 0x55, *v, 16.0);
         let sw = Rect::new(r.x + r.w - 110.0, r.y + r.h / 2.0 - 13.0, 84.0, 26.0);
-        draw::skew(sw, 8.0, alpha(mix(BG2, self.accent, 0.25 * k), 1.0));
-        draw::skew_line(sw, 8.0, 1.5, alpha(mix(LINE, self.accent, k), 1.0));
+        draw::skew(sw, 8.0, alpha(mix(self.bg2(), self.accent, 0.25 * k), 1.0));
+        draw::skew_line(sw, 8.0, 1.5, alpha(mix(self.line(), self.accent, k), 1.0));
         let kx = lerp(sw.x + 6.0, sw.x + sw.w - 34.0, k);
         draw::skew(Rect::new(kx, sw.y + 4.0, 30.0, sw.h - 8.0), 6.0, mix(TEXT_FAINT, self.accent, k));
         draw::text_t(
@@ -519,7 +533,7 @@ impl Ui {
         }
         let dim = if o.enabled { 1.0 } else { 0.45 };
         draw::chamfer(r, 6.0, alpha(mix(BG0, self.accent, 0.06 * h), 0.95));
-        draw::chamfer_line(r, 6.0, 1.0 + h, alpha(mix(LINE, self.accent, h), dim));
+        draw::chamfer_line(r, 6.0, 1.0 + h, alpha(mix(self.line(), self.accent, h), dim));
         if !label.is_empty() {
             draw::text_t(g, F::Ui, label, r.x + 12.0, r.y - 12.0, 15.0, 0.18, alpha(if focused { TEXT } else { TEXT_DIM }, dim), Align::Left);
         }
@@ -583,7 +597,7 @@ impl Ui {
         }
         let dim = if o.enabled { 1.0 } else { 0.45 };
         draw::chamfer(r, 6.0, alpha(mix(BG0, self.accent, 0.06 * h), 0.95));
-        draw::chamfer_line(r, 6.0, 1.0 + h, alpha(mix(LINE, self.accent, h), dim));
+        draw::chamfer_line(r, 6.0, 1.0 + h, alpha(mix(self.line(), self.accent, h), dim));
         let size = 18.0;
         let lh = size * 1.45;
         let (x, y0) = (r.x + 14.0, r.y + 12.0 + lh / 2.0);

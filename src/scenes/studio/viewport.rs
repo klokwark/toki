@@ -228,7 +228,7 @@ impl Studio {
 
     pub(super) fn draw_viewport(&mut self, ctx: &mut Ctx, r: Rect) {
         let acc = ctx.stage.accent;
-        draw_rectangle(r.x, r.y, r.w, r.h, hex(0x040309));
+        draw_rectangle(r.x, r.y, r.w, r.h, hex(0x141618));
         // Tabs + overlay toggles strip.
         let bar = Rect::new(r.x, r.y, r.w, 34.0);
         draw_rectangle(bar.x, bar.y, bar.w, bar.h, kit::PANEL);

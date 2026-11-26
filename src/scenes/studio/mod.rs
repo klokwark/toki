@@ -20,6 +20,7 @@ mod commands;
 pub mod demo;
 mod icons;
 mod kit;
+pub use kit::BG;
 mod lyrics_panel;
 mod panels;
 pub mod project;
@@ -526,7 +527,7 @@ impl Scene for Studio {
     }
 
     fn draw_bg(&mut self, ctx: &mut Ctx) {
-        clear_background(hex(0x05040b));
+        clear_background(kit::BG);
         let l = self.layout(&ctx.gfx);
         self.view_render(ctx, l.view);
     }
