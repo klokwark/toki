@@ -171,8 +171,8 @@ fn classic_skin() -> super::visualizer::Skin {
         title: F::Hero,
         judge: F::Hero,
         judge_scale: 1.0,
-        streak: "STREAK",
-        life: "LIFE",
+        streak: t!("menus.game.streak"),
+        life: t!("menus.game.life"),
         drive: "DRIVE",
         top: WHITE,
         bottom: WHITE,
@@ -1076,8 +1076,8 @@ impl Game {
             let p = x(avg);
             draw::poly(&[vec2(p, y - 12.0), vec2(p - 6.0, y - 20.0), vec2(p + 6.0, y - 20.0)], alpha(WHITE, 0.9 * k));
         }
-        draw::text_t(g, F::UiBold, "EARLY", x(-win) - 10.0, y, 11.0, 0.24, alpha(TEXT_DIM, 0.8 * k), Align::Right);
-        draw::text_t(g, F::UiBold, "LATE", x(win) + 10.0, y, 11.0, 0.24, alpha(TEXT_DIM, 0.8 * k), Align::Left);
+        draw::text_t(g, F::UiBold, t!("menus.game.early"), x(-win) - 10.0, y, 11.0, 0.24, alpha(TEXT_DIM, 0.8 * k), Align::Right);
+        draw::text_t(g, F::UiBold, t!("menus.game.late"), x(win) + 10.0, y, 11.0, 0.24, alpha(TEXT_DIM, 0.8 * k), Align::Left);
     }
 
     fn eff_half(&self, t: f64) -> f32 {
@@ -1319,7 +1319,7 @@ impl Game {
                     self.cam_roll.kick(if at.x > 0.0 { 60.0 } else { -60.0 });
                     self.flash = 0.45;
                     self.flash_color = SPIKE_COL;
-                    self.popups.push(Popup { text: "OUCH!", color: SPIKE_COL, world: at, t: 0.0, rainbow: false, big: true, jitter: 0.0 });
+                    self.popups.push(Popup { text: t!("menus.game.ouch"), color: SPIKE_COL, world: at, t: 0.0, rainbow: false, big: true, jitter: 0.0 });
                 } else {
                     self.extra.dodge_ok += 1;
                     ctx.play(Sfx::Dodge);
@@ -1329,7 +1329,7 @@ impl Game {
                     self.score += 150 * self.mult(od);
                     self.timeline.push((tl, Judge::Perfect));
                     combo_up = true;
-                    self.popups.push(Popup { text: "DODGE", color: hex(0xb8ffef), world: at, t: 0.0, rainbow: false, big: false, jitter: 0.0 });
+                    self.popups.push(Popup { text: t!("menus.game.dodge"), color: hex(0xb8ffef), world: at, t: 0.0, rainbow: false, big: false, jitter: 0.0 });
                 }
             }
             Ev::SlideTick => {
@@ -1342,7 +1342,7 @@ impl Game {
                 if !ok {
                     self.apply(ctx, Ev::Miss(NoteKind::Slide), t, at);
                     self.popups.pop();
-                    self.popups.push(Popup { text: "DROP", color: Judge::Miss.color(), world: at, t: 0.0, rainbow: false, big: false, jitter: 0.0 });
+                    self.popups.push(Popup { text: t!("menus.game.drop"), color: Judge::Miss.color(), world: at, t: 0.0, rainbow: false, big: false, jitter: 0.0 });
                     return;
                 }
                 self.extra.slide_ok += 1;
@@ -1353,7 +1353,7 @@ impl Game {
                 self.timeline.push((tl, Judge::Perfect));
                 combo_up = true;
                 ctx.fx.burst(pos, 26, brighten(self.accent2(), 0.4), 900.0, 0.5, 4.0);
-                self.popups.push(Popup { text: "RELEASE!", color: brighten(self.accent2(), 0.3), world: at, t: 0.0, rainbow: false, big: true, jitter: 0.0 });
+                self.popups.push(Popup { text: t!("menus.game.release"), color: brighten(self.accent2(), 0.3), world: at, t: 0.0, rainbow: false, big: true, jitter: 0.0 });
                 self.kick_hit(0.7);
             }
             Ev::Catch(judge, smashed, kind) => {
@@ -1440,7 +1440,7 @@ impl Game {
                     match kind {
                         NoteKind::Comet => {
                             self.comet_impact(ctx, at, true);
-                            self.popups.push(Popup { text: "IMPACT!", color: self.comet[0], world: at, t: 0.0, rainbow: false, big: true, jitter: 0.0 });
+                            self.popups.push(Popup { text: t!("menus.game.impact"), color: self.comet[0], world: at, t: 0.0, rainbow: false, big: true, jitter: 0.0 });
                         }
                         NoteKind::Eclipse => {
                             ctx.fx.ring(pos, 30.0, 420.0, 0.7, CORONA_COL, 8.0);
@@ -1499,13 +1499,13 @@ impl Game {
         let fc = !self.tutorial && self.counts[3] == 0 && self.judged >= total;
         let ap = fc && self.counts[1] == 0 && self.counts[2] == 0;
         let title = if self.tutorial {
-            "TUTORIAL CLEAR"
+            t!("menus.results.tutorial_clear")
         } else if ap {
-            "ALL PERFECT"
+            t!("menus.results.all_perfect")
         } else if fc {
-            "FULL COMBO"
+            t!("menus.full_combo")
         } else {
-            "TRACK CLEAR"
+            t!("menus.results.track_clear")
         };
         let cx = vw / 2.0;
         let cy = vh * CLEAR_Y;
@@ -1588,19 +1588,19 @@ impl Game {
         }
         // ---- the song line
         let sl = ease_out_cubic(clamp01((ct - 0.32) / 0.35));
-        let line = format!("{}  ·  {}  ·  {}", self.entry.meta.title.to_uppercase(), self.entry.meta.artist.to_uppercase(), if self.tutorial { "TUTORIAL" } else { self.diff.name() });
+        let line = format!("{}  ·  {}  ·  {}", crate::i18n::upper(&self.entry.meta.title), crate::i18n::upper(&self.entry.meta.artist), if self.tutorial { t!("menus.title.tutorial") } else { self.diff.name() });
         draw::text_t(g, F::UiBold, &line, cx, ty + size * 0.62 + (1.0 - sl) * 16.0, 18.0, 0.28, alpha(TEXT, sl * fade), Align::Center);
         if fc && !ap {
             let tag_a = ease_out_back(clamp01((ct - 0.45) / 0.3)) * fade;
-            draw::text_t(g, F::HeroB, "NO BALL MISSED", cx, top + skew - 8.0, 16.0 * tag_a.max(0.01), 0.3, alpha(AMBER, tag_a), Align::Center);
+            draw::text_t(g, F::HeroB, t!("menus.game.no_ball_missed"), cx, top + skew - 8.0, 16.0 * tag_a.max(0.01), 0.3, alpha(AMBER, tag_a), Align::Center);
         } else if ap {
             let tag_a = ease_out_back(clamp01((ct - 0.45) / 0.3)) * fade;
-            draw::text_t(g, F::HeroB, "EVERY BALL PERFECT", cx, top + skew - 8.0, 16.0 * tag_a.max(0.01), 0.3, alpha(AMBER, tag_a), Align::Center);
+            draw::text_t(g, F::HeroB, t!("menus.game.every_ball_perfect"), cx, top + skew - 8.0, 16.0 * tag_a.max(0.01), 0.3, alpha(AMBER, tag_a), Align::Center);
         }
         // ---- skip hint
         if ct > 0.9 {
             let a = clamp01((ct - 0.9) / 0.3) * fade * 0.7;
-            draw::text_t(g, F::UiBold, if crate::prompts::active() { "A  CONTINUE" } else { "SPACE  CONTINUE" }, vw - 40.0, vh - 40.0, 14.0, 0.22, alpha(TEXT_DIM, a), Align::Right);
+            draw::text_t(g, F::UiBold, &format!("{}  {}", if crate::prompts::active() { "A" } else { t!("menus.game.key_space") }, t!("menus.game.continue")), vw - 40.0, vh - 40.0, 14.0, 0.22, alpha(TEXT_DIM, a), Align::Right);
         }
     }
 
@@ -2181,7 +2181,7 @@ impl Game {
         let cx = vw - 44.0;
         let cs = if port { 76.0 } else { 66.0 };
         draw::text_stroke(g, F::HeroB, &self.combo.to_string(), cx, y0 + 40.0, cs * (1.0 + self.combo_bump.x * 0.01), 0.0, alpha(if self.combo >= 50 { acc } else { WHITE }, k), alpha(BG0, 0.6 * k), 3.0, Align::Right);
-        draw::text_t(g, F::UiBold, "COMBO", cx, y0 + 40.0 + cs * 0.6, 20.0, 0.3, alpha(TEXT_DIM, k), Align::Right);
+        draw::text_t(g, F::UiBold, t!("menus.game.combo"), cx, y0 + 40.0 + cs * 0.6, 20.0, 0.3, alpha(TEXT_DIM, k), Align::Right);
         // LIFE and DRIVE, slim, under the score.
         let bw = (vw - 2.0 * 220.0).min(600.0);
         let by = y0 + 46.0 + ss * 0.62 + 34.0;
@@ -2467,7 +2467,7 @@ impl Game {
                 self.score += 200 * gp.n as u64 * self.mult(od);
                 ctx.fx.glass(pos, 16, 700.0);
                 ctx.fx.ring(pos, 20.0, 300.0, 0.5, WHITE, 6.0);
-                self.popups.push(Popup { text: "SHATTERED!", color: Color::new(0.8, 0.94, 1.0, 1.0), world: at, t: 0.0, rainbow: false, big: true, jitter: 0.0 });
+                self.popups.push(Popup { text: t!("menus.game.shattered"), color: Color::new(0.8, 0.94, 1.0, 1.0), world: at, t: 0.0, rainbow: false, big: true, jitter: 0.0 });
                 self.floor_waves.push((0.0, Color::new(0.8, 0.94, 1.0, 1.0), false));
                 self.ripples.push((pos, 0.0, 0.6));
             }
@@ -4066,14 +4066,14 @@ impl Scene for Game {
                 draw_texture_ex(c, 39.0 + sl, 33.0, WHITE, DrawTextureParams { dest_size: Some(vec2(86.0, 86.0)), ..Default::default() });
             }
             let tsize = if skinned { 28.0 } else { 34.0 };
-            let title = draw::fit(g, sk.title, &self.entry.meta.title.to_uppercase(), tsize, 0.0, 480.0);
+            let title = draw::fit(g, sk.title, &crate::i18n::upper(&self.entry.meta.title), tsize, 0.0, 480.0);
             draw::text_t(g, sk.title, &title, 148.0 + sl, 58.0, tsize, 0.0, if skinned { sk.top } else { WHITE }, Align::Left);
-            let label = if self.tutorial { "TUTORIAL".to_string() } else { self.diff.name().to_string() };
+            let label = if self.tutorial { t!("menus.title.tutorial").to_string() } else { self.diff.name().to_string() };
             let pw = draw::measure(g, F::HeroB, &label, 18.0, 0.04) + 34.0;
             draw::skew(Rect::new(148.0 + sl, 84.0, pw, 30.0), 8.0, self.diff.color());
             draw::text_t(g, F::HeroB, &label, 148.0 + sl + pw / 2.0 + 4.0, 99.0, 18.0, 0.04, BG0, Align::Center);
-            let practice = (self.mods.practice > 0).then(|| if self.mods.practice == 100 { "PRACTICE".to_string() } else { format!("PRACTICE {}%", self.mods.practice) });
-            let mut mods: Vec<String> = [(self.mods.auto, "AUTO"), (self.mods.no_fail && practice.is_none(), "NO FAIL"), (self.mods.mirror, "MIRROR")].iter().filter(|m| m.0).map(|m| m.1.to_string()).collect();
+            let practice = (self.mods.practice > 0).then(|| if self.mods.practice == 100 { t!("menus.mods.practice").to_string() } else { t!("menus.mods.practice_pct", p = self.mods.practice) });
+            let mut mods: Vec<String> = [(self.mods.auto, t!("menus.mods.auto")), (self.mods.no_fail && practice.is_none(), t!("menus.mods.no_fail")), (self.mods.mirror, t!("menus.mods.mirror"))].iter().filter(|m| m.0).map(|m| m.1.to_string()).collect();
             if let Some(p) = practice {
                 mods.insert(0, p);
             }
@@ -4180,7 +4180,7 @@ impl Scene for Game {
         if let Some((text, bt, col)) = self.banner.as_ref().filter(|_| !self.hud_hidden) {
             let k_in = ease_out_back(clamp01(bt / 0.28));
             let k_out = ease_in_cubic(clamp01((bt - 1.45) / 0.3));
-            let sub = if text == "OVERDRIVE" { "SCORE ×2  ·  16 BEATS" } else { "KEEP THE RALLY GOING" };
+            let sub = if text == "OVERDRIVE" { t!("menus.game.overdrive_sub") } else { t!("menus.game.combo_sub") };
             let tw = draw::measure(g, F::Hero, text, 34.0, 0.04).max(draw::measure(g, F::UiBold, sub, 13.0, 0.3)) + 120.0;
             // Visualizer songs keep the top of the screen for the lyrics: the toast slides
             // in on the right, under the score.
@@ -4205,14 +4205,19 @@ impl Scene for Game {
         // ---- tutorial captions
         if self.tutorial && matches!(self.phase, Phase::Playing | Phase::Cleared(_)) {
             if let Some((a, title, sub)) = self.caption(tj) {
+                let (title, sub) = caption_words(title, sub);
+                let (title, sub) = (title.as_str(), sub.as_str());
                 let w = 1000.0;
                 let slide = (1.0 - ease_out_expo(a)) * 40.0;
                 let r = Rect::new(vw / 2.0 - w / 2.0, 150.0 - slide, w, if sub.is_empty() { 96.0 } else { 140.0 });
                 draw::poly(&[vec2(r.x + 30.0, r.y), vec2(r.x + r.w, r.y), vec2(r.x + r.w - 30.0, r.y + r.h), vec2(r.x, r.y + r.h)], alpha(hex(0xf1eef8), 0.95 * a));
                 draw_rectangle(r.x + 30.0, r.y, 160.0, 6.0, alpha(acc, a));
-                draw::text_grad(g, F::Hero, title, vw / 2.0, r.y + 52.0, 52.0, 0.0, alpha(scale_rgb(acc, 0.9), a), alpha(scale_rgb(acc, 0.45), a), 0.0, Align::Center);
+                let tsize = (52.0 * (w - 80.0) / draw::measure(g, F::Hero, title, 52.0, 0.0)).min(52.0);
+                draw::text_grad(g, F::Hero, title, vw / 2.0, r.y + 52.0, tsize, 0.0, alpha(scale_rgb(acc, 0.9), a), alpha(scale_rgb(acc, 0.45), a), 0.0, Align::Center);
                 if !sub.is_empty() {
-                    draw::text_t(g, F::UiSemi, sub, vw / 2.0, r.y + 106.0, 22.0, 0.02, alpha(hex(0x2c2742), a), Align::Center);
+                    let ssize = (22.0 * (w - 80.0) / draw::measure(g, F::UiSemi, sub, 22.0, 0.02)).clamp(16.0, 22.0);
+                    let sub = draw::fit(g, F::UiSemi, sub, ssize, 0.02, w - 60.0);
+                    draw::text_t(g, F::UiSemi, &sub, vw / 2.0, r.y + 106.0, ssize, 0.02, alpha(hex(0x2c2742), a), Align::Center);
                 }
             }
         }
@@ -4228,19 +4233,19 @@ impl Scene for Game {
                 match focus {
                     "paddle" => {
                         let (p, s) = proj2d(cx, vec3(self.paddle, 0.0, 0.0));
-                        spots.push((g.world_to_ui(p - vec2(0.0, 14.0)), self.half_w * s + 30.0, "YOUR PADDLE"));
+                        spots.push((g.world_to_ui(p - vec2(0.0, 14.0)), self.half_w * s + 30.0, t!("menus.game.spot_paddle")));
                     }
                     "rings" => {
                         if let Some(n) = next_of(NoteKind::Tap) {
                             let (p, s) = proj2d(cx, vec3(n.n.x, 0.0, 0.0));
-                            spots.push((g.world_to_ui(p), s * 0.2 + 30.0, "IT LANDS HERE"));
+                            spots.push((g.world_to_ui(p), s * 0.2 + 30.0, t!("menus.game.spot_lands")));
                         }
                     }
                     "smash" => {
                         if let Some(n) = next_of(NoteKind::Smash) {
                             let pr = 1.0 - ((n.n.t - tj) / n.f.time) as f32;
                             let (p, s) = proj2d(cx, self.incoming(n, pr.max(0.0)));
-                            spots.push((g.world_to_ui(p), s * 0.12 + 34.0, "SMASH BALL"));
+                            spots.push((g.world_to_ui(p), s * 0.12 + 34.0, t!("menus.game.spot_smash")));
                         }
                     }
                     "slides" => {
@@ -4259,11 +4264,11 @@ impl Scene for Game {
                         if let Some(n) = next_of(NoteKind::Spike) {
                             let pr = 1.0 - ((n.n.t - tj) / n.f.time) as f32;
                             let (p, s) = proj2d(cx, self.incoming(n, pr.max(0.0)));
-                            spots.push((g.world_to_ui(p), s * 0.12 + 34.0, "SPIKE - DODGE!"));
+                            spots.push((g.world_to_ui(p), s * 0.12 + 34.0, t!("menus.game.spot_spike")));
                         }
                     }
                     "drive" => {
-                        spots.push((vec2(vw / 2.0, vh - 26.0), 330.0, "DRIVE METER"));
+                        spots.push((vec2(vw / 2.0, vh - 26.0), 330.0, t!("menus.game.spot_drive")));
                     }
                     _ => {}
                 }
@@ -4291,7 +4296,7 @@ impl Scene for Game {
         let lead_left = (self.start_at - self.t) as f32;
         let edit = ctx.recording && std::env::var("TOKI_REC_EDIT").is_ok();
         if self.phase == Phase::Playing && lead_left > 0.0 && lead_left < 1.4 && !self.tutorial && !edit {
-            let txt = if lead_left > 0.7 { "READY" } else { "GO!" };
+            let txt = if lead_left > 0.7 { t!("menus.game.ready") } else { t!("menus.game.go") };
             let k = 1.0 - (lead_left % 0.7) / 0.7;
             let s = if k < 0.2 { ease_out_back(k / 0.2) } else { 1.0 };
             draw::text_fancy(g, F::Hero, txt, vw / 2.0, vh * 0.4, 96.0 * s, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
@@ -4322,13 +4327,13 @@ impl Scene for Game {
                 // Title rises in, then artist + an expanding accent rule.
                 let tk = ease_out_expo(clamp01((rt - 0.08) / 0.5));
                 let ty = cy + 196.0 + (1.0 - tk) * 40.0;
-                let title = draw::fit(g, F::Hero, &self.entry.meta.title.to_uppercase(), 84.0, 0.0, vw - 200.0);
+                let title = draw::fit(g, F::Hero, &crate::i18n::upper(&self.entry.meta.title), 84.0, 0.0, vw - 200.0);
                 draw::text_stroke(g, F::Hero, &title, cx, ty, 84.0, 0.0, alpha(WHITE, tk), alpha(scale_rgb(acc, 0.3), tk), 3.0, Align::Center);
                 let ak = ease_out_expo(clamp01((rt - 0.18) / 0.5));
-                draw::text_t(g, F::UiBold, &self.entry.meta.artist.to_uppercase(), cx, ty + 58.0, 22.0, 0.32, alpha(TEXT, ak), Align::Center);
+                draw::text_t(g, F::UiBold, &crate::i18n::upper(&self.entry.meta.artist), cx, ty + 58.0, 22.0, 0.32, alpha(TEXT, ak), Align::Center);
                 let rw = 340.0 * ak;
                 draw_rectangle(cx - rw / 2.0, ty + 84.0, rw, 3.0, alpha(acc, ak));
-                let dl = if self.tutorial { "TUTORIAL".to_string() } else { self.diff.name().to_string() };
+                let dl = if self.tutorial { t!("menus.title.tutorial").to_string() } else { self.diff.name().to_string() };
                 let dw = draw::measure(g, F::Hero, &dl, 24.0, 0.04) + 44.0;
                 draw::skew(Rect::new(cx - dw / 2.0, ty + 104.0, dw * ak, 38.0), 10.0, self.diff.color());
                 if ak > 0.7 {
@@ -4342,28 +4347,28 @@ impl Scene for Game {
                 let phone = crate::mobile::active() && !pad;
                 let py = if phone { vh * 0.62 } else { py };
                 if phone {
-                    draw::text_t(g, F::Hero, "TAP TO START", cx, py, 44.0 * bump, 0.02, alpha(WHITE, pk), Align::Center);
+                    draw::text_t(g, F::Hero, t!("menus.game.tap_to_start"), cx, py, 44.0 * bump, 0.02, alpha(WHITE, pk), Align::Center);
                 } else {
                     let kw = if pad { crate::prompts::width(crate::prompts::Glyph::A, 20.0 * bump) } else { draw::measure(g, F::UiBold, "SPACE", 20.0 * bump, 0.04) + 22.0 * bump };
-                    let total = kw + 16.0 + draw::measure(g, F::Hero, "TO START", 40.0 * bump, 0.02);
+                    let total = kw + 16.0 + draw::measure(g, F::Hero, t!("menus.game.to_start"), 40.0 * bump, 0.02);
                     let x0 = cx - total / 2.0;
                     if pad {
                         crate::prompts::draw(g, crate::prompts::Glyph::A, x0, py, 20.0 * bump, pk);
                     } else {
                         draw::keycap(g, x0, py, "SPACE", 20.0 * bump, alpha(WHITE, pk));
                     }
-                    draw::text_t(g, F::Hero, "TO START", x0 + kw + 16.0, py, 40.0 * bump, 0.02, alpha(WHITE, pk), Align::Left);
+                    draw::text_t(g, F::Hero, t!("menus.game.to_start"), x0 + kw + 16.0, py, 40.0 * bump, 0.02, alpha(WHITE, pk), Align::Left);
                 }
                 let help = if phone && vh > vw {
-                    "SLIDE TO MOVE      TAP ABOVE THE SLIDER TO SMASH      BACK TO PAUSE"
+                    t!("menus.game.help_phone_upright")
                 } else if phone {
-                    "SLIDER: MOVE      BOUNCE: BOUNCE AND SMASH      BACK: PAUSE"
+                    t!("menus.game.help_phone")
                 } else {
                     match (pad, self.mods.practice > 0) {
-                    (true, true) => "LEFT STICK  PADDLE      A  SMASH      VIEW  LOOP A–B      MENU  PAUSE",
-                    (false, true) => "MOUSE / ← →  MOVE      SPACE  SMASH      L  LOOP A–B (PRESS AGAIN TO SET B, AGAIN TO CLEAR)      ESC  BACK",
-                    (true, false) => "LEFT STICK  PADDLE      A  BOUNCE / SMASH      MENU  PAUSE      B  BACK",
-                    (false, false) => "MOUSE / ← →  MOVE      SPACE  SMASH      SHIFT  DASH      ESC  BACK",
+                    (true, true) => t!("menus.game.help_pad_practice"),
+                    (false, true) => t!("menus.game.help_keys_practice"),
+                    (true, false) => t!("menus.game.help_pad"),
+                    (false, false) => t!("menus.game.help_keys"),
                     }
                 };
                 draw::text_t(g, F::UiSemi, help, cx, py + 54.0, 16.0, 0.14, alpha(TEXT_DIM, pk), Align::Center);
@@ -4374,7 +4379,7 @@ impl Scene for Game {
                 let col = if on { acc } else { alpha(WHITE, 0.35 + if hover { 0.3 } else { 0.0 }) };
                 draw::chamfer(br, 8.0, alpha(if on { scale_rgb(acc, 0.25) } else { BG0 }, 0.85 * pk));
                 draw::chamfer_line(br, 8.0, 2.0, alpha(col, pk));
-                let label = if on { "UI HIDDEN" } else { "HIDE UI" };
+                let label = if on { t!("menus.game.ui_hidden") } else { t!("menus.game.hide_ui") };
                 draw::text_t(g, F::UiBold, label, br.x + 18.0, br.y + br.h / 2.0, 15.0, 0.16, alpha(if on { WHITE } else { TEXT }, pk), Align::Left);
                 draw::keycap(g, br.x + br.w - 40.0, br.y + br.h / 2.0, "H", 13.0, alpha(WHITE, 0.8 * pk));
             }
@@ -4389,8 +4394,8 @@ impl Scene for Game {
                 let phone = crate::mobile::active();
                 let (ih, step, iw, fs) = if phone { (112.0, 136.0, (vw - 120.0).min(720.0), 52.0) } else { (68.0, 90.0, 520.0, 38.0) };
                 let top = vh / 2.0 - (190.0 + step * 3.0) / 2.0;
-                draw::text_fancy(g, F::Hero, "PAUSED", vw / 2.0, top, 110.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
-                let items: [&str; PAUSE_ITEMS] = ["RESUME", "RESTART", "SETTINGS", if self.return_to.is_some() { "BACK TO BUILDER" } else { "QUIT" }];
+                draw::text_fancy(g, F::Hero, t!("menus.game.paused"), vw / 2.0, top, 110.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
+                let items: [&str; PAUSE_ITEMS] = [t!("menus.game.resume"), t!("menus.game.restart"), t!("menus.title.settings"), if self.return_to.is_some() { t!("menus.game.back_to_builder") } else { t!("menus.title.quit") }];
                 let mut open_settings = false;
                 for (i, it) in items.iter().enumerate() {
                     let y = top + 190.0 + i as f32 * step;
@@ -4426,7 +4431,7 @@ impl Scene for Game {
                     }
                     draw::text_t(g, F::Hero, it, vw / 2.0 + 8.0, y, fs, 0.02, if sel { WHITE } else { TEXT_DIM }, Align::Center);
                 }
-                crate::ui::hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("↑ ↓", "MOVE"), ("ENTER", "SELECT"), ("ESC", "RESUME")]);
+                crate::ui::hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("↑ ↓", t!("menus.hint_navigate")), ("ENTER", t!("menus.settings.hint_select")), ("ESC", t!("menus.game.resume"))]);
                 if open_settings {
                     self.settings = Some(Box::new(super::settings::SettingsScene::overlay(ctx)));
                 }
@@ -4441,7 +4446,7 @@ impl Scene for Game {
                 let a = clamp01(ft / 0.5);
                 draw_rectangle(0.0, 0.0, vw, vh, alpha(hex(0x1a0008), 0.45 * a));
                 let shake = if ft < 1.0 { (ft * 60.0).sin() * 10.0 * (1.0 - ft) } else { 0.0 };
-                draw::text_fancy(g, F::Hero, "FAILED", vw / 2.0 + shake, vh / 2.0 - 40.0, 170.0 * (0.85 + 0.15 * ease_out_back(a)), 0.0, alpha(WHITE, a), alpha(CORAL, a), alpha(hex(0x3a0010), a), 0.0, Align::Center);
+                draw::text_fancy(g, F::Hero, t!("menus.results.failed"), vw / 2.0 + shake, vh / 2.0 - 40.0, 170.0 * (0.85 + 0.15 * ease_out_back(a)), 0.0, alpha(WHITE, a), alpha(CORAL, a), alpha(hex(0x3a0010), a), 0.0, Align::Center);
             }
             Phase::Cleared(ct) => {
                 self.draw_clear(ctx, ct - self.clear_at);
@@ -4495,6 +4500,29 @@ impl LoadThenPlay {
         let handle = if ctx.cached(&e.id).is_some() { None } else { Some(crate::song::load_async(e)) };
         Some(LoadThenPlay { entry: e.clone(), diff: d, chart, tutorial: false, pad: false, handle, t: 0.0, left: false })
     }
+}
+
+/// A tutorial caption in the current language: the captions come with the tutorial song in
+/// English, so known ones (by title; the sub in keyboard or controller words) are looked up,
+/// anything newer shows as written.
+fn caption_words(title: &str, sub: &str) -> (String, String) {
+    let (t, keys): (&str, &[(&str, &str)]) = match title {
+        "WELCOME TO TOKI" => (t!("menus.tut.welcome"), &[("Balls fly at you on the beat. Send every one of them back.", t!("menus.tut.welcome_sub")), ("Balls fly at you on the beat. Send every one back - this time with your controller.", t!("menus.tut.welcome_sub_pad"))]),
+        "MOVE YOUR PADDLE" => (t!("menus.tut.move"), &[("Mouse - or the arrow keys / A and D. Hold SHIFT to dash.", t!("menus.tut.move_sub")), ("Left stick: the paddle follows it 1:1. All the way right = the right edge.", t!("menus.tut.move_sub_pad"))]),
+        "FOLLOW THE LIGHT" => (t!("menus.tut.light"), &[("A pool of light marks where each ball lands. Line your paddle's ticks up with it.", t!("menus.tut.light_sub"))]),
+        "HERE COMES THE DROP" => (t!("menus.tut.drop"), &[]),
+        "CATCH IT CENTERED" => (t!("menus.tut.centered"), &[("Middle of the paddle = PERFECT. Edges = GOOD.", t!("menus.tut.centered_sub"))]),
+        "SMASH!" => (t!("menus.tut.smash"), &[("Pink balls: catch them AND press SPACE (or click) the moment they land.", t!("menus.tut.smash_sub")), ("Pink balls: catch them AND press A the moment they land.", t!("menus.tut.smash_sub_pad"))]),
+        "SLIDES" => (t!("menus.tut.slides"), &[("Some balls stick to your paddle and slide. Stay under them until they let go.", t!("menus.tut.slides_sub"))]),
+        "CHAINS & SPIKES" => (t!("menus.tut.chains"), &[("Sweep through the small chain orbs. Red spiked balls: get OUT of the way!", t!("menus.tut.chains_sub"))]),
+        "COMET INCOMING" => (t!("menus.tut.comet"), &[("It waits on the horizon, then streaks in. Be on its burning lane.", t!("menus.tut.comet_sub"))]),
+        "NOW YOU" => (t!("menus.tut.now"), &[("PERFECTs fill the DRIVE meter - when it fires, your score doubles. Go!", t!("menus.tut.now_sub"))]),
+        "PRISM" => (t!("menus.tut.prism"), &[("A glass sphere shatters on the beat. Catch every shard.", t!("menus.tut.prism_sub"))]),
+        "TUTORIAL COMPLETE" => (t!("menus.tut.complete"), &[("You're ready. Pick a song and go.", t!("menus.tut.complete_sub")), ("You're ready. MENU pauses any song. Pick one and go.", t!("menus.tut.complete_sub_pad"))]),
+        _ => return (title.to_string(), sub.to_string()),
+    };
+    let s = keys.iter().find(|(en, _)| *en == sub).map(|(_, tr)| tr.to_string()).unwrap_or_else(|| sub.to_string());
+    (t.to_string(), s)
 }
 
 /// Tutorial captions in controller words. The captions come with the tutorial song (written
@@ -4564,7 +4592,7 @@ impl Scene for LoadThenPlay {
         let g = &ctx.gfx;
         let acc = ctx.stage.accent;
         let p = self.handle.as_ref().map(|h| h.progress()).unwrap_or(1.0);
-        draw::text_fancy(g, F::Hero, if self.pad { "CONTROLLER TUTORIAL" } else if self.tutorial { "TUTORIAL" } else { "GET READY" }, g.vw / 2.0, g.vh / 2.0 - 30.0, 84.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
+        draw::text_fancy(g, F::Hero, if self.pad { t!("menus.settings.pad_tutorial") } else if self.tutorial { t!("menus.title.tutorial") } else { t!("menus.select.get_ready") }, g.vw / 2.0, g.vh / 2.0 - 30.0, 84.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
         let bar = Rect::new(g.vw / 2.0 - 220.0, g.vh / 2.0 + 40.0, 440.0, 8.0);
         draw::skew(bar, 6.0, alpha(WHITE, 0.15));
         draw::skew(Rect::new(bar.x, bar.y, bar.w * p, bar.h), 6.0, acc);

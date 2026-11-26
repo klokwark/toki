@@ -9,9 +9,21 @@ use crate::song::SongEntry;
 /// Sort orders of the SORT chip. Level numbers are deliberately not shown anywhere in song
 /// select (the owner's call; they came back in 0.3.2 and were removed again in 0.3.3), so
 /// there is no LEVEL sort either.
-pub const SORTS: [&str; 6] = ["DEFAULT", "A-Z", "ARTIST", "BPM", "LENGTH", "NEWEST"];
-/// What settings store (`select_sort_key`), so the list can change without shifting choices.
+/// What settings store (`select_sort_key`), so the list can change without shifting choices;
+/// `sort_name` is what the chip says.
 pub const SORT_KEYS: [&str; 6] = ["default", "az", "artist", "bpm", "length", "newest"];
+
+/// The chip's name for sort `i` (index into SORT_KEYS).
+pub fn sort_name(i: usize) -> &'static str {
+    match i {
+        0 => t!("menus.select.sort.default"),
+        1 => t!("menus.select.sort.az"),
+        2 => t!("menus.select.sort.artist"),
+        3 => t!("menus.select.sort.bpm"),
+        4 => t!("menus.select.sort.length"),
+        _ => t!("menus.select.sort.newest"),
+    }
+}
 pub const SORT_DEFAULT: usize = 0;
 pub const SORT_NEWEST: usize = 5;
 
@@ -229,7 +241,7 @@ mod tests {
         assert_eq!(saved_sort("", 4), SORT_DEFAULT); // LEVEL is gone
         assert_eq!(saved_sort("", 5), 4); // LENGTH
         assert_eq!(saved_sort("", 6), SORT_NEWEST);
-        assert_eq!(SORTS.len(), SORT_KEYS.len());
+        assert_eq!(SORT_KEYS.len(), 6);
     }
 
     #[test]

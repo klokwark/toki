@@ -82,7 +82,7 @@ pub struct Settings {
     pub hit_pack: String,
     /// Play with the HUD hidden (the HIDE UI button on the start screen; H while playing).
     pub hide_hud: bool,
-    /// What the game sounds like while its window is in the background (`BACKGROUND_AUDIO`):
+    /// What the game sounds like while its window is in the background (`background_audio_names`):
     /// 0 keeps playing, 1 muffles the music, 2 muffles it and mutes the game after
     /// `BACKGROUND_MUTE_AFTER` seconds, 3 mutes right away.
     pub background_audio: u8,
@@ -93,8 +93,10 @@ pub struct Settings {
 }
 
 /// The GAME SOUND choices (Settings → AUDIO → WINDOW IN THE BACKGROUND), in `background_audio`
-/// order.
-pub const BACKGROUND_AUDIO: [&str; 4] = ["KEEP PLAYING", "MUFFLE", "MUFFLE, THEN MUTE", "MUTE"];
+/// order, in the current language.
+pub fn background_audio_names() -> [&'static str; 4] {
+    [t!("menus.settings.bg_keep"), t!("menus.settings.bg_muffle"), t!("menus.settings.bg_muffle_mute"), t!("menus.settings.bg_mute")]
+}
 /// "MUFFLE, THEN MUTE": seconds in the background before the game goes silent.
 pub const BACKGROUND_MUTE_AFTER: f32 = 10.0;
 
