@@ -109,8 +109,8 @@ pub fn draw_watermark(ctx: &Ctx) {
     use crate::gfx::draw::{self, Align, F};
     use macroquad::prelude::*;
     let g = &ctx.gfx;
-    let who = ctx.account.user.as_ref().map(|u| format!("@{}", u.username)).unwrap_or_else(|| "NOT LOGGED IN".into());
-    let text = format!("TOKI TEST BUILD  ·  v{}  ·  {}  ·  DO NOT SHARE", crate::update::current_version(), who.to_uppercase());
+    let who = ctx.account.user.as_ref().map(|u| format!("@{}", u.username)).unwrap_or_else(|| t!("core.testbuild.not_logged_in").into());
+    let text = t!("core.testbuild.watermark", version = crate::update::current_version(), who = crate::i18n::upper(&who));
     let (x, y) = (g.vw - 22.0, g.vh - 11.0);
     draw::text_t(g, F::Mono, &text, x + 1.5, y + 1.5, 15.0, 0.06, Color::new(0.0, 0.0, 0.0, 0.55), Align::Right);
     draw::text_t(g, F::Mono, &text, x, y, 15.0, 0.06, Color::new(1.0, 1.0, 1.0, 0.5), Align::Right);

@@ -16,7 +16,8 @@ pub enum Action {
 
 pub const MAX_KEYS: usize = 5;
 
-/// (action, settings id, label, default keys, the key the controller sends for it)
+/// (action, settings id, label (English; `action_name` gives it in the current language), default
+/// keys, the key the controller sends for it)
 pub const ACTIONS: [(Action, &str, &str, &[KeyCode], Option<KeyCode>); 5] = [
     (Action::Left, "left", "MOVE LEFT", &[KeyCode::A, KeyCode::Left], Some(KeyCode::Left)),
     (Action::Right, "right", "MOVE RIGHT", &[KeyCode::D, KeyCode::Right], Some(KeyCode::Right)),
@@ -43,6 +44,18 @@ const KEYS: &[(KeyCode, &str, &str)] = &[
     (KeyCode::Apostrophe, "apostrophe", "'"), (KeyCode::LeftBracket, "lbracket", "["), (KeyCode::RightBracket, "rbracket", "]"),
     (KeyCode::Minus, "minus", "-"), (KeyCode::Equal, "equal", "="), (KeyCode::Backslash, "backslash", "\\"),
 ];
+
+/// An action's name as Settings → CONTROLS shows it, in the current language.
+#[allow(dead_code)] // for Settings → CONTROLS as the menus move to t!
+pub fn action_name(a: Action) -> &'static str {
+    match a {
+        Action::Left => t!("core.action.left"),
+        Action::Right => t!("core.action.right"),
+        Action::Smash => t!("core.action.smash"),
+        Action::Dash => t!("core.action.dash"),
+        Action::Pause => t!("core.action.pause"),
+    }
+}
 
 pub fn name(k: KeyCode) -> Option<&'static str> {
     KEYS.iter().find(|e| e.0 == k).map(|e| e.1)

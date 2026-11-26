@@ -283,7 +283,7 @@ impl Ctx {
             // Once per start: where the level folder is.
             if self.frame == 90 {
                 if let Some(f) = crate::mobile::folder_label() {
-                    self.online.toast(format!("Put .toki levels in {f}"), true);
+                    self.online.toast(t!("core.app.levels_folder", folder = f), true);
                 }
             }
         }
@@ -341,7 +341,7 @@ impl Ctx {
             results.push(match (&f.path, &f.bytes) {
                 (Some(p), _) if crate::level::is_package_path(p) => crate::level::import_file(p),
                 (p, Some(b)) if toki_level::is_package_bytes(b) => {
-                    let name = p.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "the file".into());
+                    let name = p.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| t!("core.app.the_file").into());
                     crate::level::import_bytes(&name, b)
                 }
                 _ => continue,
@@ -355,7 +355,7 @@ impl Ctx {
             results.push(if crate::level::is_package_path(&p) {
                 crate::level::import_file(&p)
             } else {
-                Err(format!("{} is not a Toki level", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
+                Err(t!("core.level.not_a_level", file = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
             });
         }
         for r in results {
@@ -363,11 +363,11 @@ impl Ctx {
                 Ok(i) => {
                     self.lib.rescan();
                     match i.lock {
-                        None => self.online.toast(format!("Level added: {}", i.label), true),
-                        Some(l) => self.online.toast(format!("{} can't be played: {}", i.label, l.message().to_lowercase()), false),
+                        None => self.online.toast(t!("core.app.level_added", level = &i.label), true),
+                        Some(l) => self.online.toast(t!("core.app.level_locked", level = &i.label, reason = l.reason()), false),
                     }
                 }
-                Err(e) => self.online.toast(format!("Couldn't add the level: {e}"), false),
+                Err(e) => self.online.toast(t!("core.app.level_failed", error = e), false),
             }
         }
     }

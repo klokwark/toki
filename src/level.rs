@@ -105,7 +105,7 @@ pub fn forbid_packages() {
 /// Open and unlock a package (header + content key; entries are read on demand).
 pub fn open(path: &Path) -> Result<Unlocked, Error> {
     if FORBIDDEN.load(std::sync::atomic::Ordering::SeqCst) {
-        return Err(Error::Invalid("level packages can't be used while recording".into()));
+        return Err(Error::Invalid(t!("core.level.recording").into()));
     }
     Package::open(path)?.unlock(keyring())
 }
@@ -122,11 +122,21 @@ pub enum Lock {
 }
 
 impl Lock {
+    /// As song select shows it (capitals).
     pub fn message(self) -> &'static str {
         match self {
-            Lock::Update => "UPDATE TOKI TO PLAY THIS LEVEL",
-            Lock::Invalid => "INVALID SIGNATURE · NOT AN OFFICIAL TOKI LEVEL",
-            Lock::Damaged => "THIS LEVEL FILE IS DAMAGED",
+            Lock::Update => t!("core.level.lock_update"),
+            Lock::Invalid => t!("core.level.lock_invalid"),
+            Lock::Damaged => t!("core.level.lock_damaged"),
+        }
+    }
+
+    /// The same inside a sentence ("… can't be played: <reason>").
+    pub fn reason(self) -> &'static str {
+        match self {
+            Lock::Update => t!("core.level.why_update"),
+            Lock::Invalid => t!("core.level.why_invalid"),
+            Lock::Damaged => t!("core.level.why_damaged"),
         }
     }
 
@@ -182,7 +192,7 @@ pub struct Imported {
 /// still goes in, greyed out with the reason, unless it would replace a copy that plays.
 pub fn import_file(src: &Path) -> Result<Imported, String> {
     if FORBIDDEN.load(std::sync::atomic::Ordering::SeqCst) {
-        return Err("level packages can't be used while recording".into());
+        return Err(t!("core.level.recording").into());
     }
     let p = Package::open(src).map_err(|e| e.to_string())?;
     // A package the player hands over always goes in, whatever song it is: the song lists
@@ -192,7 +202,7 @@ pub fn import_file(src: &Path) -> Result<Imported, String> {
     let label = format!("{} - {}", h.info.artist, h.info.title);
     let dest = levels_dir().join(format!("{}.{EXT}", h.id));
     if lock.is_some() && dest.is_file() && open(&dest).is_ok() {
-        return Err(format!("{label}: {} (you already have a copy that plays)", lock.map(|l| l.message().to_lowercase()).unwrap_or_default()));
+        return Err(t!("core.level.already_have", level = &label, reason = lock.map(|l| l.reason()).unwrap_or_default()));
     }
     let done = Imported { label, lock };
     if std::fs::canonicalize(src).ok() == std::fs::canonicalize(&dest).ok() {
@@ -202,15 +212,15 @@ pub fn import_file(src: &Path) -> Result<Imported, String> {
         return Ok(done);
     }
     let tmp = dest.with_extension("toki.part");
-    std::fs::copy(src, &tmp).map_err(|e| format!("can't copy the level: {e}"))?;
-    std::fs::rename(&tmp, &dest).map_err(|e| format!("can't copy the level: {e}"))?;
+    std::fs::copy(src, &tmp).map_err(|e| t!("core.level.cant_copy", error = e))?;
+    std::fs::rename(&tmp, &dest).map_err(|e| t!("core.level.cant_copy", error = e))?;
     Ok(done)
 }
 
 /// Same for a dropped file that only arrived as bytes (some platforms don't give a path).
 pub fn import_bytes(name: &str, bytes: &[u8]) -> Result<Imported, String> {
     if !toki_level::is_package_bytes(bytes) {
-        return Err(format!("{name} is not a Toki level"));
+        return Err(t!("core.level.not_a_level", file = name));
     }
     let tmp = levels_dir().join(format!(".incoming-{}.{EXT}", std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;

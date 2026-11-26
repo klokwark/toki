@@ -162,7 +162,7 @@ impl SongEntry {
         if self.pkg.is_none() {
             return decode_file(&self.audio_path());
         }
-        let bytes = self.read(&self.meta.audio).ok_or_else(|| format!("{}: can't read the audio", self.id))?;
+        let bytes = self.read(&self.meta.audio).ok_or_else(|| t!("core.song.cant_read_audio", song = &self.id))?;
         crate::audio::decode_bytes(bytes, ext_of(&self.meta.audio).as_deref())
     }
     /// Decode only `len` seconds from near `start` (previews); returns the actual start.
@@ -171,7 +171,7 @@ impl SongEntry {
             return crate::audio::decode_segment(&self.audio_path(), start, len);
         }
         // A package's audio is decrypted into memory first; only the clip gets decoded.
-        let bytes = self.read(&self.meta.audio).ok_or_else(|| format!("{}: can't read the audio", self.id))?;
+        let bytes = self.read(&self.meta.audio).ok_or_else(|| t!("core.song.cant_read_audio", song = &self.id))?;
         crate::audio::decode_segment_bytes(bytes, ext_of(&self.meta.audio).as_deref(), start, len)
     }
     /// The prepared seamless loop exists (`loop_start` set and `loop.ogg` present).
@@ -187,7 +187,7 @@ impl SongEntry {
     }
     pub fn save_meta(&self) -> Result<(), String> {
         if self.protected() {
-            return Err("level packages are read-only".into());
+            return Err(t!("core.song.read_only").into());
         }
         let s = serde_json::to_string_pretty(&self.meta).map_err(|e| e.to_string())?;
         std::fs::write(self.dir.join("song.json"), s).map_err(|e| e.to_string())
@@ -554,7 +554,7 @@ impl Library {
             return;
         }
         let name = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-        self.jobs.push(ImportJob { key: key.clone(), name, progress: 0.0, stage: "QUEUED".into(), error: None, detail: String::new() });
+        self.jobs.push(ImportJob { key: key.clone(), name, progress: 0.0, stage: t!("core.import.queued").into(), error: None, detail: String::new() });
         let _ = self.req_tx.send(ImportReq { key, src, dest_root, in_place });
     }
 
@@ -590,7 +590,7 @@ impl Library {
                         elog!("[import] {key}: {e}");
                         if let Some(j) = self.jobs.iter_mut().find(|j| j.key == key) {
                             j.error = Some(e);
-                            j.stage = "FAILED".into();
+                            j.stage = t!("core.import.failed").into();
                         }
                     }
                 },
@@ -663,7 +663,7 @@ fn split_artist_title(stem: &str) -> (String, String) {
             }
         }
     }
-    ("Unknown Artist".to_string(), clean.trim().to_string())
+    (t!("core.song.unknown_artist").to_string(), clean.trim().to_string())
 }
 
 /// Clean typical download junk from titles: "[NCS Release]", "(Official ...)" etc.
@@ -710,10 +710,11 @@ pub fn fingerprint(a: &Analysis, start: f64, len: f64) -> Vec<u8> {
 }
 
 fn import_audio(src: &Path, dest_root: &Path, in_place: bool, prog: &dyn Fn(f32, &'static str)) -> Result<PathBuf, String> {
-    prog(0.02, "DECODING");
+    prog(0.02, t!("core.import.decoding"));
     let (buf, tags) = decode_file(src)?;
-    prog(0.1, "ANALYZING");
-    let a = analyze(&buf, &|p| prog(0.1 + p * 0.65, "ANALYZING"));
+    let analyzing = t!("core.import.analyzing");
+    prog(0.1, analyzing);
+    let a = analyze(&buf, &|p| prog(0.1 + p * 0.65, analyzing));
 
     let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "song".into());
     let (fa, ft) = split_artist_title(&stem);
@@ -780,7 +781,7 @@ fn import_audio(src: &Path, dest_root: &Path, in_place: bool, prog: &dyn Fn(f32,
     let mut meta = meta;
     meta.fingerprint = fingerprint(&a, meta.preview_start, meta.preview_length);
 
-    prog(0.8, "CHARTING");
+    prog(0.8, t!("core.import.charting"));
     for (i, d) in Difficulty::ALL.iter().enumerate() {
         let path = dir.join(d.file());
         if path.exists() {
@@ -788,11 +789,11 @@ fn import_audio(src: &Path, dest_root: &Path, in_place: bool, prog: &dyn Fn(f32,
         }
         let c = generate(&a, meta.bpm, meta.offset, *d, &id);
         c.save(&path)?;
-        prog(0.8 + 0.05 * (i + 1) as f32, "CHARTING");
+        prog(0.8 + 0.05 * (i + 1) as f32, t!("core.import.charting"));
     }
     let s = serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("song.json"), s).map_err(|e| e.to_string())?;
-    prog(1.0, "DONE");
+    prog(1.0, t!("core.import.done"));
     Ok(dir)
 }
 
@@ -848,7 +849,7 @@ pub fn load_async(entry: &SongEntry) -> LoadHandle {
 /// and regenerate charts that are still auto-generated (hand-made charts are kept).
 pub fn reanalyze(entry: &SongEntry) -> Result<SongMeta, String> {
     if entry.protected() {
-        return Err("level packages are read-only".into());
+        return Err(t!("core.song.read_only").into());
     }
     let (buf, _) = decode_file(&entry.audio_path())?;
     let a = analyze(&buf, &|_| {});
@@ -874,7 +875,7 @@ pub fn reanalyze(entry: &SongEntry) -> Result<SongMeta, String> {
 /// Regenerate auto charts only (keeps tempo, offset and fingerprint). Returns a summary.
 pub fn regen_charts(entry: &SongEntry) -> Result<String, String> {
     if entry.protected() {
-        return Err("level packages are read-only".into());
+        return Err(t!("core.song.read_only").into());
     }
     let (buf, _) = decode_file(&entry.audio_path())?;
     let a = analyze(&buf, &|_| {});
@@ -1033,10 +1034,10 @@ impl Download {
     /// "DOWNLOADING SONGS  3 / 18"
     pub fn headline(&self) -> String {
         match &self.phase {
-            DlPhase::Checking => "CHECKING THE SONG LIBRARY".into(),
-            DlPhase::Downloading => format!("DOWNLOADING SONGS  {} / {}", (self.songs_done + 1).min(self.songs_total), self.songs_total),
-            DlPhase::Done => "SONGS UP TO DATE".into(),
-            DlPhase::Failed(_) => "COULDN'T DOWNLOAD THE SONGS".into(),
+            DlPhase::Checking => t!("core.dl.checking").into(),
+            DlPhase::Downloading => t!("core.dl.downloading", done = (self.songs_done + 1).min(self.songs_total), total = self.songs_total),
+            DlPhase::Done => t!("core.dl.done").into(),
+            DlPhase::Failed(_) => t!("core.dl.failed").into(),
         }
     }
     /// "42.1 / 238.5 MB  ·  3.2 MB/s  ·  about 1 min left"
@@ -1046,7 +1047,8 @@ impl Download {
             s += &format!("  ·  {} MB/s", fmt_mb(self.speed as u64));
             let left = (self.bytes_total.saturating_sub(self.bytes_done)) as f64 / self.speed;
             if left >= 1.0 {
-                s += &if left < 60.0 { format!("  ·  {:.0} s left", left.max(1.0)) } else { format!("  ·  about {:.0} min left", (left / 60.0).ceil()) };
+                let left = if left < 60.0 { t!("core.dl.secs_left", n = format!("{:.0}", left.max(1.0))) } else { t!("core.dl.mins_left", n = format!("{:.0}", (left / 60.0).ceil())) };
+                s += &format!("  ·  {left}");
             }
         }
         s
@@ -1065,7 +1067,7 @@ impl Library {
         }
         self.download = Download::new();
         self.jobs.retain(|j| j.key != DL_KEY);
-        self.jobs.push(ImportJob { key: DL_KEY.into(), name: "Song download".into(), progress: 0.0, stage: "CHECKING".into(), error: None, detail: String::new() });
+        self.jobs.push(ImportJob { key: DL_KEY.into(), name: t!("core.dl.job").into(), progress: 0.0, stage: t!("core.dl.checking_short").into(), error: None, detail: String::new() });
         let tx = self.msg_tx.clone();
         let dest = self.user_root.clone();
         let player_root = self.player_root.clone();
@@ -1073,7 +1075,7 @@ impl Library {
             let mut st = Download::new();
             let r = sync_songs(&dest, &tx, &mut st);
             st.phase = match r {
-                Ok(()) if st.failed_songs > 0 => DlPhase::Failed(format!("{} song(s) couldn't be downloaded", st.failed_songs)),
+                Ok(()) if st.failed_songs > 0 => DlPhase::Failed(tn!("core.dl.failed_songs", st.failed_songs)),
                 Ok(()) => DlPhase::Done,
                 Err(e) => DlPhase::Failed(e),
             };
@@ -1099,7 +1101,7 @@ impl Library {
         } else if let Some(j) = self.jobs.iter_mut().find(|j| j.key == DL_KEY) {
             j.progress = st.fraction();
             j.stage = match st.phase {
-                DlPhase::Checking => "CHECKING".into(),
+                DlPhase::Checking => t!("core.dl.checking_short").into(),
                 _ => format!("{} / {}", (st.songs_done + 1).min(st.songs_total), st.songs_total),
             };
             j.detail = if st.current.is_empty() { String::new() } else { format!("{}  ·  {} / {} MB", st.current, fmt_mb(st.bytes_done), fmt_mb(st.bytes_total)) };
@@ -1286,9 +1288,9 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
     let _ = tx.send(ImportMsg::Dl(st.clone()));
 
     let man_url = format!("{base}manifest.json");
-    let mut resp = agent.get(&man_url).call().map_err(|e| format!("can't reach the song server ({e})"))?;
+    let mut resp = agent.get(&man_url).call().map_err(|e| t!("core.dl.unreachable", error = e))?;
     if resp.status().as_u16() != 200 {
-        return Err(format!("song server answered {}", resp.status().as_u16()));
+        return Err(t!("core.dl.server_status", status = resp.status().as_u16()));
     }
     let text = resp.body_mut().with_config().limit(16 << 20).read_to_string().map_err(|e| format!("manifest: {e}"))?;
     let man: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("manifest: {e}"))?;
@@ -1311,7 +1313,7 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
     let mut speed_bytes = 0u64;
     for (si, song) in todo.iter().enumerate() {
         let dir = if song.level.is_some() { levels_dir.clone() } else { dest.join(&song.id) };
-        std::fs::create_dir_all(&dir).map_err(|e| format!("can't write to {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(&dir).map_err(|e| t!("core.dl.cant_write", path = dir.display(), error = e))?;
         st.current = match &song.level {
             Some(l) => l.label.clone(),
             None => song_label(&dir, &song.id),
@@ -1352,14 +1354,14 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
             };
             match result {
                 Ok(()) => {
-                    std::fs::rename(&part, &target).map_err(|e| format!("can't write {name}: {e}"))?;
+                    std::fs::rename(&part, &target).map_err(|e| t!("core.dl.cant_write", path = name, error = e))?;
                     base_bytes += size;
                     st.bytes_done = base_bytes;
                     if name == "song.json" {
                         st.current = song_label(&dir, &song.id);
                     }
                 }
-                Err(FetchErr::Net(e)) => return Err(format!("download interrupted: {e}")),
+                Err(FetchErr::Net(e)) => return Err(t!("core.dl.interrupted", error = e)),
                 Err(FetchErr::File(e)) => {
                     elog!("[songs] {}/{name}: {e}, skipping this song", song.id);
                     song_ok = false;
@@ -1582,9 +1584,9 @@ impl Library {
 }
 
 fn fetch_manifest(agent: &ureq::Agent, url: &str) -> Result<serde_json::Value, String> {
-    let mut resp = agent.get(url).call().map_err(|e| format!("can't reach the song server ({e})"))?;
+    let mut resp = agent.get(url).call().map_err(|e| t!("core.dl.unreachable", error = e))?;
     if resp.status().as_u16() != 200 {
-        return Err(format!("song server answered {}", resp.status().as_u16()));
+        return Err(t!("core.dl.server_status", status = resp.status().as_u16()));
     }
     let text = resp.body_mut().with_config().limit(32 << 20).read_to_string().map_err(|e| format!("manifest: {e}"))?;
     serde_json::from_str(&text).map_err(|e| format!("manifest: {e}"))

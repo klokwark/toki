@@ -115,7 +115,21 @@ fn clip(bytes: &'static [u8], sr: f32, max_secs: f32, peak: f32) -> Option<Sound
 /// A settings picker calls `ctx.sfx.set_hit_pack(id)` (instant, no restart), saves the id in
 /// `settings.hit_pack`, and can let the player hear it with `ctx.sfx.preview_pack(&ctx.audio, 1.0)`
 /// (or just `ctx.play(Sfx::Hit)`).
+/// The names here are English; `hit_pack_name` gives them in the current language.
 pub const HIT_PACKS: &[(&str, &str)] = &[("toki", "TOKI"), ("claves", "CLAVES"), ("wood", "WOODBLOCK"), ("chime", "CHIME"), ("ball", "BALL"), ("drums", "DRUM KIT")];
+
+/// A hit pack's name (`HIT_PACKS` id) as the settings show it, in the current language.
+#[allow(dead_code)] // for the settings picker as the menus move to t!
+pub fn hit_pack_name(id: &str) -> &'static str {
+    match id {
+        "claves" => t!("core.hitpack.claves"),
+        "wood" => t!("core.hitpack.wood"),
+        "chime" => t!("core.hitpack.chime"),
+        "ball" => t!("core.hitpack.ball"),
+        "drums" => t!("core.hitpack.drums"),
+        _ => "TOKI",
+    }
+}
 
 /// The sounds a hit pack can replace. A pack that leaves one out keeps Toki's own.
 pub const HIT_SOUNDS: [Sfx; 4] = [Sfx::Hit, Sfx::HitSoft, Sfx::Smash, Sfx::SmashZap];
