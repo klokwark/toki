@@ -264,6 +264,18 @@ pub fn save_generated(rt: &RenderTarget, e: &crate::song::SongEntry) {
     });
 }
 
+/// A song's cover art as pixels: its `cover.png`, else a generated cover saved on an earlier
+/// run. No GPU, so a worker thread can do the decoding (upload with `Texture2D::from_image`).
+pub fn decode(e: &crate::song::SongEntry) -> Option<Image> {
+    for name in ["cover.png", "Cover.png", "cover.PNG"] {
+        if let Some(bytes) = e.read(name) {
+            return Image::from_file_with_format(&bytes, Some(ImageFormat::Png)).ok();
+        }
+    }
+    let bytes = std::fs::read(e.dir.join(cache_name(e))).ok()?;
+    Image::from_file_with_format(&bytes, Some(ImageFormat::Png)).ok().filter(|img| img.width as u32 == SIZE && img.height as u32 == SIZE)
+}
+
 /// The song's `cover.png` (folder or level package), if it has one.
 pub fn load_png(e: &crate::song::SongEntry) -> Option<Texture2D> {
     for name in ["cover.png", "Cover.png", "cover.PNG"] {

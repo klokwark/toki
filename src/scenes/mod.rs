@@ -1,4 +1,5 @@
 pub mod boot;
+pub mod builder_loading;
 pub mod intro;
 pub mod calibrate;
 pub mod credits;

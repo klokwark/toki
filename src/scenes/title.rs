@@ -190,7 +190,7 @@ impl Title {
                 }
             },
             2 => Some(Box::new(super::friends::Friends::new(ctx))),
-            3 => Some(Box::new(super::editor::EditorHub::new(ctx))),
+            3 => Some(Box::new(super::builder_loading::BuilderLoading::new(ctx))),
             4 => Some(Box::new(super::settings::SettingsScene::new(ctx))),
             _ => Some(Box::new(super::credits::Credits::new(ctx))),
         }
