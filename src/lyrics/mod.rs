@@ -24,6 +24,37 @@ pub use engine::{Control, NOT_BUNDLED};
 
 /// The error a cancelled transcription ends with.
 pub const CANCELLED: &str = "cancelled";
+const NO_WORDS: &str = "Whisper didn't hear any words in this song";
+const STOPPED: &str = "the transcription stopped unexpectedly";
+
+/// An error of `run` / `Transcription` in the player's language, for the Lyrics panel (the
+/// errors themselves stay English: they're logged).
+pub fn describe(e: &str) -> String {
+    let fixed = [
+        (NOT_BUNDLED, t!("editor.lyr.err_not_bundled")),
+        (engine::NOT_ON_PHONES, t!("editor.lyr.err_phones")),
+        (engine::TOO_SHORT, t!("editor.lyr.err_short")),
+        (NO_WORDS, t!("editor.lyr.err_no_words")),
+        (STOPPED, t!("editor.lyr.err_stopped")),
+    ];
+    if let Some((_, s)) = fixed.iter().find(|(k, _)| *k == e) {
+        return s.to_string();
+    }
+    let detail = |p: &str| e.strip_prefix(p).and_then(|r| r.strip_prefix(": ")).map(str::to_string);
+    if let Some(d) = detail(engine::ERR_LOAD) {
+        return t!("editor.lyr.err_load", error = d);
+    }
+    if let Some(d) = detail(engine::ERR_START) {
+        return t!("editor.lyr.err_start", error = d);
+    }
+    if let Some(d) = detail(engine::ERR_FAILED) {
+        return t!("editor.lyr.err_failed", error = d);
+    }
+    if let Some(d) = detail(engine::ERR_LANGUAGE) {
+        return t!("editor.lyr.err_language", error = d);
+    }
+    e.to_string()
+}
 
 /// A sung word in song seconds: one entry of `lyrics.words.json`.
 #[derive(Clone, Debug, PartialEq)]
@@ -70,7 +101,7 @@ fn run_with_heard(stereo: &[f32], rate: u32, lyrics: &str, language: Option<&str
     let heard = engine::transcribe(&pcm, &prompt, language, ctl, 0.04, 0.98)?;
     let out = if user.is_empty() { heard_as_words(&heard) } else { align(&user, &heard) };
     if out.is_empty() {
-        return Err("Whisper didn't hear any words in this song".into());
+        return Err(NO_WORDS.into());
     }
     Ok((heard, out))
 }
@@ -109,7 +140,7 @@ impl Transcription {
         if self.result.is_none() {
             match self.rx.try_recv() {
                 Ok(r) => self.result = Some(r),
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.result = Some(Err("the transcription stopped unexpectedly".into())),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.result = Some(Err(STOPPED.into())),
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
         }

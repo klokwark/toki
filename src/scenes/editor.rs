@@ -41,6 +41,51 @@ use crate::online::types::{thousands, RemoteSong};
 use crate::online::{ApiError, Status};
 use std::sync::atomic::AtomicU64;
 
+/// A mood (song.json keeps the English names, `crate::song::MOODS`) in the player's language.
+pub(super) fn mood_name(m: &str) -> &str {
+    match m {
+        "Angry" => t!("editor.mood.angry"),
+        "Chasing" => t!("editor.mood.chasing"),
+        "Dark" => t!("editor.mood.dark"),
+        "Dramatic" => t!("editor.mood.dramatic"),
+        "Dreamy" => t!("editor.mood.dreamy"),
+        "Eccentric" => t!("editor.mood.eccentric"),
+        "Elegant" => t!("editor.mood.elegant"),
+        "Energetic" => t!("editor.mood.energetic"),
+        "Epic" => t!("editor.mood.epic"),
+        "Euphoric" => t!("editor.mood.euphoric"),
+        "Exciting" => t!("editor.mood.exciting"),
+        "Fear" => t!("editor.mood.fear"),
+        "Floating" => t!("editor.mood.floating"),
+        "Funny" => t!("editor.mood.funny"),
+        "Glamorous" => t!("editor.mood.glamorous"),
+        "Gloomy" => t!("editor.mood.gloomy"),
+        "Happy" => t!("editor.mood.happy"),
+        "Heavy" => t!("editor.mood.heavy"),
+        "Hopeful" => t!("editor.mood.hopeful"),
+        "Laid Back" => t!("editor.mood.laid_back"),
+        "Majestic" => t!("editor.mood.majestic"),
+        "Mysterious" => t!("editor.mood.mysterious"),
+        "Negative" => t!("editor.mood.negative"),
+        "Neutral" => t!("editor.mood.neutral"),
+        "Peaceful" => t!("editor.mood.peaceful"),
+        "Positive" => t!("editor.mood.positive"),
+        "Powerful" => t!("editor.mood.powerful"),
+        "Quirky" => t!("editor.mood.quirky"),
+        "Relaxed" => t!("editor.mood.relaxed"),
+        "Restless" => t!("editor.mood.restless"),
+        "Romantic" => t!("editor.mood.romantic"),
+        "Sad" => t!("editor.mood.sad"),
+        "Scary" => t!("editor.mood.scary"),
+        "Sentimental" => t!("editor.mood.sentimental"),
+        "Sexy" => t!("editor.mood.sexy"),
+        "Suspense" => t!("editor.mood.suspense"),
+        "Tense" => t!("editor.mood.tense"),
+        "Weird" => t!("editor.mood.weird"),
+        m => m,
+    }
+}
+
 // ====================================================================== hub
 
 /// Details list or large icons.
@@ -369,7 +414,7 @@ impl EditorHub {
             e.meta.moods.remove(i);
         } else if e.meta.moods.len() >= crate::song::MOODS_MAX {
             ctx.play(Sfx::UiError);
-            self.say("5 MOODS MAX · TURN ONE OFF FIRST", AMBER);
+            self.say(t!("editor.pub.moods_max"), AMBER);
             return;
         } else {
             e.meta.moods.push(m.to_string());
@@ -391,7 +436,7 @@ impl EditorHub {
         let Some(e) = ctx.lib.songs.get(self.sel) else { return };
         if Self::tags_locked(ctx, e) {
             ctx.play(Sfx::UiError);
-            self.kit.toast("Studio songs, player maps and level packages keep their own tags", Level::Warn);
+            self.kit.toast(t!("editor.pane.tags_locked"), Level::Warn);
         } else if moods {
             self.moods_open = true;
             ctx.play(Sfx::UiToggle);
@@ -419,7 +464,7 @@ impl EditorHub {
         if e.protected() {
             // A level package is sealed: its charts are edited in the Toki Editor.
             ctx.play(Sfx::UiError);
-            self.kit.toast("Level packages are sealed: their charts are made in the Toki Editor", Level::Warn);
+            self.kit.toast(t!("editor.toast.sealed"), Level::Warn);
             return None;
         }
         ctx.settings.last_song = Some(e.id.clone());
@@ -450,7 +495,7 @@ impl EditorHub {
                 }
                 Act::Refresh => {
                     ctx.lib.rescan();
-                    self.kit.toast(format!("{} songs in the library", ctx.lib.songs.iter().filter(|e| !e.protected()).count()), Level::Info);
+                    self.kit.toast(tn!("editor.toast.library_count", ctx.lib.songs.iter().filter(|e| !e.protected()).count()), Level::Info);
                 }
                 Act::Open(d) => {
                     self.fix_selection(ctx);
@@ -480,11 +525,11 @@ impl EditorHub {
                     self.remember();
                 }
                 Act::Import => {
-                    let picked = crate::mobile::pick_file("Import a song into Toki", "Audio", &["mp3", "ogg", "wav", "flac"]);
+                    let picked = crate::mobile::pick_file(t!("editor.toast.import_title"), t!("editor.toast.import_filter"), &["mp3", "ogg", "wav", "flac"]);
                     if let Some(p) = picked {
                         match ctx.lib.import_external(&p) {
-                            Ok(()) => self.kit.toast("Importing: the song appears in the list when it's ready", Level::Info),
-                            Err(e) => self.kit.toast(format!("Import failed: {e}"), Level::Error),
+                            Ok(()) => self.kit.toast(t!("editor.toast.importing"), Level::Info),
+                            Err(e) => self.kit.toast(t!("editor.toast.import_failed", error = e), Level::Error),
                         }
                     }
                 }
@@ -499,7 +544,7 @@ impl EditorHub {
                     if let Some(v) = self.editable(ctx).and_then(|e| crate::video::find_in(&e.dir)) {
                         let _ = std::fs::remove_file(v);
                         self.index_rev = None;
-                        self.kit.toast("Background video removed", Level::Ok);
+                        self.kit.toast(t!("editor.toast.video_removed"), Level::Ok);
                     }
                 }
                 Act::Genre => self.open_tags(ctx, false),
@@ -511,7 +556,7 @@ impl EditorHub {
 
     fn pick_video(&mut self, ctx: &mut Ctx) {
         let Some(e) = self.editable(ctx) else { return };
-        let Some(p) = crate::mobile::pick_file("Background video for this song", "Video (H.264 MP4)", &crate::video::EXTS) else { return };
+        let Some(p) = crate::mobile::pick_file(t!("editor.toast.video_title"), t!("editor.toast.video_filter"), &crate::video::EXTS) else { return };
         match crate::video::probe(&p) {
             Ok((w, h, _)) => {
                 for x in crate::video::EXTS {
@@ -521,12 +566,12 @@ impl EditorHub {
                 match std::fs::copy(&p, e.dir.join(format!("video.{ext}"))) {
                     Ok(_) => {
                         self.index_rev = None;
-                        self.kit.toast(format!("Video set ({w}×{h}): it plays behind this song"), Level::Ok)
+                        self.kit.toast(t!("editor.toast.video_set", size = format!("{w}×{h}")), Level::Ok)
                     }
-                    Err(err) => self.kit.toast(format!("Copy failed: {err}"), Level::Error),
+                    Err(err) => self.kit.toast(t!("editor.toast.copy_failed", error = err), Level::Error),
                 }
             }
-            Err(err) => self.kit.toast(format!("Can't play that file: {err}"), Level::Error),
+            Err(err) => self.kit.toast(t!("editor.toast.bad_video", error = err), Level::Error),
         }
     }
 
@@ -743,7 +788,7 @@ impl Scene for EditorHub {
                         ctx.stop_preview(0.3);
                         return Some(Box::new(super::studio::Studio::new(ctx, e, Difficulty::from_index(d), s)));
                     }
-                    (Err(err), _) => self.kit.toast(format!("Couldn't open the song: {err}"), Level::Error),
+                    (Err(err), _) => self.kit.toast(t!("editor.toast.open_failed", error = err), Level::Error),
                     _ => {}
                 }
             }
@@ -904,7 +949,7 @@ enum ConfirmAct {
 
 const CREDIT_FIELD: &str = "pub_credit";
 const SOURCE_FIELD: &str = "pub_source";
-const RIGHTS_TEXT: &str = "I'm allowed to share this music: it's my own track, its license allows it, or I have permission. It's credited, and it's not AI-generated.";
+
 /// Focus rows: [tick] [credit] [source] [guidelines, terms] [publish, cancel].
 const CONFIRM_ROWS: [&[usize]; 5] = [&[0], &[1], &[2], &[3, 4], &[5, 6]];
 
@@ -974,11 +1019,11 @@ struct PublishUi {
 /// Badge for a map's review state.
 fn review_badge(status: &str) -> Option<(&'static str, Color)> {
     match status {
-        "pending" => Some(("IN REVIEW", AMBER)),
-        "rejected" => Some(("REJECTED", CORAL)),
-        "hidden" => Some(("TAKEN DOWN", CORAL)),
-        "suspended" => Some(("SUSPENDED", AMBER)),
-        "public" => Some(("PUBLIC", MINT)),
+        "pending" => Some((t!("editor.pub.badge_review"), AMBER)),
+        "rejected" => Some((t!("editor.pub.badge_rejected"), CORAL)),
+        "hidden" => Some((t!("editor.pub.badge_down"), CORAL)),
+        "suspended" => Some((t!("editor.pub.badge_suspended"), AMBER)),
+        "public" => Some((t!("editor.pub.badge_public"), MINT)),
         _ => None,
     }
 }
@@ -1117,7 +1162,7 @@ impl EditorHub {
         let Some(c) = self.confirm.take() else { return };
         ctx.ui.focus = 0;
         let Some(t) = ctx.account.token().cloned() else {
-            self.say("LOG IN TO PUBLISH", AMBER);
+            self.say(t!("editor.pub.log_in"), AMBER);
             return;
         };
         let Some(e) = ctx.lib.find_mut(&c.song) else { return };
@@ -1126,7 +1171,7 @@ impl EditorHub {
         e.meta.rights_confirmed = true;
         if let Err(m) = e.save_meta() {
             ctx.play(Sfx::UiError);
-            self.say(format!("COULDN'T SAVE SONG.JSON: {}", m.to_uppercase()), CORAL);
+            self.say(t!("editor.pub.save_failed", error = crate::i18n::upper(&m)), CORAL);
             return;
         }
         let dir = e.dir.clone();
@@ -1155,14 +1200,14 @@ impl EditorHub {
         let x = r.x + 50.0;
         let iw = w - 100.0;
         let g = &ctx.gfx;
-        let head = if c.updating { "UPDATE MAP" } else { "PUBLISH MAP" };
+        let head = if c.updating { t!("editor.pub.update_map") } else { t!("editor.pane.publish") };
         draw::text_t(g, F::UiBold, head, x, r.y + 52.0, 15.0, 0.4, acc, Align::Left);
-        let title = draw::fit(g, F::Hero, &c.title.to_uppercase(), 40.0, 0.02, iw);
+        let title = draw::fit(g, F::Hero, &crate::i18n::upper(&c.title), 40.0, 0.02, iw);
         draw::text_t(g, F::Hero, &title, x, r.y + 96.0, 40.0, 0.02, WHITE, Align::Left);
         let review = if c.updating {
-            "Updating sends the map back to review (unless you're a trusted uploader)."
+            t!("editor.pub.review_update")
         } else {
-            "A moderator checks every new map. Until it's approved, only you can play it."
+            t!("editor.pub.review_new")
         };
         draw::text_t(g, F::Ui, review, x, r.y + 134.0, 17.0, 0.02, TEXT_DIM, Align::Left);
 
@@ -1190,7 +1235,7 @@ impl EditorHub {
         if c.tick {
             crate::icons::draw(crate::icons::Icon::Check, vec2(bx.x + bx.w / 2.0, bx.y + bx.h / 2.0), 30.0, BG0);
         }
-        let lines = wrap(g, F::UiSemi, RIGHTS_TEXT, 19.0, 0.02, tr.w - 120.0);
+        let lines = wrap(g, F::UiSemi, t!("editor.pub.rights"), 19.0, 0.02, tr.w - 120.0);
         let ly0 = tr.y + tr.h / 2.0 - (lines.len() as f32 - 1.0) * 14.0;
         for (i, l) in lines.iter().enumerate() {
             draw::text_t(g, F::UiSemi, l, tr.x + 88.0, ly0 + i as f32 * 28.0, 19.0, 0.02, WHITE, Align::Left);
@@ -1199,15 +1244,15 @@ impl EditorHub {
 
         // Credit and source, saved into song.json.
         let fy = r.y + 318.0;
-        draw::text_t(g, F::UiBold, "CREDIT", x, fy - 12.0, 14.0, 0.4, TEXT_DIM, Align::Left);
-        draw::text_t(g, F::UiBold, "SOURCE", x + iw / 2.0 + 10.0, fy - 12.0, 14.0, 0.4, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::UiBold, t!("editor.pub.credit"), x, fy - 12.0, 14.0, 0.4, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::UiBold, t!("editor.pub.source"), x + iw / 2.0 + 10.0, fy - 12.0, 14.0, 0.4, TEXT_DIM, Align::Left);
         let cr = Rect::new(x, fy, iw / 2.0 - 10.0, 54.0);
         let sr = Rect::new(x + iw / 2.0 + 10.0, fy, iw / 2.0 - 10.0, 54.0);
         let opts = |ph: &'static str| FieldOpts { max_chars: 200, placeholder: ph, scene_keys: true, ..FieldOpts::default() };
-        if ctx.ui.text_field_ex(&ctx.gfx, CREDIT_FIELD, cr, "", &mut c.credit, &opts("artist · license")) {
+        if ctx.ui.text_field_ex(&ctx.gfx, CREDIT_FIELD, cr, "", &mut c.credit, &opts(t!("editor.pub.credit_ph"))) {
             c.sel = 1;
         }
-        if ctx.ui.text_field_ex(&ctx.gfx, SOURCE_FIELD, sr, "", &mut c.source, &opts("link to the song or its license")) {
+        if ctx.ui.text_field_ex(&ctx.gfx, SOURCE_FIELD, sr, "", &mut c.source, &opts(t!("editor.pub.source_ph"))) {
             c.sel = 2;
         }
         if ctx.ui.focus == ui::id(CREDIT_FIELD) {
@@ -1220,27 +1265,27 @@ impl EditorHub {
         focus(g, sr, c.sel == 2);
         let empty = c.credit.trim().is_empty() || c.source.trim().is_empty();
         let (hint, hc) = if empty {
-            ("Add the artist and where the song is from, or the map will likely be rejected.", AMBER)
+            (t!("editor.pub.need_credit"), AMBER)
         } else {
-            ("Shown with your map on tokigame.com.", TEXT_DIM)
+            (t!("editor.pub.credit_shown"), TEXT_DIM)
         };
         draw::text_t(g, F::UiSemi, hint, x, fy + 84.0, 16.0, 0.02, hc, Align::Left);
 
         // The rules, in the browser.
         let ly = r.y + 470.0;
-        draw::text_t(g, F::UiBold, "THE RULES", x, ly - 12.0, 14.0, 0.4, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::UiBold, t!("editor.pub.rules"), x, ly - 12.0, 14.0, 0.4, TEXT_DIM, Align::Left);
         let gr = Rect::new(x, ly, 300.0, 46.0);
         let tr2 = Rect::new(x + 316.0, ly, 200.0, 46.0);
-        if ctx.ui.chip(&ctx.gfx, "pub_guidelines", gr, "MAP GUIDELINES", false, acc) {
+        if ctx.ui.chip(&ctx.gfx, "pub_guidelines", gr, t!("editor.pub.guidelines"), false, acc) {
             c.act = Some(ConfirmAct::Link("/guidelines"));
             c.sel = 3;
         }
-        if ctx.ui.chip(&ctx.gfx, "pub_terms", tr2, "TERMS", false, acc) {
+        if ctx.ui.chip(&ctx.gfx, "pub_terms", tr2, t!("editor.pub.terms"), false, acc) {
             c.act = Some(ConfirmAct::Link("/terms"));
             c.sel = 4;
         }
         let g = &ctx.gfx;
-        draw::text_t(g, F::Ui, "opens in your browser", x + 536.0, ly + 23.0, 15.0, 0.02, TEXT_FAINT, Align::Left);
+        draw::text_t(g, F::Ui, t!("editor.pub.browser"), x + 536.0, ly + 23.0, 15.0, 0.02, TEXT_FAINT, Align::Left);
         focus(g, gr, c.sel == 3);
         focus(g, tr2, c.sel == 4);
 
@@ -1248,12 +1293,12 @@ impl EditorHub {
         let by = r.y + h - 128.0;
         let pr = Rect::new(r.x + w - 50.0 - 560.0, by, 330.0, 62.0);
         let xr = Rect::new(r.x + w - 50.0 - 210.0, by, 210.0, 62.0);
-        let label = if c.updating { "UPDATE" } else { "PUBLISH" };
+        let label = if c.updating { t!("editor.pub.update") } else { t!("editor.pub.publish") };
         if ctx.ui.button_ex(&ctx.gfx, "pub_go", pr, label, true, c.tick) || (!c.tick && ctx.ui.hover(pr) && ctx.ui.pressed && !ctx.ui.consumed) {
             ctx.ui.consumed = true;
             c.act = Some(ConfirmAct::Publish);
         }
-        if ctx.ui.button(&ctx.gfx, "pub_cancel", xr, "CANCEL", false) {
+        if ctx.ui.button(&ctx.gfx, "pub_cancel", xr, t!("editor.lyr.cancel"), false) {
             c.act = Some(ConfirmAct::Cancel);
         }
         let g = &ctx.gfx;
@@ -1261,26 +1306,26 @@ impl EditorHub {
         focus(g, xr, c.sel == 6);
         if !c.tick {
             let nc = mix(TEXT_DIM, CORAL, clamp01(c.nudge / 0.3));
-            draw::text_t(g, F::UiSemi, "Tick the box above to publish.", x, by + 31.0, 16.0, 0.02, nc, Align::Left);
+            draw::text_t(g, F::UiSemi, t!("editor.pub.tick"), x, by + 31.0, 16.0, 0.02, nc, Align::Left);
         }
-        hint_bar(g, r.x + w - 50.0, r.y + h - 38.0, &[("↑ ↓", "MOVE"), ("ENTER", "SELECT"), ("ESC", "CANCEL")]);
+        hint_bar(g, r.x + w - 50.0, r.y + h - 38.0, &[("↑ ↓", t!("editor.pub.key_move")), ("ENTER", t!("editor.pub.key_select")), ("ESC", t!("editor.lyr.cancel"))]);
     }
 
     /// Why the selected song can't be published (None = it can).
     fn publish_blocker(ctx: &Ctx, e: &SongEntry) -> Option<&'static str> {
         if e.protected() {
-            return Some("PROTECTED LEVELS CAN'T BE PUBLISHED");
+            return Some(t!("editor.pub.no_protected"));
         }
         if e.player {
-            return Some("DOWNLOADED PLAYER MAPS CAN'T BE PUBLISHED AGAIN");
+            return Some(t!("editor.pub.no_player"));
         }
         if ctx.online.studio_known(&e.id) == Some(true) && publish::saved_id(&e.dir).is_none() {
-            return Some("STUDIO SONGS ARE ALREADY ON TOKIGAME.COM");
+            return Some(t!("editor.pub.no_studio"));
         }
         match ctx.account.status {
             Status::Online => None,
-            Status::Offline => Some("OFFLINE · CONNECT TO PUBLISH"),
-            _ => Some("LOG IN TO PUBLISH"),
+            Status::Offline => Some(t!("editor.pub.offline")),
+            _ => Some(t!("editor.pub.log_in")),
         }
     }
 
@@ -1307,12 +1352,11 @@ impl EditorHub {
                         publish::save_id(d, &song.id);
                     }
                     ctx.play(Sfx::UiSelect);
-                    let t = song.title.to_uppercase();
+                    let t = crate::i18n::upper(&song.title);
                     if song.status == "pending" {
-                        self.say(format!("SENT FOR REVIEW · \"{t}\" GOES PUBLIC ONCE A MODERATOR APPROVES IT"), MINT);
+                        self.say(t!("editor.pub.sent", title = t), MINT);
                     } else {
-                        let what = if updating { "UPDATED" } else { "PUBLISHED" };
-                        self.say(format!("{what} · \"{t}\" IS LIVE ON TOKIGAME.COM"), MINT);
+                        self.say(if updating { t!("editor.pub.updated", title = t) } else { t!("editor.pub.published", title = t) }, MINT);
                     }
                     ctx.online.social.map_status.remove(&song.id);
                     self.online.maps = None;
@@ -1323,21 +1367,21 @@ impl EditorHub {
                         publish::forget_id(d);
                     }
                     ctx.play(Sfx::UiError);
-                    self.say("THE ONLINE COPY IS GONE · PRESS PUBLISH TO UPLOAD IT AGAIN", AMBER);
+                    self.say(t!("editor.pub.gone"), AMBER);
                 }
                 Err(PublishError::Api(e)) if e.code() == Some("song_hidden_by_moderators") => {
                     self.online.maps = None;
                     self.online.maps_tried = false;
                     ctx.play(Sfx::UiError);
-                    self.say("THIS MAP WAS TAKEN DOWN BY THE MODERATORS · SEE MY MAPS", CORAL);
+                    self.say(t!("editor.pub.taken_down"), CORAL);
                 }
                 Err(e) => {
                     if let PublishError::Api(ApiError::Unauthorized) = &e {
                         ctx.account.on_unauthorized();
                     }
                     ctx.play(Sfx::UiError);
-                    let m = e.message().to_uppercase();
-                    self.say(format!("NOT PUBLISHED: {m}"), CORAL);
+                    let m = crate::i18n::upper(&e.message());
+                    self.say(t!("editor.pub.not_published", error = m), CORAL);
                 }
             }
         }
@@ -1351,13 +1395,13 @@ impl EditorHub {
                             publish::forget_id(&e.dir);
                         }
                     }
-                    self.say("UNPUBLISHED · THE MAP IS GONE FROM TOKIGAME.COM", MINT);
+                    self.say(t!("editor.pub.unpublished"), MINT);
                     self.online.maps = None;
                     self.online.maps_tried = false;
                 }
                 Err(e) => {
-                    let m = e.message().to_uppercase();
-                    self.say(format!("COULDN'T UNPUBLISH: {m}"), CORAL);
+                    let m = crate::i18n::upper(&e.message());
+                    self.say(t!("editor.pub.unpublish_failed", error = m), CORAL);
                 }
             }
         }
@@ -1379,11 +1423,11 @@ impl EditorHub {
                             publish::forget_id(&e.dir);
                         }
                     }
-                    self.say("MAP DELETED FROM TOKIGAME.COM", MINT);
+                    self.say(t!("editor.pub.deleted"), MINT);
                 }
                 Err(e) => {
-                    let m = e.message().to_uppercase();
-                    self.say(format!("COULDN'T DELETE: {m}"), CORAL);
+                    let m = crate::i18n::upper(&e.message());
+                    self.say(t!("editor.pub.delete_failed", error = m), CORAL);
                 }
             }
             if let Some(t) = ctx.account.token().cloned() {
@@ -1414,7 +1458,7 @@ impl EditorHub {
                     match publish::collect(&e.dir) {
                         Err(m) => {
                             ctx.play(Sfx::UiError);
-                            self.say(format!("CAN'T PUBLISH YET: {}", m.to_uppercase()), CORAL);
+                            self.say(t!("editor.pub.not_yet", error = crate::i18n::upper(&m)), CORAL);
                         }
                         Ok(_) => {
                             let _ = t;
@@ -1446,7 +1490,7 @@ impl EditorHub {
                 } else {
                     self.online.confirm_id = Some(id);
                     self.online.confirm = 3.0;
-                    self.say("CLICK UNPUBLISH AGAIN TO REMOVE THE MAP (AND ITS SCORES) FROM TOKIGAME.COM", AMBER);
+                    self.say(t!("editor.pub.unpublish_again"), AMBER);
                 }
             }
         }
@@ -1455,7 +1499,7 @@ impl EditorHub {
                 self.online.maps_open = true;
                 self.online.maps_job = Some(spawn(move || crate::online::types::my_songs(&t)));
             } else {
-                self.say("LOG IN TO SEE YOUR MAPS", AMBER);
+                self.say(t!("editor.pub.log_in_maps"), AMBER);
             }
         }
         if std::mem::take(&mut self.online.click_close) {
@@ -1493,9 +1537,9 @@ impl EditorHub {
         let g = &ctx.gfx;
         let x = r.x + 30.0;
         crate::scenes::studio::icons::draw(crate::scenes::studio::icons::Icon::Palette, vec2(x + 9.0, r.y + 36.0), 18.0, acc);
-        let title = draw::fit(g, F::UiBold, &format!("Moods · {}", e.meta.title), 17.0, 0.04, w - 100.0);
+        let title = draw::fit(g, F::UiBold, &t!("editor.moods.title", title = e.meta.title), 17.0, 0.04, w - 100.0);
         draw::text_t(g, F::UiBold, &title, x + 28.0, r.y + 37.0, 17.0, 0.04, WHITE, Align::Left);
-        let sub = format!("Pick up to 5 ({} picked). Players filter PLAYER MAPS by these.", e.meta.moods.len());
+        let sub = t!("editor.moods.sub", n = e.meta.moods.len());
         draw::text_t(g, F::Ui, &sub, x, r.y + 70.0, 14.0, 0.0, TEXT_DIM, Align::Left);
         let mut toggled = None;
         for (i, m) in crate::song::MOODS.iter().enumerate() {
@@ -1517,17 +1561,18 @@ impl EditorHub {
             if on {
                 crate::scenes::studio::icons::draw(crate::scenes::studio::icons::Icon::Check, vec2(c.x + 16.0, c.y + c.h / 2.0), 14.0, brighten(acc, 0.35));
             }
-            draw::text_t(g, F::UiSemi, m, c.x + 32.0, c.y + c.h / 2.0 + 1.0, 14.0, 0.02, if on { WHITE } else { TEXT }, Align::Left);
+            let name = draw::fit(g, F::UiSemi, mood_name(m), 14.0, 0.02, c.w - 40.0);
+            draw::text_t(g, F::UiSemi, &name, c.x + 32.0, c.y + c.h / 2.0 + 1.0, 14.0, 0.02, if on { WHITE } else { TEXT }, Align::Left);
         }
         if let Some(m) = toggled {
             self.toggle_mood(ctx, m);
         }
         let by = r.y + r.h - 58.0;
-        if self.kit.button(&mut ctx.ui, &ctx.gfx, "moods_done", Rect::new(r.x + r.w - 30.0 - 150.0, by, 150.0, 36.0), "DONE", None, true, true) {
+        if self.kit.button(&mut ctx.ui, &ctx.gfx, "moods_done", Rect::new(r.x + r.w - 30.0 - 150.0, by, 150.0, 36.0), t!("editor.moods.done"), None, true, true) {
             self.moods_open = false;
         }
         let g = &ctx.gfx;
-        let keys = if crate::prompts::active() { "D-pad moves · A toggles · B done" } else { "Arrows move · Space toggles · Esc done" };
+        let keys = if crate::prompts::active() { t!("editor.moods.keys_pad") } else { t!("editor.moods.keys") };
         draw::text_t(g, F::Ui, keys, x, by + 19.0, 13.0, 0.0, TEXT_FAINT, Align::Left);
     }
 
@@ -1538,14 +1583,14 @@ impl EditorHub {
         let pr = Rect::new(vw / 2.0 - 520.0, 160.0, 1040.0, 760.0);
         draw::chamfer(pr, 24.0, alpha(hex(0x1b1e21), 0.97));
         draw::chamfer_line(pr, 24.0, 1.5, alpha(acc, 0.7));
-        draw::text_t(&ctx.gfx, F::Hero, "MY MAPS", pr.x + 50.0, pr.y + 60.0, 48.0, 0.0, WHITE, Align::Left);
+        draw::text_t(&ctx.gfx, F::Hero, t!("editor.pane.my_maps"), pr.x + 50.0, pr.y + 60.0, 48.0, 0.0, WHITE, Align::Left);
         let x = pr.x + 50.0;
         let mut y = pr.y + 130.0;
         match self.online.maps.clone() {
-            None => draw::text_t(&ctx.gfx, F::UiBold, "LOADING…", x, y, 16.0, 0.2, TEXT_DIM, Align::Left),
-            Some(Err(e)) => draw::text_t(&ctx.gfx, F::UiBold, &e.message().to_uppercase(), x, y, 16.0, 0.2, CORAL, Align::Left),
+            None => draw::text_t(&ctx.gfx, F::UiBold, t!("editor.maps.loading"), x, y, 16.0, 0.2, TEXT_DIM, Align::Left),
+            Some(Err(e)) => draw::text_t(&ctx.gfx, F::UiBold, &crate::i18n::upper(&e.message()), x, y, 16.0, 0.2, CORAL, Align::Left),
             Some(Ok(list)) if list.is_empty() => {
-                draw::text_t(&ctx.gfx, F::UiSemi, "Nothing published yet — pick a song and press PUBLISH MAP.", x, y, 18.0, 0.02, TEXT_DIM, Align::Left)
+                draw::text_t(&ctx.gfx, F::UiSemi, t!("editor.maps.empty"), x, y, 18.0, 0.02, TEXT_DIM, Align::Left)
             }
             Some(Ok(list)) => {
                 let bottom = pr.y + pr.h - 130.0;
@@ -1560,19 +1605,19 @@ impl EditorHub {
                 }
                 let first = self.online.maps_first;
                 if first > 0 {
-                    draw::text_t(&ctx.gfx, F::UiSemi, &format!("{first} more above"), pr.x + pr.w - 60.0, pr.y + 66.0, 15.0, 0.02, TEXT_DIM, Align::Right);
+                    draw::text_t(&ctx.gfx, F::UiSemi, &t!("editor.maps.above", n = first), pr.x + pr.w - 60.0, pr.y + 66.0, 15.0, 0.02, TEXT_DIM, Align::Right);
                 }
                 let mut shown = 0;
                 for (i, m) in list.iter().enumerate().skip(first) {
                     let (st, note) = self.map_state(ctx, &m.id);
                     let note = note.trim().to_string();
                     let (line, c) = match st.as_str() {
-                        "pending" => ("Only you can play it until a moderator approves it.".to_string(), AMBER),
-                        "rejected" if note.is_empty() => ("Fix it and upload it again from the Song Builder (UPDATE ONLINE).".to_string(), CORAL),
-                        "rejected" => (format!("{note} · fix it and upload it again (UPDATE ONLINE)."), CORAL),
-                        "hidden" if note.is_empty() => ("Taken down by the moderators.".to_string(), CORAL),
+                        "pending" => (t!("editor.maps.pending").to_string(), AMBER),
+                        "rejected" if note.is_empty() => (t!("editor.maps.rejected").to_string(), CORAL),
+                        "rejected" => (t!("editor.maps.rejected_note", note = note), CORAL),
+                        "hidden" if note.is_empty() => (t!("editor.maps.hidden").to_string(), CORAL),
                         "hidden" => (note.clone(), CORAL),
-                        "suspended" if note.is_empty() => ("Offline after a copyright notice while a moderator checks it.".to_string(), AMBER),
+                        "suspended" if note.is_empty() => (t!("editor.maps.suspended").to_string(), AMBER),
                         "suspended" => (note.clone(), AMBER),
                         _ => (String::new(), TEXT_DIM),
                     };
@@ -1597,7 +1642,7 @@ impl EditorHub {
                         draw::chamfer_line(row, 10.0, 1.5, alpha(acc, 0.5));
                     }
                     let g = &ctx.gfx;
-                    let t = draw::fit(g, F::UiBold, &m.title.to_uppercase(), 22.0, 0.04, 480.0);
+                    let t = draw::fit(g, F::UiBold, &crate::i18n::upper(&m.title), 22.0, 0.04, 480.0);
                     draw::text_t(g, F::UiBold, &t, x, y, 22.0, 0.04, WHITE, Align::Left);
                     if let Some((badge, c)) = review_badge(&st) {
                         let bx = x + draw::measure(g, F::UiBold, &t, 22.0, 0.04) + 16.0;
@@ -1608,16 +1653,16 @@ impl EditorHub {
                         draw::text_t(g, F::UiBold, badge, br.x + br.w / 2.0, y, 12.0, 0.2, c, Align::Center);
                     }
                     let diffs = m.difficulties.iter().map(|d| d.to_uppercase()).collect::<Vec<_>>().join(" · ");
-                    draw::text_t(g, F::Ui, &format!("{}  ·  {} plays  ·  {}", m.artist, thousands(m.plays), diffs), x, y + 26.0, 14.0, 0.04, TEXT_DIM, Align::Left);
+                    draw::text_t(g, F::Ui, &format!("{}  ·  {}  ·  {}", m.artist, tn!("editor.maps.plays", m.plays, num = thousands(m.plays)), diffs), x, y + 26.0, 14.0, 0.04, TEXT_DIM, Align::Left);
                     for (k, l) in lines.iter().enumerate() {
                         draw::text_t(g, F::UiSemi, l, x, y + 48.0 + k as f32 * 20.0, 14.0, 0.02, c, Align::Left);
                     }
-                    if crate::online::types::disputable(&st) && ctx.ui.chip(&ctx.gfx, &format!("wrong{}", m.id), Rect::new(pr.x + pr.w - 290.0, y + 26.0, 230.0, 32.0), "THINK THIS IS WRONG?", false, CORAL) {
+                    if crate::online::types::disputable(&st) && ctx.ui.chip(&ctx.gfx, &format!("wrong{}", m.id), Rect::new(pr.x + pr.w - 290.0, y + 26.0, 230.0, 32.0), t!("editor.pane.wrong"), false, CORAL) {
                         self.online.map_sel = i;
                         self.online.click_wrong = Some(m.id.clone());
                     }
                     let confirm = self.online.confirm_id.as_deref() == Some(m.id.as_str()) && self.online.confirm > 0.0;
-                    if ctx.ui.chip(&ctx.gfx, &format!("del{}", m.id), Rect::new(pr.x + pr.w - 230.0, y - 16.0, 170.0, 36.0), if confirm { "SURE?" } else { "DELETE" }, confirm, CORAL) {
+                    if ctx.ui.chip(&ctx.gfx, &format!("del{}", m.id), Rect::new(pr.x + pr.w - 230.0, y - 16.0, 170.0, 36.0), if confirm { t!("editor.pane.sure") } else { t!("editor.ins.delete") }, confirm, CORAL) {
                         self.online.click_delete = Some(m.id.clone());
                     }
                     y += rowh;
@@ -1628,26 +1673,26 @@ impl EditorHub {
                 }
                 let below = list.len().saturating_sub(first + shown);
                 if below > 0 {
-                    draw::text_t(&ctx.gfx, F::UiSemi, &format!("{below} more below · ↓ or scroll"), x, y - 14.0, 15.0, 0.02, TEXT_DIM, Align::Left);
+                    draw::text_t(&ctx.gfx, F::UiSemi, &t!("editor.maps.below", n = below), x, y - 14.0, 15.0, 0.02, TEXT_DIM, Align::Left);
                 }
             }
         }
         if let Some((m, c, t)) = &self.online.msg {
             draw::text_t(&ctx.gfx, F::UiBold, m, x, pr.y + pr.h - 66.0, 14.0, 0.1, alpha(*c, clamp01(*t / 0.4)), Align::Left);
         }
-        if ctx.ui.button(&ctx.gfx, "maps_close", Rect::new(pr.x + pr.w - 230.0, pr.y + pr.h - 96.0, 180.0, 60.0), "CLOSE", false) {
+        if ctx.ui.button(&ctx.gfx, "maps_close", Rect::new(pr.x + pr.w - 230.0, pr.y + pr.h - 96.0, 180.0, 60.0), t!("editor.maps.close"), false) {
             self.online.click_close = true;
         }
         let hidden_sel = match &self.online.maps {
             Some(Ok(list)) => list.get(self.online.map_sel).map(|m| crate::online::types::disputable(&self.map_state(ctx, &m.id).0)).unwrap_or(false),
             _ => false,
         };
-        let mut hints = vec![("↑ ↓", "MAP")];
+        let mut hints = vec![("↑ ↓", t!("editor.maps.key_map"))];
         if hidden_sel {
-            hints.push(("ENTER", "DISPUTE"));
+            hints.push(("ENTER", t!("editor.maps.key_dispute")));
         }
-        hints.push(("P", "DELETE"));
-        hints.push(("ESC", "CLOSE"));
+        hints.push(("P", t!("editor.ins.delete")));
+        hints.push(("ESC", t!("editor.maps.close")));
         hint_bar(&ctx.gfx, pr.x + pr.w - 270.0, pr.y + pr.h - 66.0, &hints);
     }
 }

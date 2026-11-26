@@ -22,11 +22,12 @@ pub enum Severity {
 }
 
 impl Severity {
+    /// The name in the player's language.
     pub fn name(self) -> &'static str {
         match self {
-            Severity::Error => "Error",
-            Severity::Warning => "Warning",
-            Severity::Hint => "Hint",
+            Severity::Error => t!("editor.val.sev_error"),
+            Severity::Warning => t!("editor.val.sev_warning"),
+            Severity::Hint => t!("editor.val.sev_hint"),
         }
     }
 }
@@ -48,15 +49,14 @@ pub enum Fix {
 }
 
 impl Fix {
-    /// Button text ("Delete 2 balls", "Move ball", …).
+    /// Button text ("Delete 2 balls", "Move ball", …) in the player's language.
     pub fn label(&self) -> String {
-        let balls = |n: usize| if n == 1 { "ball".to_string() } else { format!("{n} balls") };
         match self {
-            Fix::Delete(v) => format!("Delete {}", balls(v.len())),
-            Fix::SetX(v) => format!("Move {}", balls(v.len())),
-            Fix::SetT(v) => format!("Retime {}", balls(v.len())),
-            Fix::ClearFlight(_) => "Clear path".into(),
-            Fix::ClampFlight(_) => "Fit path".into(),
+            Fix::Delete(v) => tn!("editor.val.fix_delete", v.len()),
+            Fix::SetX(v) => tn!("editor.val.fix_move", v.len()),
+            Fix::SetT(v) => tn!("editor.val.fix_retime", v.len()),
+            Fix::ClearFlight(_) => t!("editor.val.fix_clear").into(),
+            Fix::ClampFlight(_) => t!("editor.val.fix_fit").into(),
         }
     }
 }
@@ -417,7 +417,7 @@ fn issue(severity: Severity, t: f64, notes: Vec<usize>, code: &'static str, mess
 pub fn check_chart(notes: &[Note], c: &Check) -> Vec<Issue> {
     let mut out = Vec::new();
     if notes.is_empty() {
-        out.push(issue(Severity::Warning, 0.0, Vec::new(), "empty", "No balls in this difficulty", None));
+        out.push(issue(Severity::Warning, 0.0, Vec::new(), "empty", t!("editor.val.empty"), None));
         return out;
     }
     check_lanes_and_times(notes, c, &mut out);
@@ -437,16 +437,16 @@ pub fn check_chart(notes: &[Note], c: &Check) -> Vec<Issue> {
 fn check_lanes_and_times(notes: &[Note], c: &Check, out: &mut Vec<Issue>) {
     for (i, n) in notes.iter().enumerate() {
         if n.x.abs() > 1.0 + 1e-4 || n.end_x.is_some_and(|e| e.abs() > 1.0 + 1e-4) {
-            out.push(issue(Severity::Error, n.t, vec![i], "outside", "Ball lands outside the lane", Some(Fix::SetX(vec![(i, n.x.clamp(-1.0, 1.0))]))));
+            out.push(issue(Severity::Error, n.t, vec![i], "outside", t!("editor.val.outside"), Some(Fix::SetX(vec![(i, n.x.clamp(-1.0, 1.0))]))));
         }
         if n.t < EARLY {
-            out.push(issue(Severity::Warning, n.t, vec![i], "early", "Ball in the first second", Some(Fix::Delete(vec![i]))));
+            out.push(issue(Severity::Warning, n.t, vec![i], "early", t!("editor.val.early"), Some(Fix::Delete(vec![i]))));
         }
         if c.duration > 0.0 && n.end().max(n.t) > c.duration {
-            out.push(issue(Severity::Error, n.t, vec![i], "late", "Ball after the song ends", Some(Fix::Delete(vec![i]))));
+            out.push(issue(Severity::Error, n.t, vec![i], "late", t!("editor.val.late"), Some(Fix::Delete(vec![i]))));
         }
         if n.kind == NoteKind::Slide && !is_slide(n) {
-            out.push(issue(Severity::Error, n.t, vec![i], "slide_end", "Slide has no end", None));
+            out.push(issue(Severity::Error, n.t, vec![i], "slide_end", t!("editor.val.slide_end"), None));
         }
     }
 }
@@ -462,7 +462,7 @@ fn check_overlaps(notes: &[Note], out: &mut Vec<Issue>) {
         if j - i >= 2 {
             let catches: Vec<usize> = (i..j).filter(|&k| notes[k].kind.catchable()).collect();
             if catches.len() >= 2 {
-                let msg = if catches.len() == 2 { "Two balls land at the same time".to_string() } else { format!("{} balls land at the same time", catches.len()) };
+                let msg = if catches.len() == 2 { t!("editor.val.overlap_two").to_string() } else { tn!("editor.val.overlap", catches.len()) };
                 out.push(issue(Severity::Error, notes[i].t, catches.clone(), "overlap", msg, Some(Fix::Delete(catches[1..].to_vec()))));
             }
             let spikes: Vec<usize> = (i..j).filter(|&k| notes[k].kind == NoteKind::Spike).collect();
@@ -470,7 +470,7 @@ fn check_overlaps(notes: &[Note], out: &mut Vec<Issue>) {
             if !dups.is_empty() {
                 let mut all = vec![spikes[0]];
                 all.extend(&dups);
-                out.push(issue(Severity::Warning, notes[i].t, all, "overlap", "Two spikes in the same spot", Some(Fix::Delete(dups))));
+                out.push(issue(Severity::Warning, notes[i].t, all, "overlap", t!("editor.val.spikes_same"), Some(Fix::Delete(dups))));
             }
         }
         i = j;
@@ -494,9 +494,9 @@ fn check_reach(notes: &[Note], c: &Check, out: &mut Vec<Issue>) {
         let allowed = comfort_reach(d, dt);
         let fix = || Some(Fix::SetX(vec![(ib, (from + (b.x - from).signum() * allowed * 0.999).clamp(-1.0, 1.0))]));
         if dx - catch_tol(d, a.kind) - catch_tol(d, b.kind) > max_travel(dt) {
-            out.push(issue(Severity::Error, b.t, vec![ia, ib], "unreachable", format!("Too far to reach in time, even with dash ({dx:.2} in {dt:.2} s)"), fix()));
+            out.push(issue(Severity::Error, b.t, vec![ia, ib], "unreachable", t!("editor.val.unreachable", dx = format!("{dx:.2}"), dt = format!("{dt:.2}")), fix()));
         } else if dx > allowed && dx > catch_tol(d, b.kind) {
-            out.push(issue(Severity::Warning, b.t, vec![ia, ib], "fast_move", format!("Move too fast for {} ({dx:.2} in {dt:.2} s)", d.name()), fix()));
+            out.push(issue(Severity::Warning, b.t, vec![ia, ib], "fast_move", t!("editor.val.fast_move", diff = d.name(), dx = format!("{dx:.2}"), dt = format!("{dt:.2}")), fix()));
         }
     }
     // Slides: following one at full dash, the paddle must never be off it for longer than the
@@ -504,9 +504,9 @@ fn check_reach(notes: &[Note], c: &Check, out: &mut Vec<Issue>) {
     for (i, n) in notes.iter().enumerate().filter(|(_, n)| is_slide(n)) {
         let tol = catch_tol(d, n.kind);
         if slide_follow(n, DASH_SPEED, tol).1 > SLIDE_GRACE {
-            out.push(issue(Severity::Error, n.t, vec![i], "slide_fast", "Slide moves faster than the paddle can", None));
+            out.push(issue(Severity::Error, n.t, vec![i], "slide_fast", t!("editor.val.slide_too_fast"), None));
         } else if slide_follow(n, comfort_speed(d), tol).0 > tol {
-            out.push(issue(Severity::Warning, n.t, vec![i], "slide_fast", format!("Slide too fast for {}", d.name()), None));
+            out.push(issue(Severity::Warning, n.t, vec![i], "slide_fast", t!("editor.val.slide_fast", diff = d.name()), None));
         }
     }
 }
@@ -524,7 +524,7 @@ fn check_slides(notes: &[Note], c: &Check, out: &mut Vec<Issue>) {
             .map(|(j, _)| j)
             .collect();
         if !cross.is_empty() {
-            let msg = if cross.len() == 1 { "A ball lands during a slide".to_string() } else { format!("{} balls land during a slide", cross.len()) };
+            let msg = tn!("editor.val.slide_cross", cross.len());
             let mut all = vec![s];
             all.extend(&cross);
             out.push(issue(Severity::Warning, n.t, all, "slide_cross", msg, Some(Fix::Delete(cross))));
@@ -561,8 +561,8 @@ fn check_spikes(notes: &[Note], c: &Check, out: &mut Vec<Issue>) {
                 .or(Some(Fix::Delete(vec![i])))
         };
         let (code, msg) = match sev {
-            Severity::Error => ("spike_unavoidable", "Spike can't be dodged"),
-            _ => ("spike_path", "Spike lands on the catch path"),
+            Severity::Error => ("spike_unavoidable", t!("editor.val.spike_unavoidable")),
+            _ => ("spike_path", t!("editor.val.spike_path")),
         };
         out.push(issue(sev, notes[i].t, vec![i], code, msg, fix));
     }
@@ -610,7 +610,7 @@ fn check_density(notes: &[Note], c: &Check, out: &mut Vec<Issue>) {
             start,
             idx.clone(),
             "density",
-            format!("Too dense for {}: {:.1} balls/s (limit {})", c.diff.name(), peak / DENSITY_WINDOW as f32, nps_cap(c.diff)),
+            t!("editor.val.density", diff = c.diff.name(), nps = format!("{:.1}", peak / DENSITY_WINDOW as f32), cap = nps_cap(c.diff)),
             (!del.is_empty()).then_some(Fix::Delete(del)),
         ));
         i = idx.last().map(|&k| k + 1).unwrap_or(i + 1);
@@ -653,7 +653,7 @@ fn check_prisms(notes: &[Note], c: &Check, out: &mut Vec<Issue>) {
         }
         let i = g.start;
         let run = i > 0 && notes[i - 1].kind == NoteKind::Prism && notes[i].t - notes[i - 1].t <= beat * 1.1;
-        let msg = if run { "Fourth prism in a row: a prism splits into 3 at most" } else { "Prism ball on its own: a prism splits into 2 or 3" };
+        let msg = if run { t!("editor.val.prism_run") } else { t!("editor.val.prism_lone") };
         out.push(issue(Severity::Warning, notes[i].t, vec![i], "prism_lone", msg, None));
     }
 }
@@ -695,12 +695,12 @@ fn check_flips(notes: &[Note], c: &Check, out: &mut Vec<Issue>) {
         let (la, lb) = if quick { (a - FLIP_MARGIN, b + FLIP_MARGIN) } else { (a, b) };
         let landing: Vec<usize> = (0..notes.len()).filter(|&i| notes[i].t <= lb && notes[i].end().max(notes[i].t) >= la).collect();
         if !landing.is_empty() {
-            let msg = if quick { "Ball lands during a lane flip: the flip is skipped" } else { "Ball lands while the lane is flipped" };
+            let msg = if quick { t!("editor.val.flip_quick") } else { t!("editor.val.flip_land") };
             out.push(issue(Severity::Warning, a, landing.clone(), "flip_land", msg, None));
         }
         let air: Vec<usize> = (0..notes.len()).filter(|&i| !landing.contains(&i) && notes[i].t > b && notes[i].t - notes[i].flight_time(approach) < b).collect();
         if !air.is_empty() {
-            let msg = if air.len() == 1 { "A ball is in the air during a lane flip".to_string() } else { format!("{} balls in the air during a lane flip", air.len()) };
+            let msg = tn!("editor.val.flip_air", air.len());
             out.push(issue(Severity::Hint, a, air, "flip_air", msg, None));
         }
     }
@@ -733,20 +733,28 @@ fn check_flight(notes: &[Note], c: &Check, out: &mut Vec<Issue>) {
             bad.push("speed");
         }
         if !bad.is_empty() {
+            let name = |b: &str| match b {
+                "launch point" => t!("editor.ins.launch"),
+                "curve" => t!("editor.ins.curve"),
+                "swing" => t!("editor.ins.swing"),
+                "bank" => t!("editor.ins.wall_bounce"),
+                "arc" => t!("editor.vp.h_lob_tip"),
+                _ => t!("editor.tool.speed"),
+            };
             let msg = match bad[..] {
-                ["speed"] => "Speed out of range (0.4 to 3)".to_string(),
-                ["arc"] => "Arc out of range (0 to 1.5)".to_string(),
-                ["bank"] => "Bank must be -1, 0 or 1".to_string(),
-                [one] => format!("{}{} out of range", one[..1].to_uppercase(), &one[1..]),
-                _ => format!("Path settings out of range: {}", bad.join(", ")),
+                ["speed"] => t!("editor.val.speed_range").to_string(),
+                ["arc"] => t!("editor.val.arc_range").to_string(),
+                ["bank"] => t!("editor.val.bank_range").to_string(),
+                [one] => t!("editor.val.out_of_range", what = name(one)),
+                _ => t!("editor.val.path_range", list = bad.iter().map(|b| name(b)).collect::<Vec<_>>().join(", ")),
             };
             out.push(issue(Severity::Warning, n.t, vec![i], "flight_range", msg, Some(Fix::ClampFlight(vec![i]))));
         } else if n.has_flight() && transforms::leaves_lane(n, Some(d)) {
-            out.push(issue(Severity::Warning, n.t, vec![i], "path_lane", "Path leaves the lane", Some(Fix::ClampFlight(vec![i]))));
+            out.push(issue(Severity::Warning, n.t, vec![i], "path_lane", t!("editor.val.path_lane"), Some(Fix::ClampFlight(vec![i]))));
         }
         let ft = n.flight_time(approach);
         if n.speed.is_some() && ft < MIN_FLIGHT {
-            out.push(issue(Severity::Warning, n.t, vec![i], "speed_fast", format!("Too fast to read: {ft:.2} s in the air"), Some(Fix::ClearFlight(vec![i]))));
+            out.push(issue(Severity::Warning, n.t, vec![i], "speed_fast", t!("editor.val.speed_fast", secs = format!("{ft:.2}")), Some(Fix::ClearFlight(vec![i]))));
         }
     }
     // A later ball launched before an earlier one: they pass each other in the air.
@@ -762,7 +770,7 @@ fn check_flight(notes: &[Note], c: &Check, out: &mut Vec<Issue>) {
             }
             if notes[j].t - notes[j].flight_time(approach) < si - 0.05 {
                 reported[j] = true;
-                out.push(issue(Severity::Hint, notes[i].t, vec![i, j], "overtake", "Balls pass each other in the air", None));
+                out.push(issue(Severity::Hint, notes[i].t, vec![i, j], "overtake", t!("editor.val.overtake"), None));
             }
         }
     }
@@ -803,35 +811,35 @@ pub fn check_doc(c: &Check) -> Vec<Issue> {
     for l in &doc.layers {
         let name = layer_label(l);
         if !ids.insert(l.id.as_str()) {
-            add(Severity::Error, l.t_in, "layer_dup", format!("Two layers share the id \"{}\"", l.id));
+            add(Severity::Error, l.t_in, "layer_dup", t!("editor.val.layer_dup", id = l.id));
         }
         if l.kind == ld::LayerKind::Image {
             if l.asset.trim().is_empty() {
-                add(Severity::Warning, l.t_in, "image_none", format!("Image layer \"{name}\" has no picture"));
+                add(Severity::Warning, l.t_in, "image_none", t!("editor.val.image_none", name = name));
             } else if !c.song_dir.join(l.asset.trim()).is_file() {
-                add(Severity::Error, l.t_in, "image_missing", format!("Picture not found: {}", l.asset.trim()));
+                add(Severity::Error, l.t_in, "image_missing", t!("editor.val.image_missing", file = l.asset.trim()));
             }
         }
         if (c.duration > 0.0 && l.t_in >= c.duration) || (l.t_out >= 0.0 && l.t_out <= l.t_in) {
-            add(Severity::Hint, l.t_in, "layer_time", format!("Layer \"{name}\" is never shown"));
+            add(Severity::Hint, l.t_in, "layer_time", t!("editor.val.layer_time", name = name));
         }
     }
 
     // Tracks: keys inside the song, modulators that exist.
     let mod_ids: HashSet<&str> = doc.modulators.iter().map(|m| m.id.as_str()).collect();
     let mut used: HashSet<&str> = HashSet::new();
-    let mut tracks: Vec<(String, &ld::Props)> = vec![("Camera".into(), &doc.camera), ("Lane".into(), &doc.lane), ("Stage".into(), &doc.stage), ("Post".into(), &doc.post)];
+    let mut tracks: Vec<(String, &ld::Props)> = vec![(t!("editor.scene.camera").into(), &doc.camera), (t!("editor.scene.lane").into(), &doc.lane), (t!("editor.scene.stage").into(), &doc.stage), (t!("editor.scene.post").into(), &doc.post)];
     tracks.extend(doc.layers.iter().map(|l| (layer_label(l), &l.props)));
     for (target, props) in tracks {
         for (prop, tr) in props {
             for m in &tr.mods {
                 used.insert(m.id.as_str());
                 if !mod_ids.contains(m.id.as_str()) {
-                    add(Severity::Warning, 0.0, "mod_missing", format!("{target} {prop} uses a missing modulator \"{}\"", m.id));
+                    add(Severity::Warning, 0.0, "mod_missing", t!("editor.val.mod_missing", target = target, prop = super::panels::prop_label(prop), id = m.id));
                 }
             }
             if let Some(k) = tr.keys.iter().find(|k| !in_song(k.t)) {
-                add(Severity::Warning, k.t.min(c.duration.max(0.0)), "key_range", format!("Key outside the song: {target} {prop} at {:.2} s", k.t));
+                add(Severity::Warning, k.t.min(c.duration.max(0.0)), "key_range", t!("editor.val.key_range", target = target, prop = super::panels::prop_label(prop), secs = format!("{:.2}", k.t)));
             }
         }
     }
@@ -840,9 +848,9 @@ pub fn check_doc(c: &Check) -> Vec<Issue> {
     let mut seen = HashSet::new();
     for m in &doc.modulators {
         if !seen.insert(m.id.as_str()) {
-            add(Severity::Warning, 0.0, "mod_dup", format!("Two modulators named \"{}\"", m.id));
+            add(Severity::Warning, 0.0, "mod_dup", t!("editor.val.mod_dup", id = m.id));
         } else if !used.contains(m.id.as_str()) {
-            add(Severity::Hint, 0.0, "mod_unused", format!("Modulator \"{}\" isn't used", m.id));
+            add(Severity::Hint, 0.0, "mod_unused", t!("editor.val.mod_unused", id = m.id));
         }
     }
 
@@ -854,34 +862,34 @@ pub fn check_doc(c: &Check) -> Vec<Issue> {
         };
         if let ld::When::Time(t) = tr.when {
             if !in_song(t) {
-                add(Severity::Warning, t.min(c.duration.max(0.0)), "trigger_time", format!("Trigger at {t:.2} s is outside the song"));
+                add(Severity::Warning, t.min(c.duration.max(0.0)), "trigger_time", t!("editor.val.trigger_time", secs = format!("{t:.2}")));
             }
         }
         if let ld::When::Section(name) = &tr.when {
             let name = name.trim();
             if name != "*" && !c.show.parts.iter().any(|p| format!("{:?}", p.section).eq_ignore_ascii_case(name)) {
-                add(Severity::Hint, t, "trigger_section", format!("No \"{name}\" section in the show: the trigger never fires"));
+                add(Severity::Hint, t, "trigger_section", t!("editor.val.trigger_section", name = name));
             }
         }
         for d in &tr.difficulties {
             if !Difficulty::WITH_ULTRA.iter().any(|x| x.name().eq_ignore_ascii_case(d.trim())) {
-                add(Severity::Warning, t, "trigger_diff", format!("Unknown difficulty \"{d}\" in a trigger"));
+                add(Severity::Warning, t, "trigger_diff", t!("editor.val.trigger_diff", diff = d));
             }
         }
         match &tr.then {
             ld::Action::Fx { fx, .. } => {
                 if serde_json::from_value::<Fx>(serde_json::Value::String(fx.trim().to_ascii_lowercase())).is_err() {
-                    add(Severity::Warning, t, "trigger_fx", format!("Unknown effect \"{fx}\""));
+                    add(Severity::Warning, t, "trigger_fx", t!("editor.val.trigger_fx", fx = fx));
                 }
             }
             ld::Action::Burst { layer, .. } => match doc.layer(layer) {
-                None => add(Severity::Error, t, "trigger_layer", format!("Trigger bursts a missing layer \"{layer}\"")),
-                Some(l) if l.kind != ld::LayerKind::Particles => add(Severity::Warning, t, "trigger_kind", format!("Burst needs a particles layer (\"{}\" isn't one)", layer_label(l))),
+                None => add(Severity::Error, t, "trigger_layer", t!("editor.val.burst_missing", layer = layer)),
+                Some(l) if l.kind != ld::LayerKind::Particles => add(Severity::Warning, t, "trigger_kind", t!("editor.val.burst_kind", layer = layer_label(l))),
                 _ => {}
             },
             ld::Action::Pulse { target, prop, .. } => match target_specs(doc, target) {
-                None => add(Severity::Error, t, "trigger_layer", format!("Trigger pulses a missing layer \"{target}\"")),
-                Some(specs) if !specs.iter().any(|s| s.0 == prop) => add(Severity::Warning, t, "trigger_prop", format!("Trigger pulses \"{prop}\", which {target} doesn't have")),
+                None => add(Severity::Error, t, "trigger_layer", t!("editor.val.pulse_missing", layer = target)),
+                Some(specs) if !specs.iter().any(|s| s.0 == prop) => add(Severity::Warning, t, "trigger_prop", t!("editor.val.pulse_prop", prop = prop, target = target)),
                 _ => {}
             },
             ld::Action::CameraKick { .. } | ld::Action::Flip { .. } => {}
@@ -1255,7 +1263,7 @@ mod tests {
         let r: Vec<_> = is.iter().filter(|i| i.code == "flight_range").collect();
         assert_eq!(r.len(), 2);
         assert_eq!(r[0].message, "Speed out of range (0.4 to 3)");
-        assert_eq!(r[1].message, "Path settings out of range: bank, arc");
+        assert_eq!(r[1].message, "Path settings out of range: Wall bounce, Lob height");
         // 0.96 s / 3 = 0.32 s in the air.
         assert!(is.iter().any(|i| i.code == "speed_fast" && i.notes == vec![8]));
         // The 3x ball at 4.0 launches after the plain one landing at 4.5: they pass in the air.
@@ -1359,8 +1367,8 @@ mod tests {
         assert!(has("image_none", "empty"));
         assert!(has("layer_dup", "bg"));
         assert!(has("layer_time", "bg"));
-        assert!(has("key_range", "Camera zoom at -1.00"));
-        assert!(has("key_range", "Sparks glow at 500.00"));
+        assert!(has("key_range", "Camera Zoom at -1.00"));
+        assert!(has("key_range", "Sparks Glow at 500.00"));
         assert!(has("mod_missing", "ghost"));
         assert!(has("mod_unused", "idle"));
         assert!(!is.iter().any(|i| i.code == "mod_unused" && i.message.contains("kick")));

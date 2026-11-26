@@ -173,7 +173,7 @@ impl Studio {
     pub(super) fn run_cmd(&mut self, ctx: &mut Ctx, id: &str) {
         if let Some(c) = self.cmds.iter().find(|c| c.id == id).copied() {
             if (c.enabled)(self) {
-                self.p.name_next(c.label);
+                self.p.name_next(c.text());
                 (c.run)(self, ctx);
             }
         }
@@ -214,7 +214,7 @@ impl Studio {
         let step = self.p.beat_len() / self.snap_div() as f64 * if shift { 4.0 } else { 1.0 };
         let sel = self.sel_notes();
         if !sel.is_empty() {
-            self.p.checkpoint_named("Nudge");
+            self.p.checkpoint_named(t!("editor.hist.nudge"));
             let dt = if left { -step } else if right { step } else { 0.0 };
             let dx = if up { 0.05 } else if down { -0.05 } else { 0.0 } * if shift { 4.0 } else { 1.0 };
             for &j in &sel {
@@ -375,18 +375,18 @@ impl Studio {
 
     pub(super) fn save(&mut self, ctx: &mut Ctx) {
         match self.p.save() {
-            Ok(w) if w.is_empty() => self.say("Nothing to save", TEXT_DIM),
+            Ok(w) if w.is_empty() => self.say(t!("editor.toast.nothing_to_save"), TEXT_DIM),
             Ok(w) => {
                 if let Some(e) = ctx.lib.find_mut(&self.p.entry.id) {
                     e.meta = self.p.entry.meta.clone();
                     e.refresh_charts();
                 }
-                self.say(format!("Saved: {}", w.join(", ")), MINT);
+                self.say(t!("editor.toast.saved", list = w.join(", ")), MINT);
                 ctx.play(Sfx::UiSelect);
                 let _ = std::fs::remove_file(autosave_path(&self.p.entry.id));
             }
             Err(e) => {
-                self.say(format!("Save failed: {e}"), CORAL);
+                self.say(t!("editor.toast.save_failed", error = e), CORAL);
                 ctx.play(Sfx::UiError);
             }
         }
@@ -396,7 +396,7 @@ impl Studio {
     pub(super) fn revert(&mut self) {
         self.p.revert();
         self.sel = Sel::None;
-        self.say("Reverted to the saved level (Ctrl+Z brings your changes back)", AMBER);
+        self.say(t!("editor.toast.reverted"), AMBER);
     }
 
     fn show_folder(&self) {
@@ -451,15 +451,15 @@ impl Studio {
             self.save(ctx);
         }
         let Some(key) = crate::level::keyring().0.first() else {
-            self.say("This build has no level key (TOKI_LEVEL_KEYS)", CORAL);
+            self.say(t!("editor.toast.no_level_key"), CORAL);
             return;
         };
         let dir = self.p.entry.dir.clone();
         let out = dir.with_extension(toki_level::EXT);
         let created = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         match toki_level::pack_folder(&dir, &self.p.entry.id, key, "toki studio", created, &out) {
-            Ok((_, report)) => self.say(format!("Exported {} files to {}", report.included.len(), out.display()), MINT),
-            Err(e) => self.say(format!("Export failed: {e}"), CORAL),
+            Ok((_, report)) => self.say(tn!("editor.toast.exported", report.included.len(), path = out.display()), MINT),
+            Err(e) => self.say(t!("editor.toast.export_failed", error = e), CORAL),
         }
     }
 
@@ -468,8 +468,8 @@ impl Studio {
     pub(super) fn undo(&mut self) {
         let keep = self.selected_values();
         match self.p.undo() {
-            Some(l) => self.say(format!("Undo: {l}"), TEXT_DIM),
-            None => self.say("Nothing to undo", TEXT_DIM),
+            Some(l) => self.say(t!("editor.toast.undo", step = l), TEXT_DIM),
+            None => self.say(t!("editor.toast.nothing_to_undo"), TEXT_DIM),
         }
         self.reselect(keep);
         self.fix_selection();
@@ -478,8 +478,8 @@ impl Studio {
     pub(super) fn redo(&mut self) {
         let keep = self.selected_values();
         match self.p.redo() {
-            Some(l) => self.say(format!("Redo: {l}"), TEXT_DIM),
-            None => self.say("Nothing to redo", TEXT_DIM),
+            Some(l) => self.say(t!("editor.toast.redo", step = l), TEXT_DIM),
+            None => self.say(t!("editor.toast.nothing_to_redo"), TEXT_DIM),
         }
         self.reselect(keep);
         self.fix_selection();
@@ -522,7 +522,7 @@ impl Studio {
     fn copy(&mut self) {
         let sel = self.sel_notes();
         self.clip = sel.iter().filter_map(|&i| self.notes().get(i).cloned()).collect();
-        self.say(format!("Copied {} ball{}", self.clip.len(), if self.clip.len() == 1 { "" } else { "s" }), TEXT_DIM);
+        self.say(tn!("editor.toast.copied", self.clip.len()), TEXT_DIM);
     }
 
     fn cut(&mut self) {
@@ -664,7 +664,7 @@ impl Studio {
         if sel.is_empty() {
             return;
         }
-        self.p.checkpoint_named("Change ball kind");
+        self.p.checkpoint_named(t!("editor.hist.ball_kind"));
         let beat = self.p.beat_len();
         for j in sel {
             if let Some(n) = self.notes_mut().get_mut(j) {
@@ -691,35 +691,35 @@ impl Studio {
     pub(super) fn generate(&mut self) {
         if self.confirm <= 0.0 && !self.notes().is_empty() {
             self.confirm = 3.0;
-            self.say("Run Generate again within 3 s to replace this chart", AMBER);
+            self.say(t!("editor.toast.generate_again"), AMBER);
             return;
         }
         self.confirm = 0.0;
-        self.p.checkpoint_named("Generate chart");
+        self.p.checkpoint_named(t!("editor.hist.generate"));
         let c = crate::chart::generate(&self.p.song.analysis, self.p.level.bpm, self.p.level.offset, self.diff, &self.p.entry.id);
         *self.notes_mut() = c.notes;
         self.sel = Sel::None;
-        self.say(format!("Generated {} balls. Ctrl+Z undoes it", self.notes().len()), MINT);
+        self.say(tn!("editor.toast.generated", self.notes().len()), MINT);
     }
 
     fn clear_chart(&mut self) {
         if self.confirm <= 0.0 && !self.notes().is_empty() {
             self.confirm = 3.0;
-            self.say("Run Clear again within 3 s to remove every ball of this difficulty", AMBER);
+            self.say(t!("editor.toast.clear_again"), AMBER);
             return;
         }
         self.confirm = 0.0;
-        self.p.checkpoint_named("Clear chart");
+        self.p.checkpoint_named(t!("editor.hist.clear_chart"));
         self.notes_mut().clear();
         self.sel = Sel::None;
     }
 
     fn copy_chart_to(&mut self, d: Difficulty) {
-        self.p.checkpoint_named("Copy chart");
+        self.p.checkpoint_named(t!("editor.hist.copy_chart"));
         let notes = self.notes().clone();
         self.p.level.notes[d.index()] = notes;
         self.p.level.has[d.index()] = true;
-        self.say(format!("Copied to {}", d.name()), MINT);
+        self.say(t!("editor.toast.copied_to", diff = d.name()), MINT);
     }
 
     // ------------------------------------------------------------ animation
@@ -729,13 +729,13 @@ impl Studio {
         let target = match &self.sel {
             Sel::Target(t) | Sel::Key { target: t, .. } => t.clone(),
             _ => {
-                self.say("Select a layer or the camera first", AMBER);
+                self.say(t!("editor.toast.select_target_first"), AMBER);
                 return;
             }
         };
         let specs = panels::specs_for(&self.p, &target);
         let t = self.t;
-        self.p.checkpoint_named("Key all props");
+        self.p.checkpoint_named(t!("editor.hist.key_all"));
         if let Some(props) = panels::props_mut(&mut self.p, &target) {
             for (name, def, _, _) in specs {
                 let tr = props.entry(name.to_string()).or_insert_with(|| Track::constant(def));
@@ -743,17 +743,17 @@ impl Studio {
                 tr.set_key(t, v, toki_level::doc::Ease::OutCubic, 1e-3);
             }
         }
-        self.say("Keyed every prop at the playhead", TEXT_DIM);
+        self.say(t!("editor.toast.keyed_all"), TEXT_DIM);
     }
 
     pub(super) fn add_layer(&mut self, kind: LayerKind) {
-        self.p.checkpoint_named("Add layer");
+        self.p.checkpoint_named(t!("editor.hist.add_layer"));
         let id = self.p.level.doc.new_id();
         let count = self.p.level.doc.layers.iter().filter(|l| l.kind == kind).count() + 1;
         let mut l = Layer { id: id.clone(), name: format!("{} {count}", panels::kind_name(kind)), kind, ..Layer::default() };
         match kind {
             LayerKind::Text => {
-                l.text = "TEXT".into();
+                l.text = t!("editor.layer.default_text").into();
                 l.asset = "hero-bold".into();
             }
             LayerKind::Shape(ShapeKind::Line) => {
@@ -775,7 +775,7 @@ impl Studio {
     }
 
     fn add_modulator(&mut self) {
-        self.p.checkpoint_named("Add modulator");
+        self.p.checkpoint_named(t!("editor.hist.add_mod"));
         let id = (1..).map(|i| format!("m{i}")).find(|id| !self.p.level.doc.modulators.iter().any(|m| m.id == *id)).unwrap_or_default();
         self.p.level.doc.modulators.push(Modulator { id, source: Source::Kick, attack: 0.0, decay: 0.25 });
         self.sel = Sel::Modulator(self.p.level.doc.modulators.len() - 1);
@@ -783,7 +783,7 @@ impl Studio {
     }
 
     fn add_trigger(&mut self) {
-        self.p.checkpoint_named("Add trigger");
+        self.p.checkpoint_named(t!("editor.hist.add_trigger"));
         self.p.level.doc.triggers.push(Trigger { when: When::Kick, then: Action::CameraKick { shake: 6.0, zoom: 0.03 }, from: None, until: None, difficulties: Vec::new() });
         self.sel = Sel::Trigger(self.p.level.doc.triggers.len() - 1);
         self.right_tab = 0;
@@ -831,7 +831,7 @@ impl Studio {
         if self.markers.iter().any(|m| (m.t - t).abs() < 1e-3) {
             return;
         }
-        let name = format!("Marker {}", self.markers.len() + 1);
+        let name = t!("editor.marker.default", n = self.markers.len() + 1);
         self.markers.push(Marker { t, name });
         self.markers.sort_by(|a, b| a.t.total_cmp(&b.t));
         let i = self.markers.iter().position(|m| (m.t - t).abs() < 1e-3).unwrap_or(0);
@@ -855,11 +855,11 @@ impl Studio {
         if self.taps.len() >= 4 {
             let span = self.taps[self.taps.len() - 1] - self.taps[0];
             let bpm = 60.0 * (self.taps.len() - 1) as f64 / span;
-            self.p.checkpoint_named("Tap tempo");
+            self.p.checkpoint_named(t!("editor.hist.tap_tempo"));
             self.p.level.bpm = (bpm * 10.0).round() / 10.0;
-            self.say(format!("Tap tempo: {bpm:.1} BPM"), TEXT_DIM);
+            self.say(t!("editor.toast.tap_bpm", bpm = format!("{bpm:.1}")), TEXT_DIM);
         } else {
-            self.say(format!("Tap {} more time{}", 4 - self.taps.len(), if self.taps.len() == 3 { "" } else { "s" }), TEXT_DIM);
+            self.say(tn!("editor.toast.tap_more", 4 - self.taps.len()), TEXT_DIM);
         }
     }
 
@@ -871,10 +871,10 @@ impl Studio {
             let path = autosave_path(&self.p.entry.id);
             if yes {
                 if let Some(level) = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<project::Level>(&s).ok()) {
-                    self.p.checkpoint_named("Restore autosave");
+                    self.p.checkpoint_named(t!("editor.hist.restore_autosave"));
                     self.p.level = level;
                     self.fix_selection();
-                    self.say("Restored the autosave. Save to keep it", MINT);
+                    self.say(t!("editor.toast.restored"), MINT);
                 }
             }
             let _ = std::fs::remove_file(path);
@@ -931,7 +931,7 @@ impl Studio {
             self.tl.t0 = self.t - 3.0;
         }
         if let Some(e) = self.p.doc_error.clone() {
-            self.say(format!("level.json couldn't be read ({e}); it was kept as level.json.broken"), CORAL);
+            self.say(t!("editor.toast.doc_broken", error = e), CORAL);
         }
         let path = autosave_path(&self.p.entry.id);
         if !check_autosave {
@@ -939,7 +939,7 @@ impl Studio {
         }
         if let Some(level) = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<project::Level>(&s).ok()) {
             if level != *self.p.saved() {
-                self.kit.confirm(crate::ui::id("restore"), "Restore unsaved work?", "The Studio kept an autosave of this level with changes that were never saved. Restore it?", "Restore", "Discard", false);
+                self.kit.confirm(crate::ui::id("restore"), t!("editor.restore.title"), t!("editor.restore.body"), t!("editor.restore.ok"), t!("editor.restore.discard"), false);
             } else {
                 let _ = std::fs::remove_file(path);
             }

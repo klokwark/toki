@@ -582,7 +582,7 @@ impl Kit {
             }
         }
         if over && !typing {
-            self.tip(id, f, "Drag to change · Shift fine · double-click to type · right-click resets", "");
+            self.tip(id, f, t!("editor.kit.number_tip"), "");
         }
         user && (*v - old).abs() > 1e-9
     }
@@ -1153,7 +1153,7 @@ impl Kit {
                     draw::aa_disc(h, 5.0, if matches!(*ease, Ease::Bezier(_)) { WHITE } else { TEXT_FAINT });
                     draw::aa_ring(h, 6.5, 1.0, acc);
                 }
-                draw::text_t(g, F::Ui, "Drag the handles for a custom curve", br.x + br.w / 2.0, br.y + br.h + 10.0, 11.0, 0.0, TEXT_FAINT, Align::Center);
+                draw::text_t(g, F::Ui, t!("editor.kit.bezier_hint"), br.x + br.w / 2.0, br.y + br.h + 10.0, 11.0, 0.0, TEXT_FAINT, Align::Center);
                 self.pop_ease = Some((*id, *ease));
             }
         }
@@ -1356,7 +1356,7 @@ pub fn curve(r: Rect, e: Ease, col: Color, th: f32) {
 
 pub fn ease_label(e: Ease) -> String {
     match e {
-        Ease::Bezier(_) => "Custom curve".into(),
+        Ease::Bezier(_) => t!("editor.kit.custom_curve").into(),
         e => {
             let n = e.name();
             let mut s = String::new();

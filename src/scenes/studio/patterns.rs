@@ -23,6 +23,7 @@ pub enum Pattern {
     RandomWalk,
 }
 
+/// The patterns with English names (ids); the UI shows `name()`.
 pub const PATTERNS: [(Pattern, &str); 9] = [
     (Pattern::Stream, "Stream"),
     (Pattern::StairsUp, "Stairs up"),
@@ -36,21 +37,32 @@ pub const PATTERNS: [(Pattern, &str); 9] = [
 ];
 
 impl Pattern {
+    /// The name in the player's language.
     pub fn name(self) -> &'static str {
-        PATTERNS.iter().find(|p| p.0 == self).map(|p| p.1).unwrap_or("")
+        match self {
+            Pattern::Stream => t!("editor.pattern.stream"),
+            Pattern::StairsUp => t!("editor.pattern.stairs_up"),
+            Pattern::StairsDown => t!("editor.pattern.stairs_down"),
+            Pattern::Zigzag => t!("editor.pattern.zigzag"),
+            Pattern::Triangle => t!("editor.pattern.triangle"),
+            Pattern::Jumps => t!("editor.pattern.jumps"),
+            Pattern::Burst => t!("editor.pattern.burst"),
+            Pattern::Spiral => t!("editor.pattern.spiral"),
+            Pattern::RandomWalk => t!("editor.pattern.random_walk"),
+        }
     }
     /// One line for a tooltip.
     pub fn hint(self) -> &'static str {
         match self {
-            Pattern::Stream => "A steady run, swaying gently across the width",
-            Pattern::StairsUp => "Steps left to right, four at a time",
-            Pattern::StairsDown => "Steps right to left, four at a time",
-            Pattern::Zigzag => "Side to side around the centre",
-            Pattern::Triangle => "Left, middle, right, middle, …",
-            Pattern::Jumps => "Across the middle of the lane, side to side",
-            Pattern::Burst => "Fans out from the centre",
-            Pattern::Spiral => "Circles out from the centre, wider each turn",
-            Pattern::RandomWalk => "Small random steps (seeded)",
+            Pattern::Stream => t!("editor.pattern.stream_hint"),
+            Pattern::StairsUp => t!("editor.pattern.stairs_up_hint"),
+            Pattern::StairsDown => t!("editor.pattern.stairs_down_hint"),
+            Pattern::Zigzag => t!("editor.pattern.zigzag_hint"),
+            Pattern::Triangle => t!("editor.pattern.triangle_hint"),
+            Pattern::Jumps => t!("editor.pattern.jumps_hint"),
+            Pattern::Burst => t!("editor.pattern.burst_hint"),
+            Pattern::Spiral => t!("editor.pattern.spiral_hint"),
+            Pattern::RandomWalk => t!("editor.pattern.random_walk_hint"),
         }
     }
 }

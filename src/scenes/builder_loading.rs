@@ -37,14 +37,14 @@ impl Step {
 
     fn label(self) -> &'static str {
         match self {
-            Step::Index => "Indexing the library",
-            Step::Charts => "Reading charts",
-            Step::Covers => "Loading cover art",
-            Step::Waveforms => "Preparing waveforms",
-            Step::Whisper => "Loading the Whisper model",
-            Step::Audio => "Warming up the audio engine",
-            Step::Autosaves => "Restoring autosaves",
-            Step::Explorer => "Opening the song explorer",
+            Step::Index => t!("editor.load.index"),
+            Step::Charts => t!("editor.load.charts"),
+            Step::Covers => t!("editor.load.covers"),
+            Step::Waveforms => t!("editor.load.waveforms"),
+            Step::Whisper => t!("editor.load.whisper"),
+            Step::Audio => t!("editor.load.audio"),
+            Step::Autosaves => t!("editor.load.autosaves"),
+            Step::Explorer => t!("editor.load.explorer"),
         }
     }
 
@@ -227,22 +227,22 @@ impl BuilderLoading {
     fn done_detail(&self, ctx: &Ctx, s: Step) -> String {
         let n = self.songs.len();
         match s {
-            Step::Index if self.packages > 0 => format!("{n} songs · {} level packages", self.packages),
-            Step::Index => format!("{n} song{}", if n == 1 { "" } else { "s" }),
-            Step::Charts => format!("{} charts · {} hand-made", self.charts, self.hand),
-            Step::Covers => format!("{n} cover{}", if n == 1 { "" } else { "s" }),
-            Step::Waveforms if self.warm_done => format!("{} ready", self.warm_title),
-            Step::Waveforms => format!("{n} songs"),
-            Step::Whisper if crate::lyrics::model_bundled() => "lyric timing ready".into(),
-            Step::Whisper => "not in this build".into(),
+            Step::Index if self.packages > 0 => format!("{} · {}", tn!("editor.ex.n_songs", n), tn!("editor.load.n_packages", self.packages)),
+            Step::Index => tn!("editor.ex.n_songs", n),
+            Step::Charts => tn!("editor.load.n_charts", self.charts, hand = self.hand),
+            Step::Covers => tn!("editor.load.n_covers", n),
+            Step::Waveforms if self.warm_done => t!("editor.load.ready_title", title = self.warm_title),
+            Step::Waveforms => tn!("editor.ex.n_songs", n),
+            Step::Whisper if crate::lyrics::model_bundled() => t!("editor.load.whisper_ready").into(),
+            Step::Whisper => t!("editor.load.whisper_none").into(),
             Step::Audio => {
                 let khz = ctx.audio.out_rate as f32 / 1000.0;
                 format!("{} kHz · stereo", if khz.fract() == 0.0 { format!("{khz:.0}") } else { format!("{khz:.1}") })
             }
             Step::Autosaves => match self.autosaves.len() {
-                0 => "nothing to restore".into(),
-                1 => format!("1 found: {}", self.autosaves[0]),
-                k => format!("{k} found"),
+                0 => t!("editor.load.nothing").into(),
+                1 => t!("editor.load.found_one", name = self.autosaves[0]),
+                k => t!("editor.load.found", n = k),
             },
             Step::Explorer => String::new(),
         }
@@ -268,16 +268,16 @@ impl BuilderLoading {
                 (format!("{have} / {}", self.songs.len()), song(k).map(|x| x.title.clone()).unwrap_or_default())
             }
             Step::Waveforms => match &self.warm {
-                Some((h, _)) => (format!("{:.0}%", h.progress() * 100.0), format!("{} · decoding and analysing", self.warm_title)),
-                None => ((if self.warm_done { "ready" } else { "" }).into(), format!("{} · spectrum and beat grid", self.warm_title)),
+                Some((h, _)) => (format!("{:.0}%", h.progress() * 100.0), t!("editor.load.decoding", title = self.warm_title)),
+                None => ((if self.warm_done { t!("editor.load.ready") } else { "" }).into(), t!("editor.load.spectrum", title = self.warm_title)),
             },
-            Step::Whisper => (String::new(), if crate::lyrics::model_bundled() { "speech model for automatic lyric timing".into() } else { "lyric timing: model not bundled".into() }),
-            Step::Audio => (String::new(), format!("output {} Hz", ctx.audio.out_rate)),
+            Step::Whisper => (String::new(), if crate::lyrics::model_bundled() { t!("editor.load.whisper_model").into() } else { t!("editor.load.whisper_missing").into() }),
+            Step::Audio => (String::new(), t!("editor.load.output", hz = ctx.audio.out_rate)),
             Step::Autosaves => {
                 let k = (u * self.autosaves.len() as f32) as usize;
                 (String::new(), self.autosaves.get(k).map(|t| format!("studio-autosave · {t}")).unwrap_or_else(|| "studio-autosave".into()))
             }
-            Step::Explorer => (String::new(), "places · details · covers".into()),
+            Step::Explorer => (String::new(), t!("editor.load.explorer_line").into()),
         }
     }
 }
@@ -361,7 +361,7 @@ impl Scene for BuilderLoading {
         let w = 760.0;
         let x0 = cx - w / 2.0;
         let by = vh * 0.5;
-        let label = Step::ALL.get(cur).map(|s| format!("{}…", s.label())).unwrap_or_else(|| "Ready".into());
+        let label = Step::ALL.get(cur).map(|s| format!("{}…", s.label())).unwrap_or_else(|| t!("editor.load.done").into());
         draw::text_t(g, F::UiSemi, &label, x0, by - 22.0, 17.0, 0.02, alpha(TEXT, a), Align::Left);
         draw::text_t(g, F::UiBold, &format!("{}%", (p * 100.0).floor() as u32), x0 + w, by - 22.0, 17.0, 0.04, alpha(TEXT, a), Align::Right);
         draw_rectangle(x0, by, w, 4.0, alpha(WHITE, 0.07 * a));
@@ -383,7 +383,7 @@ impl Scene for BuilderLoading {
         let line = step.map(|s| self.live(ctx, s, u).1).unwrap_or_default();
         let line = draw::fit(g, F::Mono, &line, 12.0, 0.0, w - 140.0);
         draw::text_t(g, F::Mono, &line, x0, by + 24.0, 12.0, 0.0, alpha(TEXT_DIM, a), Align::Left);
-        let of = format!("Step {} of {}", (cur + 1).min(Step::ALL.len()), Step::ALL.len());
+        let of = t!("editor.load.step", k = (cur + 1).min(Step::ALL.len()), n = Step::ALL.len());
         draw::text_t(g, F::Ui, &of, x0 + w, by + 24.0, 12.0, 0.0, alpha(TEXT_FAINT, a), Align::Right);
 
         // The log.
@@ -423,7 +423,7 @@ impl Scene for BuilderLoading {
         }
         // Build line, like any tool's splash.
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-        let foot = format!("toki {} · {} · {threads} threads", env!("CARGO_PKG_VERSION"), std::env::consts::OS);
+        let foot = format!("toki {} · {} · {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, tn!("editor.load.threads", threads));
         draw::text_t(g, F::Mono, &foot, 28.0, vh - 28.0, 11.0, 0.0, alpha(TEXT_FAINT, a), Align::Left);
         draw::text_t(g, F::Mono, "tokigame.com", vw - 28.0, vh - 28.0, 11.0, 0.0, alpha(TEXT_FAINT, a), Align::Right);
     }

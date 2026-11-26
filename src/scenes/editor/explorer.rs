@@ -78,6 +78,20 @@ enum Item {
     Job(usize),
 }
 
+/// An import job's stage ("ANALYZING", from song.rs) in the player's language.
+fn stage_label(s: &str) -> String {
+    match s {
+        "QUEUED" => t!("editor.ex.stage_queued").into(),
+        "DECODING" => t!("editor.ex.stage_decoding").into(),
+        "ANALYZING" => t!("editor.ex.stage_analyzing").into(),
+        "CHARTING" => t!("editor.ex.stage_charting").into(),
+        "DONE" => t!("editor.ex.stage_done").into(),
+        "FAILED" => t!("editor.ex.stage_failed").into(),
+        "CHECKING" => t!("editor.ex.stage_checking").into(),
+        s => s.to_string(),
+    }
+}
+
 pub(super) fn fmt_bpm(b: f64) -> String {
     if (b - b.round()).abs() < 0.01 {
         format!("{b:.0}")
@@ -208,7 +222,7 @@ impl EditorHub {
     fn open_context_menu(&mut self, ctx: &Ctx, at: Vec2, it: Option<Item>) {
         let items = match it {
             Some(Item::Song(i)) => self.song_menu(ctx, i),
-            Some(Item::Folder(g, _)) => vec![MenuItem::new(M_OPEN, format!("Open {}", Place::Genre(g).name())).icon(Icon::Folder).keys("Enter")],
+            Some(Item::Folder(g, _)) => vec![MenuItem::new(M_OPEN, t!("editor.ex.open_folder", name = Place::Genre(g).name())).icon(Icon::Folder).keys("Enter")],
             _ => self.list_menu(),
         };
         self.kit.open_menu(uid(MENU_ID), at, items);
@@ -223,39 +237,39 @@ impl EditorHub {
             .enumerate()
             .map(|(d, dd)| {
                 let state = match f.map(|f| f.charts[d]) {
-                    Some(Chart::Hand) => "hand-made",
-                    Some(Chart::Auto) => "auto",
-                    _ => "new",
+                    Some(Chart::Hand) => t!("editor.ex.state_hand"),
+                    Some(Chart::Auto) => t!("editor.ex.state_auto"),
+                    _ => t!("editor.ex.state_new"),
                 };
-                MenuItem::new(M_EDIT + d as u32, format!("Edit {} chart", dd.name())).icon(Icon::Pen).keys(state).checked(d == self.diff).enabled(open)
+                MenuItem::new(M_EDIT + d as u32, t!("editor.ex.edit_chart", diff = dd.name())).icon(Icon::Pen).keys(state).checked(d == self.diff).enabled(open)
             })
             .collect();
-        v.push(MenuItem::new(M_REVEAL, "Show in folder").icon(Icon::Folder).enabled(open).sep());
+        v.push(MenuItem::new(M_REVEAL, t!("editor.ex.reveal")).icon(Icon::Folder).enabled(open).sep());
         let video = f.is_some_and(|f| f.video);
-        v.push(MenuItem::new(M_VIDEO, if video { "Change background video…" } else { "Set background video…" }).icon(Icon::Image).enabled(open));
+        v.push(MenuItem::new(M_VIDEO, if video { t!("editor.ex.video_change") } else { t!("editor.ex.video_set") }).icon(Icon::Image).enabled(open));
         if video {
-            v.push(MenuItem::new(M_VIDEO_CLEAR, "Remove background video").icon(Icon::Trash).enabled(open));
+            v.push(MenuItem::new(M_VIDEO_CLEAR, t!("editor.ex.video_remove")).icon(Icon::Trash).enabled(open));
         }
         let published = f.is_some_and(|f| f.published);
         let busy = self.online.job.is_some() || self.online.unpublish_job.is_some();
-        v.push(MenuItem::new(M_PUBLISH, if published { "Update online…" } else { "Publish…" }).icon(Icon::Export).enabled(open && !busy).sep());
+        v.push(MenuItem::new(M_PUBLISH, if published { t!("editor.ex.update_online") } else { t!("editor.ex.publish") }).icon(Icon::Export).enabled(open && !busy).sep());
         if published {
-            v.push(MenuItem::new(M_UNPUBLISH, "Unpublish").icon(Icon::Close).enabled(!busy));
+            v.push(MenuItem::new(M_UNPUBLISH, t!("editor.ex.unpublish")).icon(Icon::Close).enabled(!busy));
         }
-        v.push(MenuItem::new(M_MAPS, "My maps").icon(Icon::Layers));
+        v.push(MenuItem::new(M_MAPS, t!("editor.ex.my_maps")).icon(Icon::Layers));
         let tags = !Self::tags_locked(ctx, e);
-        v.push(MenuItem::new(M_GENRE, "Genre…").icon(Icon::Text).keys("Ctrl+G").enabled(tags).sep());
-        v.push(MenuItem::new(M_MOODS, "Moods…").icon(Icon::Palette).keys("Ctrl+M").enabled(tags));
+        v.push(MenuItem::new(M_GENRE, t!("editor.ex.genre")).icon(Icon::Text).keys("Ctrl+G").enabled(tags).sep());
+        v.push(MenuItem::new(M_MOODS, t!("editor.ex.moods")).icon(Icon::Palette).keys("Ctrl+M").enabled(tags));
         v
     }
 
     fn list_menu(&self) -> Vec<MenuItem> {
         vec![
-            MenuItem::new(M_IMPORT, "Import audio file…").icon(Icon::Plus),
-            MenuItem::new(M_FOLDER, "Open songs folder").icon(Icon::Folder),
-            MenuItem::new(M_DETAILS, "Details").icon(Icon::Menu).keys("Ctrl+1").checked(self.view == View::Details).sep(),
-            MenuItem::new(M_ICONS, "Large icons").icon(Icon::Grid).keys("Ctrl+2").checked(self.view == View::Icons),
-            MenuItem::new(M_REFRESH, "Refresh").icon(Icon::Loop).keys("F5").sep(),
+            MenuItem::new(M_IMPORT, t!("editor.ex.import")).icon(Icon::Plus),
+            MenuItem::new(M_FOLDER, t!("editor.ex.songs_folder")).icon(Icon::Folder),
+            MenuItem::new(M_DETAILS, t!("editor.ex.details")).icon(Icon::Menu).keys("Ctrl+1").checked(self.view == View::Details).sep(),
+            MenuItem::new(M_ICONS, t!("editor.ex.icons")).icon(Icon::Grid).keys("Ctrl+2").checked(self.view == View::Icons),
+            MenuItem::new(M_REFRESH, t!("editor.ex.refresh")).icon(Icon::Loop).keys("F5").sep(),
         ]
     }
 
@@ -329,10 +343,10 @@ impl EditorHub {
         let over = ctx.ui.hover(back);
         if over {
             draw_rectangle(back.x, back.y, back.w, back.h, PANEL_HI);
-            self.kit.tip(uid("ex_menu"), back, "Back to the main menu", "Esc");
+            self.kit.tip(uid("ex_menu"), back, t!("editor.ex.back_menu_tip"), "Esc");
         }
         icons::draw(Icon::Left, vec2(back.x + 14.0, cy), 13.0, if over { TEXT } else { TEXT_DIM });
-        draw::text_t(g, F::UiSemi, "Main menu", back.x + 28.0, cy + 1.0, 14.0, 0.02, if over { WHITE } else { TEXT_DIM }, Align::Left);
+        draw::text_t(g, F::UiSemi, t!("editor.ex.main_menu"), back.x + 28.0, cy + 1.0, 14.0, 0.02, if over { WHITE } else { TEXT_DIM }, Align::Left);
         kit::keys_text(g, "Esc", back.x + back.w - 10.0, cy + 1.0, TEXT_FAINT);
         if over && ctx.ui.pressed && !ctx.ui.consumed {
             ctx.ui.consumed = true;
@@ -340,9 +354,9 @@ impl EditorHub {
             self.back = true;
         }
         let (label, col) = match ctx.account.status {
-            Status::Online => (format!("tokigame.com · {}", ctx.account.user.as_ref().map(|u| u.username.as_str()).unwrap_or("signed in")), MINT),
-            Status::Offline => ("tokigame.com · offline".to_string(), AMBER),
-            _ => ("tokigame.com · not logged in".to_string(), TEXT_FAINT),
+            Status::Online => (format!("tokigame.com · {}", ctx.account.user.as_ref().map(|u| u.username.as_str()).unwrap_or(t!("editor.ex.signed_in"))), MINT),
+            Status::Offline => (format!("tokigame.com · {}", t!("editor.ex.offline")), AMBER),
+            _ => (format!("tokigame.com · {}", t!("editor.ex.logged_out")), TEXT_FAINT),
         };
         let x = back.x - 20.0;
         let w = draw::measure(g, F::Ui, &label, 13.0, 0.0);
@@ -360,34 +374,34 @@ impl EditorHub {
         let (can_back, can_fwd, up) = (self.at > 0, self.at + 1 < self.nav.len(), place.parent());
         let ui = &mut ctx.ui;
         let g = &ctx.gfx;
-        if self.kit.icon_button(ui, g, "ex_back", Rect::new(x, by, b, b), Icon::Left, "Back", "Alt+←", false, can_back) {
+        if self.kit.icon_button(ui, g, "ex_back", Rect::new(x, by, b, b), Icon::Left, t!("editor.ex.back"), "Alt+←", false, can_back) {
             self.acts.push(Act::Back);
         }
         x += b + 2.0;
-        if self.kit.icon_button(ui, g, "ex_fwd", Rect::new(x, by, b, b), Icon::Right, "Forward", "Alt+→", false, can_fwd) {
+        if self.kit.icon_button(ui, g, "ex_fwd", Rect::new(x, by, b, b), Icon::Right, t!("editor.ex.forward"), "Alt+→", false, can_fwd) {
             self.acts.push(Act::Forward);
         }
         x += b + 2.0;
-        let up_tip = up.as_ref().map(|p| format!("Up to {}", p.name())).unwrap_or_else(|| "Up".into());
+        let up_tip = up.as_ref().map(|p| t!("editor.ex.up_to", name = p.name())).unwrap_or_else(|| t!("editor.ex.up").into());
         if self.kit.icon_button(ui, g, "ex_up", Rect::new(x, by, b, b), Icon::Up, &up_tip, "Alt+↑", false, up.is_some()) {
             self.acts.push(Act::Up);
         }
         x += b + 2.0;
-        if self.kit.icon_button(ui, g, "ex_refresh", Rect::new(x, by, b, b), Icon::Loop, "Refresh", "F5", false, true) {
+        if self.kit.icon_button(ui, g, "ex_refresh", Rect::new(x, by, b, b), Icon::Loop, t!("editor.ex.refresh"), "F5", false, true) {
             self.acts.push(Act::Refresh);
         }
         x += b + 12.0;
         // Right cluster: view switch, search.
         let vx = r.x + r.w - 10.0 - b * 2.0 - 2.0;
-        if self.kit.icon_button(ui, g, "ex_details", Rect::new(vx, by, b, b), Icon::Menu, "Details", "Ctrl+1", self.view == View::Details, true) {
+        if self.kit.icon_button(ui, g, "ex_details", Rect::new(vx, by, b, b), Icon::Menu, t!("editor.ex.details"), "Ctrl+1", self.view == View::Details, true) {
             self.acts.push(Act::View(View::Details));
         }
-        if self.kit.icon_button(ui, g, "ex_icons", Rect::new(vx + b + 2.0, by, b, b), Icon::Grid, "Large icons", "Ctrl+2", self.view == View::Icons, true) {
+        if self.kit.icon_button(ui, g, "ex_icons", Rect::new(vx + b + 2.0, by, b, b), Icon::Grid, t!("editor.ex.icons"), "Ctrl+2", self.view == View::Icons, true) {
             self.acts.push(Act::View(View::Icons));
         }
         let sw = 340.0;
         let sr = Rect::new(vx - 14.0 - sw, by, sw, b);
-        let ph = format!("Search {}", place.name());
+        let ph = t!("editor.ex.search_in", place = place.name());
         if self.kit.search(ui, g, SEARCH_FIELD, sr, &mut self.query, &ph) {
             self.reveal = true;
             self.scroll = 0.0;
@@ -438,7 +452,7 @@ impl EditorHub {
         }
         if !self.query.trim().is_empty() {
             icons::draw(Icon::Right, vec2(cx + 6.0, cy), 12.0, TEXT_FAINT);
-            let q = draw::fit(g, F::UiSemi, &format!("Search for “{}”", self.query.trim()), 14.0, 0.02, ar.x + ar.w - cx - 30.0);
+            let q = draw::fit(g, F::UiSemi, &t!("editor.ex.search_for", query = self.query.trim()), 14.0, 0.02, ar.x + ar.w - cx - 30.0);
             draw::text_t(g, F::UiSemi, &q, cx + 19.0, cy + 1.0, 14.0, 0.02, ctx.stage.accent, Align::Left);
         }
     }
@@ -452,19 +466,19 @@ impl EditorHub {
         let count = |p: &Place| self.index.iter().filter(|f| f.in_place(p)).count();
         let genres = places::genres(&self.index);
         // (header, [(place, indent, count)])
-        let mut rows: Vec<(Option<&str>, Option<(Place, f32, usize)>)> = vec![(Some("LIBRARY"), None)];
+        let mut rows: Vec<(Option<&str>, Option<(Place, f32, usize)>)> = vec![(Some(t!("editor.ex.tree_library")), None)];
         rows.push((None, Some((Place::Library, 0.0, count(&Place::Library)))));
         for p in [Place::Studio, Place::Mine, Place::Player] {
             let n = count(&p);
             rows.push((None, Some((p, 1.0, n))));
         }
         rows.push((None, Some((Place::Packages, 0.0, count(&Place::Packages)))));
-        rows.push((Some("SMART FOLDERS"), None));
+        rows.push((Some(t!("editor.ex.tree_smart")), None));
         for p in [Place::HandMade, Place::Auto] {
             let n = count(&p);
             rows.push((None, Some((p, 0.0, n))));
         }
-        rows.push((Some("GENRES"), None));
+        rows.push((Some(t!("editor.ex.tree_genres")), None));
         rows.push((None, Some((Place::Genres, 0.0, genres.len()))));
         for (gname, n) in &genres {
             rows.push((None, Some((Place::Genre(gname.clone()), 1.0, *n))));
@@ -585,7 +599,7 @@ impl EditorHub {
             }
             // Folders have a name, a song count and a date.
             let label = match c {
-                Col::Artist if folders => "SONGS",
+                Col::Artist if folders => t!("editor.col.songs"),
                 Col::Bpm | Col::Length | Col::Charts if folders => "",
                 _ => c.label(),
             };
@@ -717,13 +731,13 @@ impl EditorHub {
     fn badges(f: &Facts) -> Vec<(Icon, &'static str)> {
         let mut v = Vec::new();
         if f.origin == Origin::Package {
-            v.push((Icon::Lock, "Sealed level package"));
+            v.push((Icon::Lock, t!("editor.ex.badge_sealed")));
         }
         if f.video {
-            v.push((Icon::Image, "Has a background video"));
+            v.push((Icon::Image, t!("editor.ex.badge_video")));
         }
         if f.published {
-            v.push((Icon::Link, "Published on tokigame.com"));
+            v.push((Icon::Link, t!("editor.ex.badge_published")));
         }
         v
     }
@@ -741,7 +755,7 @@ impl EditorHub {
                     let t = draw::fit(g, F::UiSemi, &place.name(), 15.0, 0.01, w - 60.0);
                     draw::text_t(g, F::UiSemi, &t, x + 46.0, cy + 1.0, 15.0, 0.01, if sel { WHITE } else { TEXT }, Align::Left);
                 }
-                Col::Artist => draw::text_t(g, F::Ui, &format!("{n} song{}", if n == 1 { "" } else { "s" }), tx, cy + 1.0, 14.0, 0.0, TEXT_DIM, align),
+                Col::Artist => draw::text_t(g, F::Ui, &tn!("editor.ex.n_songs", n), tx, cy + 1.0, 14.0, 0.0, TEXT_DIM, align),
                 Col::Modified => draw::text_t(g, F::Ui, &places::modified_label(newest, now_unix()), tx, cy + 1.0, 13.0, 0.0, TEXT_DIM, align),
                 _ => {}
             }
@@ -763,12 +777,12 @@ impl EditorHub {
         let (ax, rest) = (cols[1].1, cols.last().map(|c| c.1 + c.2).unwrap_or(r.x + r.w) - cols[1].1);
         match &job.error {
             Some(e) => {
-                draw::text_t(g, F::UiBold, "IMPORT FAILED", ax + 12.0, cy + 1.0, 11.0, 0.16, CORAL, Align::Left);
+                draw::text_t(g, F::UiBold, t!("editor.ex.import_failed"), ax + 12.0, cy + 1.0, 11.0, 0.16, CORAL, Align::Left);
                 let e = draw::fit(g, F::Ui, e, 13.0, 0.0, rest - 150.0);
                 draw::text_t(g, F::Ui, &e, ax + 140.0, cy + 1.0, 13.0, 0.0, TEXT_DIM, Align::Left);
             }
             None => {
-                let label = format!("IMPORTING · {} {:.0}%", job.stage, job.progress * 100.0);
+                let label = t!("editor.ex.importing", stage = stage_label(&job.stage), pct = format!("{:.0}", job.progress * 100.0));
                 draw::text_t(g, F::UiBold, &label, ax + 12.0, cy + 1.0, 11.0, 0.16, acc, Align::Left);
                 let bar = Rect::new(ax + 260.0, cy - 2.0, rest - 290.0, 4.0);
                 draw_rectangle(bar.x, bar.y, bar.w, bar.h, alpha(WHITE, 0.08));
@@ -841,7 +855,7 @@ impl EditorHub {
                     let g = &ctx.gfx;
                     let t = draw::fit(g, F::UiSemi, &Place::Genre(gname.clone()).name(), 15.0, 0.01, tw - 16.0);
                     draw::text_t(g, F::UiSemi, &t, tx, ty, 15.0, 0.01, if sel { WHITE } else { TEXT }, Align::Center);
-                    draw::text_t(g, F::Ui, &format!("{n} song{}", if *n == 1 { "" } else { "s" }), tx, ty + 21.0, 13.0, 0.0, TEXT_DIM, Align::Center);
+                    draw::text_t(g, F::Ui, &tn!("editor.ex.n_songs", *n), tx, ty + 21.0, 13.0, 0.0, TEXT_DIM, Align::Center);
                 }
                 Item::Job(j) => {
                     let Some(job) = ctx.lib.jobs.get(*j) else { continue };
@@ -855,7 +869,7 @@ impl EditorHub {
                     let g = &ctx.gfx;
                     let t = draw::fit(g, F::UiSemi, &job.name, 15.0, 0.01, tw - 16.0);
                     draw::text_t(g, F::UiSemi, &t, tx, ty, 15.0, 0.01, TEXT_DIM, Align::Center);
-                    let s = if failed { "IMPORT FAILED".to_string() } else { format!("{} {:.0}%", job.stage, job.progress * 100.0) };
+                    let s = if failed { t!("editor.ex.import_failed").to_string() } else { format!("{} {:.0}%", stage_label(&job.stage), job.progress * 100.0) };
                     draw::text_t(g, F::UiBold, &s, tx, ty + 21.0, 11.0, 0.16, if failed { CORAL } else { acc }, Align::Center);
                 }
             }
@@ -869,18 +883,18 @@ impl EditorHub {
         let place = self.place();
         let q = self.query.trim().to_string();
         let (icon, head, body): (Icon, String, &str) = if !q.is_empty() {
-            (Icon::Search, format!("Nothing in {} matches “{q}”", place.name()), "Search looks at titles, artists, genres, moods and folder names.")
+            (Icon::Search, t!("editor.ex.no_match", place = place.name(), query = q), t!("editor.ex.no_match_body"))
         } else {
             match place {
                 Place::Library | Place::Mine => {
-                    (Icon::Wave, "No songs of your own yet".into(), "Import an audio file (MP3, OGG, WAV, FLAC) to start a map: Toki finds the beat and makes a first chart.")
+                    (Icon::Wave, t!("editor.ex.empty_mine").into(), t!("editor.ex.empty_mine_body"))
                 }
-                Place::Studio => (Icon::Star, "No Studio songs here yet".into(), "They arrive with the game's song download."),
-                Place::Player => (Icon::Ball, "No player maps downloaded".into(), "Maps from PLAYER MAPS in song select show up here once downloaded."),
-                Place::Packages => (Icon::Lock, "No level packages".into(), "Drop a .toki file on the window to add one. Packages are sealed: their charts are made in the Toki Editor."),
-                Place::HandMade => (Icon::Pen, "No hand-made charts yet".into(), "Open a song and edit a chart: once you save it, it counts as hand-made."),
-                Place::Auto => (Icon::Wand, "Every song has a hand-made chart".into(), "Songs whose charts are all still auto-generated show up here."),
-                Place::Genres | Place::Genre(_) => (Icon::Folder, "No genres yet".into(), "Tag your own songs with a genre in the details pane (Ctrl+G)."),
+                Place::Studio => (Icon::Star, t!("editor.ex.empty_studio").into(), t!("editor.ex.empty_studio_body")),
+                Place::Player => (Icon::Ball, t!("editor.ex.empty_player").into(), t!("editor.ex.empty_player_body")),
+                Place::Packages => (Icon::Lock, t!("editor.ex.empty_packages").into(), t!("editor.ex.empty_packages_body")),
+                Place::HandMade => (Icon::Pen, t!("editor.ex.empty_hand").into(), t!("editor.ex.empty_hand_body")),
+                Place::Auto => (Icon::Wand, t!("editor.ex.empty_auto").into(), t!("editor.ex.empty_auto_body")),
+                Place::Genres | Place::Genre(_) => (Icon::Folder, t!("editor.ex.empty_genres").into(), t!("editor.ex.empty_genres_body")),
             }
         };
         let cx = r.x + r.w / 2.0;
@@ -894,10 +908,10 @@ impl EditorHub {
         }
         let br = Rect::new(cx - 130.0, cy + 96.0, 260.0, 40.0);
         if !q.is_empty() {
-            if self.kit.button(&mut ctx.ui, &ctx.gfx, "ex_clear", br, "CLEAR SEARCH", Some(Icon::Close), false, true) {
+            if self.kit.button(&mut ctx.ui, &ctx.gfx, "ex_clear", br, t!("editor.ex.clear_search"), Some(Icon::Close), false, true) {
                 self.query.clear();
             }
-        } else if matches!(place, Place::Library | Place::Mine) && self.kit.button(&mut ctx.ui, &ctx.gfx, "ex_import_empty", br, "IMPORT AUDIO FILE…", Some(Icon::Plus), true, true) {
+        } else if matches!(place, Place::Library | Place::Mine) && self.kit.button(&mut ctx.ui, &ctx.gfx, "ex_import_empty", br, t!("editor.ex.import_button"), Some(Icon::Plus), true, true) {
             self.acts.push(Act::Import);
         }
     }
@@ -911,24 +925,24 @@ impl EditorHub {
         let cy = r.y + r.h / 2.0 + 1.0;
         let place = self.place();
         let n = items.iter().filter(|i| !matches!(i, Item::Job(_))).count();
-        let what = if place.has_folders() { "folder" } else { "song" };
-        let mut parts: Vec<(String, Color)> = vec![(format!("{n} {what}{}", if n == 1 { "" } else { "s" }), TEXT_DIM)];
+        let what = if place.has_folders() { tn!("editor.ex.n_folders", n) } else { tn!("editor.ex.n_songs", n) };
+        let mut parts: Vec<(String, Color)> = vec![(what, TEXT_DIM)];
         if !self.query.trim().is_empty() {
-            parts[0].0 = format!("{n} found in {}", place.name());
+            parts[0].0 = tn!("editor.ex.found_in", n, place = place.name());
         }
         if let Some((h, id, d)) = &self.loading {
             let title = ctx.lib.find(id).map(|e| e.meta.title.clone()).unwrap_or_default();
-            parts.push((format!("Opening {title} ({}) in the Studio… {:.0}%", Difficulty::from_index(*d).name(), h.progress() * 100.0), ctx.stage.accent));
+            parts.push((t!("editor.ex.opening", title = title, diff = Difficulty::from_index(*d).name(), pct = format!("{:.0}", h.progress() * 100.0)), ctx.stage.accent));
         } else if let Some(e) = ctx.lib.songs.get(self.sel) {
             let d = Difficulty::from_index(self.diff);
             let state = match self.facts(self.sel).map(|f| f.charts[self.diff]) {
-                Some(Chart::Hand) => "hand-made",
-                Some(Chart::Auto) => "auto-generated",
-                _ => "no chart yet",
+                Some(Chart::Hand) => t!("editor.ex.state_hand"),
+                Some(Chart::Auto) => t!("editor.ex.state_auto_long"),
+                _ => t!("editor.ex.state_none"),
             };
-            parts.push((format!("Selected: {} · {} chart, {state}", e.meta.title, d.name()), TEXT));
+            parts.push((t!("editor.ex.selected_song", title = e.meta.title, diff = d.name(), state = state), TEXT));
         } else if place.has_folders() && !items.is_empty() {
-            parts.push((format!("Selected: {}", Place::Genre(self.sel_folder.clone()).name()), TEXT));
+            parts.push((t!("editor.ex.selected", name = Place::Genre(self.sel_folder.clone()).name()), TEXT));
         }
         let mut x = r.x + 12.0;
         for (i, (t, c)) in parts.iter().enumerate() {
@@ -944,27 +958,27 @@ impl EditorHub {
         let pad = crate::prompts::active();
         let hints: Vec<(&str, &str)> = if self.tree_focus {
             if pad {
-                vec![("↑ ↓", "Places"), ("TAB", "Files"), ("ESC", "Main menu")]
+                vec![("↑ ↓", t!("editor.ex.key_places")), ("TAB", t!("editor.ex.key_files")), ("ESC", t!("editor.ex.main_menu"))]
             } else {
-                vec![("↑↓", "Places"), ("Tab", "Files"), ("Esc", "Main menu")]
+                vec![("↑↓", t!("editor.ex.key_places")), ("Tab", t!("editor.ex.key_files")), ("Esc", t!("editor.ex.main_menu"))]
             }
         } else if place.has_folders() {
             if pad {
-                vec![("↑ ↓ ← →", "Select"), ("ENTER", "Open"), ("TAB", "Places"), ("ESC", "Main menu")]
+                vec![("↑ ↓ ← →", t!("editor.ex.key_select")), ("ENTER", t!("editor.ex.key_open")), ("TAB", t!("editor.ex.key_places")), ("ESC", t!("editor.ex.main_menu"))]
             } else {
-                vec![(if self.view == View::Icons { "↑↓←→" } else { "↑↓" }, "Select"), ("Enter", "Open"), ("Alt+↑", "Up"), ("Tab", "Places"), ("Esc", "Main menu")]
+                vec![(if self.view == View::Icons { "↑↓←→" } else { "↑↓" }, t!("editor.ex.key_select")), ("Enter", t!("editor.ex.key_open")), ("Alt+↑", t!("editor.ex.up")), ("Tab", t!("editor.ex.key_places")), ("Esc", t!("editor.ex.main_menu"))]
             }
         } else if pad {
-            vec![("↑ ↓ ← →", "Select"), ("Q E", "Difficulty"), ("ENTER", "Edit chart"), ("F", "Options"), ("P", "View"), ("TAB", "Places"), ("ESC", "Main menu")]
+            vec![("↑ ↓ ← →", t!("editor.ex.key_select")), ("Q E", t!("editor.ex.key_diff")), ("ENTER", t!("editor.ex.key_edit")), ("F", t!("editor.ex.key_options")), ("P", t!("editor.ex.key_view")), ("TAB", t!("editor.ex.key_places")), ("ESC", t!("editor.ex.main_menu"))]
         } else {
             let icons_view = self.view == View::Icons;
             vec![
-                (if icons_view { "↑↓←→" } else { "↑↓" }, "Select"),
-                (if icons_view { "Shift+←→" } else { "←→" }, "Difficulty"),
-                ("Enter", "Edit chart"),
-                ("Ctrl+F", "Search"),
-                ("Tab", "Places"),
-                ("Esc", "Main menu"),
+                (if icons_view { "↑↓←→" } else { "↑↓" }, t!("editor.ex.key_select")),
+                (if icons_view { "Shift+←→" } else { "←→" }, t!("editor.ex.key_diff")),
+                ("Enter", t!("editor.ex.key_edit")),
+                ("Ctrl+F", t!("editor.ex.key_search")),
+                ("Tab", t!("editor.ex.key_places")),
+                ("Esc", t!("editor.ex.main_menu")),
             ]
         };
         let mut x = r.x + r.w - 12.0;
