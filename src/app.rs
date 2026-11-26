@@ -53,7 +53,8 @@ pub trait Scene {
     fn mobile_ui(&self) -> bool {
         false
     }
-    /// Current song time, for scenes that play one (QA screenshots at exact moments).
+    /// Current song time, for scenes that play one, or a scene's own clock (the Builder's
+    /// loading screen): QA screenshots at exact moments (`TOKI_SHOT_AT`).
     fn song_time(&self) -> Option<f64> {
         None
     }
@@ -95,6 +96,8 @@ pub struct Transition {
     pending: Option<Box<dyn Scene>>,
     swapped: bool,
     pub color: Color,
+    /// A plain fade through the editor's matte black instead of the wipe (`Ctx::go_quiet`).
+    quiet: bool,
 }
 
 impl Transition {
@@ -186,7 +189,7 @@ impl Ctx {
                 artist: String::new(),
             },
             quit: false,
-            transition: Transition { t: 0.0, active: false, pending: None, swapped: false, color: IRIS },
+            transition: Transition { t: 0.0, active: false, pending: None, swapped: false, color: IRIS, quiet: false },
             fps_avg: 60.0,
             frame: 0,
             recording: false,
@@ -370,6 +373,14 @@ impl Ctx {
 
     pub fn covers_get(&self, id: &str) -> Option<Texture2D> {
         self.covers.get(id).cloned()
+    }
+
+    /// A cover decoded elsewhere (`cover::decode` on a worker thread), uploaded now.
+    pub fn put_cover(&mut self, id: &str, img: &Image) {
+        let t = Texture2D::from_image(img);
+        t.set_filter(FilterMode::Linear);
+        self.covers.insert(id.to_string(), t);
+        self.cover_queue.retain(|q| q != id);
     }
 
     fn generate_cover(&mut self, id: &str) {
@@ -589,8 +600,18 @@ impl Ctx {
         self.sfx.muted = false;
         // Text fields of the old scene must not keep swallowing keys (Esc, Tab) in the new one.
         self.ui.focus = 0;
-        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: self.stage.accent };
+        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: self.stage.accent, quiet: false };
         self.play_v(Sfx::Glitch, 0.6);
+    }
+
+    /// Like `go`, but a silent fade through the editor's matte black (between two screens on
+    /// that same backdrop, where the wipe and its glitch would only jolt).
+    pub fn go_quiet(&mut self, next: Box<dyn Scene>) {
+        if self.transition.active {
+            return;
+        }
+        self.ui.focus = 0;
+        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: crate::scenes::studio::BG, quiet: true };
     }
 
     /// Advance the transition; returns the new scene at the midpoint.
@@ -625,6 +646,10 @@ impl Ctx {
             return;
         }
         let (w, h) = (g.vw, g.vh);
+        if self.transition.quiet {
+            draw_rectangle(0.0, 0.0, w, h, alpha(self.transition.color, cover));
+            return;
+        }
         let sk = h * 0.35;
         let c = self.transition.color;
         let bands = [(0.0f32, mix(BG0, c, 0.85)), (0.06, mix(BG0, c, 0.35)), (0.12, BG0)];
@@ -641,7 +666,7 @@ impl Ctx {
     }
 
     pub fn glitch_amount(&self) -> f32 {
-        if !self.transition.active {
+        if !self.transition.active || self.transition.quiet {
             return 0.0;
         }
         let t = self.transition.t;
