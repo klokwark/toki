@@ -754,11 +754,11 @@ impl Scene for SettingsScene {
         } else if ctx.ui.focus == ui::id(SEARCH) {
             vec![("↓", t!("menus.settings.hint_results")), ("ESC", t!("menus.select.hint_clear"))]
         } else if !self.query.is_empty() {
-            vec![("← →", t!("menus.settings.hint_change")), ("↑ ↓", t!("menus.select.hint_move")), ("Q E", t!("menus.select.drawer.hint_section")), ("ESC", t!("menus.select.pl.clear_search"))]
+            vec![("← →", t!("menus.settings.hint_change")), ("↑ ↓", t!("menus.hint_navigate")), ("Q E", t!("menus.select.drawer.hint_section")), ("ESC", t!("menus.select.pl.clear_search"))]
         } else if SECS[self.cur] == Sec::Account {
-            vec![("ENTER", t!("menus.settings.hint_select")), ("↑ ↓", t!("menus.select.hint_move")), ("Q E", t!("menus.select.drawer.hint_section")), (report_key, t!("menus.settings.report_bug")), ("ESC", t!("menus.settings.hint_save_back"))]
+            vec![("ENTER", t!("menus.settings.hint_select")), ("↑ ↓", t!("menus.hint_navigate")), ("Q E", t!("menus.select.drawer.hint_section")), (report_key, t!("menus.settings.report_bug")), ("ESC", t!("menus.settings.hint_save_back"))]
         } else {
-            vec![("CTRL F", t!("menus.select.hint_search")), ("← →", t!("menus.settings.hint_change")), ("↑ ↓", t!("menus.select.hint_move")), ("Q E", t!("menus.select.drawer.hint_section")), ("ESC", t!("menus.settings.hint_save_back"))]
+            vec![("CTRL F", t!("menus.select.hint_search")), ("← →", t!("menus.settings.hint_change")), ("↑ ↓", t!("menus.hint_navigate")), ("Q E", t!("menus.select.drawer.hint_section")), ("ESC", t!("menus.settings.hint_save_back"))]
         };
         let right = panel.x + panel.w;
         hint_bar_fit(&ctx.gfx, vw - 48.0, vh - 46.0, vw - right - 96.0, &hints);
