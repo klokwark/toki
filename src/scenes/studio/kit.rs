@@ -390,10 +390,16 @@ impl Kit {
         if down {
             draw::chamfer(r, cut, alpha(BLACK, 0.25));
         }
+        // Light accents (yellow, mint) take dark text.
+        let luma = 0.2126 * acc.r + 0.7152 * acc.g + 0.0722 * acc.b;
         let tc = if !enabled {
             TEXT_FAINT
         } else if primary {
-            WHITE
+            if luma > 0.62 {
+                FIELD
+            } else {
+                WHITE
+            }
         } else {
             mix(TEXT_DIM, TEXT, 0.6 + 0.4 * h)
         };
