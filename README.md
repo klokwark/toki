@@ -1,5 +1,7 @@
 # Toki
 
+*Codename Zarya: everything up to 1.0.*
+
 **A one-paddle rhythm game.** Balls launch from the horizon of a concert stage and land on your paddle exactly on the beat. Catch them, smash them, dodge the spiked ones — every song becomes its own light show.
 
 A game by **Liliya** · [klokwark.com](https://klokwark.com)

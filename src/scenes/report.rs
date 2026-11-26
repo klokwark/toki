@@ -517,7 +517,7 @@ impl ReportDialog {
         // What's sent with it.
         let iy = r.y + 524.0;
         label(g, x, iy, "SENT WITH IT", TEXT_DIM);
-        let info = format!("TOKI {}  ·  {}", env!("CARGO_PKG_VERSION"), os);
+        let info = format!("TOKI {} {}  ·  {}", env!("CARGO_PKG_VERSION"), crate::online::api::CODENAME.to_uppercase(), os);
         let info = draw::fit(g, F::UiSemi, &info, 16.0, 0.02, iw);
         draw::text_t(g, F::UiSemi, &info, x, iy + 28.0, 16.0, 0.02, TEXT, Align::Left);
         // The log tick, and a look at what goes out (the chip sits on the row, so it's drawn

@@ -1,5 +1,7 @@
 # Changelog
 
+Every version up to 1.0 is codename **Zarya** (заря, "dawn").
+
 ## Next
 
 - Discord now shows what you're playing: the song, the difficulty, the time left and your

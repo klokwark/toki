@@ -38,6 +38,10 @@ pub fn register_url() -> String {
     format!("{}/register", base_url())
 }
 
+/// The codename of the road to the next major version: everything up to 1.0 is Zarya (заря,
+/// "dawn"); then Molniya, then Vremya for 2.0.
+pub const CODENAME: &str = "Zarya";
+
 /// "0.1" for 0.1.0, "0.1.3" for 0.1.3.
 pub fn game_version() -> String {
     version_label(env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"), env!("CARGO_PKG_VERSION_PATCH"))

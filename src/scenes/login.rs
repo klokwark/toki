@@ -390,7 +390,7 @@ impl Scene for Login {
 
         let mute_key = if cfg!(target_os = "macos") { "CMD M" } else { "CTRL M" };
         hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[(mute_key, "MUTE MUSIC"), ("TAB", "NEXT FIELD"), ("ENTER", "LOG IN"), ("ESC", "QUIT")]);
-        draw::text_t(&ctx.gfx, F::Ui, &format!("v{}", api::game_version()), vw - 40.0, 30.0, 14.0, 0.2, TEXT_FAINT, Align::Right);
+        draw::text_t(&ctx.gfx, F::Ui, &format!("v{}  ·  {}", api::game_version(), api::CODENAME.to_uppercase()), vw - 40.0, 30.0, 14.0, 0.2, TEXT_FAINT, Align::Right);
 
         // Music on/off (top right): a speaker with waves, or crossed out.
         {
