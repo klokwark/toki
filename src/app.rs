@@ -41,6 +41,9 @@ pub trait Scene {
     }
     /// Phones: the app was in the background (the song should wait in its pause menu).
     fn app_resumed(&mut self, _ctx: &mut Ctx) {}
+    /// Desktop: the window lost focus (Alt+Tab, Cmd+Tab, a click elsewhere) and the player wants
+    /// songs to pause then (Settings → GAMEPLAY).
+    fn focus_lost(&mut self, _ctx: &mut Ctx) {}
     /// Phones: this screen has its own touch layout (drawn on the phone canvas, Gfx::mobile_ui;
     /// building blocks in scenes/mui.rs).
     fn mobile_ui(&self) -> bool {

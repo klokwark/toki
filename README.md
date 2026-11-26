@@ -19,7 +19,7 @@ A game by **Liliya** · [klokwark.com](https://klokwark.com)
 - Tutorial (plus a controller version), latency calibration, high scores, synced lyrics (`.lrc`, user-supplied), Retina-crisp UI.
 - **Practice:** the PRACTICE chip in song select plays at 100 / 75 / 50 % speed with no fail; <kbd>L</kbd> (controller: View) marks a loop start, then its end, then clears it. Nothing is saved or uploaded.
 - **Timing help:** a hit-error bar under the track (early/late per smash, toggle in Settings → Gameplay), and an offset suggestion from your own runs with a one-press fix.
-- **Make it yours:** rebind every gameplay key (Settings → Controls), four hit-sound packs (Settings → Audio), paddle and trail styles unlocked by S-ranks (Settings → Style), REDUCE FLASHING for photosensitive players (Settings → Video).
+- **Make it yours:** rebind every gameplay key (Settings → Controls), four hit-sound packs (Settings → Audio), paddle and trail styles unlocked by S-ranks (Settings → Style), REDUCE FLASHING for photosensitive players (Settings → Effects).
 - **Loading music:** a loop plays from PLAY through the READY card and is low-passed away when the song starts. Put your own `loading.ogg` / `.mp3` / `.wav` / `.flac` in `<data dir>/music/` to replace it.
 - **Result cards:** SAVE CARD on the results screen (<kbd>C</kbd>, controller X) saves a 1600×900 PNG of the run to `Pictures/Toki`.
 

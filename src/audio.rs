@@ -62,6 +62,8 @@ enum Cmd {
     Lowpass { hz: f32, time: f32 },
     /// The window went to the background (true) / came back: muffle + duck the music.
     Background(bool),
+    /// Silence the whole game (music and effects) while it's in the background, and back.
+    BackgroundMute(bool),
     Sfx { buf: Arc<SoundBuffer>, vol: f32, pan: f32, rate: f32 },
     /// Start a sound exactly when the music reaches `at` seconds.
     SfxAt { buf: Arc<SoundBuffer>, vol: f32, pan: f32, at: f64, id: u64 },
@@ -358,6 +360,12 @@ impl Audio {
         self.send(Cmd::Background(on));
     }
 
+    /// The window has been in the background a while (or the player wants silence there):
+    /// everything fades out, and back in when the window returns.
+    pub fn set_background_mute(&mut self, on: bool) {
+        self.send(Cmd::BackgroundMute(on));
+    }
+
     pub fn play_sfx(&self, buf: &Arc<SoundBuffer>, vol: f32, pan: f32, rate: f32) {
         if let Some(off) = &self.offline {
             off.sfx.borrow_mut().push((off.now, buf.clone(), vol, pan, rate));
@@ -538,6 +546,10 @@ struct Mixer {
     bg_gain: f32,
     bg_gain_target: f32,
     bg_gain_step: f32,
+    /// Background mute on the whole mix (music + effects), ramped like `bg_gain`.
+    mute_gain: f32,
+    mute_target: f32,
+    mute_step: f32,
     /// Cutoff the biquad is set to right now (min of the two filters).
     lp_eff: f32,
     level: f32,
@@ -614,6 +626,8 @@ const BG_HZ: f32 = 420.0;
 const BG_GAIN: f32 = 0.6;
 const BG_FADE_OUT: f32 = 0.6;
 const BG_FADE_IN: f32 = 0.35;
+/// Background mute: a slow fade, so it doesn't sound like the game crashed.
+const MUTE_FADE_OUT: f32 = 1.5;
 
 /// One 64-frame step of a log-frequency ramp towards `target`.
 fn ramp_log(cur: f32, target: f32, step: f32) -> f32 {
@@ -803,6 +817,12 @@ impl Mixer {
                 self.bg_gain_target = gain;
                 self.bg_gain_step = (gain - self.bg_gain) / blocks;
             }
+            Cmd::BackgroundMute(on) => {
+                let (gain, time) = if on { (0.0, MUTE_FADE_OUT) } else { (1.0, BG_FADE_IN) };
+                let blocks = (time * sr as f32 / 64.0).max(1.0);
+                self.mute_target = gain;
+                self.mute_step = (gain - self.mute_gain) / blocks;
+            }
             Cmd::Sfx { buf, vol, pan, rate } => {
                 if self.sfx.len() >= 48 {
                     self.sfx.remove(0);
@@ -845,6 +865,11 @@ impl Mixer {
                 }
                 if self.bg_hz != self.bg_target {
                     self.bg_hz = ramp_log(self.bg_hz, self.bg_target, self.bg_step);
+                }
+                if self.mute_gain != self.mute_target {
+                    let next = self.mute_gain + self.mute_step;
+                    let done = self.mute_step == 0.0 || (self.mute_step > 0.0 && next >= self.mute_target) || (self.mute_step < 0.0 && next <= self.mute_target);
+                    self.mute_gain = if done { self.mute_target } else { next };
                 }
                 if self.bg_gain != self.bg_gain_target {
                     let next = self.bg_gain + self.bg_gain_step;
@@ -931,7 +956,8 @@ impl Mixer {
             sl *= self.sfx_vol;
             sr_ *= self.sfx_vol;
 
-            let (l, r) = self.limiter.process((ml + sl) * self.master, (mr + sr_) * self.master);
+            let g = self.master * self.mute_gain;
+            let (l, r) = self.limiter.process((ml + sl) * g, (mr + sr_) * g);
             out[f * 2] = l;
             out[f * 2 + 1] = r;
             sum_sq += l * l + r * r;
@@ -1022,6 +1048,9 @@ impl Mixer {
         bg_gain: 1.0,
         bg_gain_target: 1.0,
         bg_gain_step: 0.0,
+        mute_gain: 1.0,
+        mute_target: 1.0,
+        mute_step: 0.0,
         lp_eff: 22000.0,
         level: 0.0,
         limiter: BusLimiter::new(rate as f64),

@@ -48,6 +48,8 @@ mod update;
 mod util;
 #[cfg(windows)]
 mod winassoc;
+mod instance;
+mod window_mode;
 mod video;
 
 use macroquad::prelude::*;
@@ -73,7 +75,8 @@ fn window_conf() -> Conf {
         window_height: wh,
         high_dpi: true,
         // Phones: the activity goes full screen itself (scripts/android/).
-        fullscreen: s.fullscreen && !cfg!(target_os = "android"),
+        // Windows: our own fullscreen (window_mode.rs) goes on once the window exists.
+        fullscreen: s.fullscreen && !cfg!(target_os = "android") && !cfg!(windows),
         window_resizable: true,
         // Multisampled window: the crisp UI layer gets smooth edges too.
         sample_count: settings::ui_msaa(&s),
@@ -338,9 +341,14 @@ fn main() {
     }
     // "Open with Toki" / a level passed on the command line (how Windows opens a double-clicked
     // .toki): the game adds it to the library on its first frame, with a message.
+    // With Toki already running, the file goes to that one instead (instance.rs).
     if !args.iter().any(|x| x == "--play") {
-        for a in args.iter().skip(1).filter(|a| a.to_lowercase().ends_with(".toki")) {
-            level::queue_open(a.into());
+        let opened: Vec<std::path::PathBuf> = args.iter().skip(1).filter(|a| a.to_lowercase().ends_with(".toki")).map(Into::into).collect();
+        if !opened.is_empty() && !cfg!(target_os = "android") && instance::hand_over(&opened) {
+            return;
+        }
+        for p in opened {
+            level::queue_open(p);
         }
     }
     // Double-clicking a .toki opens it with this Toki (macOS: Finder hands it over; Windows:
@@ -480,6 +488,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         level::forbid_packages();
     }
     let mut ctx = Ctx::new();
+    // Levels opened while this Toki runs come here instead of starting another copy.
+    if rec.is_none() && shot.is_none() && !cfg!(target_os = "android") {
+        instance::serve();
+    }
     if rec.is_none() {
         ctx.prepare_loading_music();
     }
@@ -536,7 +548,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             None => initial_scene(&mut ctx, &shot),
         },
     };
-    let mut fullscreen = ctx.settings.fullscreen;
+    // Windows starts windowed and goes fullscreen on its first frames (see window_conf).
+    let mut fullscreen_at_start = cfg!(windows) && ctx.settings.fullscreen;
+    let mut frames_run: u32 = 0;
     // A controller showed up and the controller tutorial wasn't offered yet.
     let mut pad_offer = false;
     let mut pad_prompt: Option<scenes::pad_prompt::PadPrompt> = None;
@@ -546,8 +560,11 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
 
     let mut rec_frame: u64 = 0;
     let mut window_protected = false;
-    // Window in the background: the music fades to muffled + quieter until it's back.
+    // Window in the background (Settings → AUDIO, IN THE BACKGROUND): the music fades to muffled +
+    // quieter, and after a while (or right away) the whole game goes silent until it's back.
     let mut focus = focus::Focus::new();
+    let mut away_t: f32 = 0.0;
+    let mut away_muted = false;
     loop {
         if let (Some(r), Some(cap)) = (recorder.as_mut(), ctx.gfx.capture.clone()) {
             if rec_frame > 0 {
@@ -592,7 +609,33 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         }
         if rec.is_none() {
             if let Some(f) = focus.update(ctx.dt) {
-                ctx.audio.set_background(!f);
+                let mode = ctx.settings.background_audio;
+                away_t = 0.0;
+                if f {
+                    ctx.audio.set_background(false);
+                    if away_muted {
+                        ctx.audio.set_background_mute(false);
+                        away_muted = false;
+                    }
+                } else {
+                    if mode == 1 || mode == 2 {
+                        ctx.audio.set_background(true);
+                    }
+                    if mode == 3 {
+                        ctx.audio.set_background_mute(true);
+                        away_muted = true;
+                    }
+                    if ctx.settings.pause_on_blur {
+                        scene.focus_lost(&mut ctx);
+                    }
+                }
+            }
+            if !focus.focused {
+                away_t += ctx.dt;
+                if ctx.settings.background_audio == 2 && !away_muted && away_t >= settings::BACKGROUND_MUTE_AFTER {
+                    ctx.audio.set_background_mute(true);
+                    away_muted = true;
+                }
             }
             // Controller: buttons -> keys; "playing" only while a song runs (the game says so).
             let playing = scene.name() == "game" && input::song_running();
@@ -609,10 +652,17 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         }
 
         let cmd = is_key_down(KeyCode::LeftSuper) || is_key_down(KeyCode::RightSuper);
+        frames_run = frames_run.saturating_add(1);
+        if instance::take_raise() {
+            window_mode::raise();
+        }
+        if fullscreen_at_start && frames_run > 2 {
+            fullscreen_at_start = false;
+            window_mode::set_fullscreen(true);
+        }
         if is_key_pressed(KeyCode::F11) || (cmd && is_key_pressed(KeyCode::F)) {
-            fullscreen = !fullscreen;
-            set_fullscreen(fullscreen);
-            ctx.settings.fullscreen = fullscreen;
+            ctx.settings.fullscreen = !ctx.settings.fullscreen;
+            window_mode::set_fullscreen(ctx.settings.fullscreen);
         }
         if cmd && is_key_pressed(KeyCode::Q) {
             ctx.quit = true;

@@ -82,7 +82,18 @@ pub struct Settings {
     pub hit_pack: String,
     /// Play with the HUD hidden (the HIDE UI button on the start screen; H while playing).
     pub hide_hud: bool,
+    /// What the game sounds like while its window is in the background (`BACKGROUND_AUDIO`):
+    /// 0 keeps playing, 1 muffles the music, 2 muffles it and mutes the game after
+    /// `BACKGROUND_MUTE_AFTER` seconds, 3 mutes right away.
+    pub background_audio: u8,
+    /// Switching to another window (Alt+Tab, Cmd+Tab) during a song pauses it.
+    pub pause_on_blur: bool,
 }
+
+/// The IN THE BACKGROUND choices (Settings → AUDIO), in `background_audio` order.
+pub const BACKGROUND_AUDIO: [&str; 4] = ["KEEP PLAYING", "MUFFLE", "MUFFLE, THEN MUTE", "MUTE"];
+/// "MUFFLE, THEN MUTE": seconds in the background before the game goes silent.
+pub const BACKGROUND_MUTE_AFTER: f32 = 10.0;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -132,6 +143,8 @@ impl Default for Settings {
             select_sort_key: String::new(),
             hit_pack: "toki".into(),
             hide_hud: false,
+            background_audio: 2,
+            pause_on_blur: true,
         }
     }
 }

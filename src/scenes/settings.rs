@@ -1,4 +1,5 @@
-//! Settings: audio, gameplay, video, controls and style tabs with live-applied changes. Every
+//! Settings: audio, gameplay, display, effects, backdrop, controls, style, account and updates,
+//! with live-applied changes. Every
 //! row works with the mouse, the keyboard (↑ ↓ move, ← → change, Enter) and a controller.
 
 use crate::app::{Ctx, Scene};
@@ -12,15 +13,19 @@ use macroquad::prelude::*;
 use crate::input::is_key_pressed;
 use crate::keybinds::{self, Action};
 
-const TABS: [&str; 8] = ["AUDIO", "GAMEPLAY", "VIDEO", "BACKDROP", "CONTROLS", "STYLE", "ACCOUNT", "UPDATES"];
-const TAB_CONTROLS: usize = 4;
-const TAB_STYLE: usize = 5;
-const TAB_ACCOUNT: usize = 6;
-const TAB_UPDATES: usize = 7;
+const TABS: [&str; 9] = ["AUDIO", "GAMEPLAY", "DISPLAY", "EFFECTS", "BACKDROP", "CONTROLS", "STYLE", "ACCOUNT", "UPDATES"];
+const NTABS: usize = TABS.len();
+const TAB_DISPLAY: usize = 2;
+const TAB_EFFECTS: usize = 3;
+const TAB_BACKDROP: usize = 4;
+const TAB_CONTROLS: usize = 5;
+const TAB_STYLE: usize = 6;
+const TAB_ACCOUNT: usize = 7;
+const TAB_UPDATES: usize = 8;
 
 pub struct SettingsScene {
     tab: usize,
-    tab_anim: [f32; 8],
+    tab_anim: [f32; NTABS],
     t: f32,
     back: bool,
     calibrate: bool,
@@ -54,9 +59,9 @@ pub struct SettingsScene {
 
 impl SettingsScene {
     pub fn new(_ctx: &mut Ctx) -> SettingsScene {
-        // QA: TOKI_SETTINGS_TAB=7 opens UPDATES.
+        // QA: TOKI_SETTINGS_TAB=8 opens UPDATES.
         let tab = std::env::var("TOKI_SETTINGS_TAB").ok().and_then(|v| v.parse::<usize>().ok()).filter(|t| *t < TABS.len()).unwrap_or(0);
-        let mut tab_anim = [0.0; 8];
+        let mut tab_anim = [0.0; NTABS];
         tab_anim[tab] = 1.0;
         SettingsScene {
             tab,
@@ -88,7 +93,7 @@ impl SettingsScene {
     pub fn overlay(ctx: &mut Ctx) -> SettingsScene {
         let mut s = SettingsScene::new(ctx);
         s.tab = 0;
-        s.tab_anim = [0.0; 8];
+        s.tab_anim = [0.0; NTABS];
         s.tab_anim[0] = 1.0;
         s.overlay = true;
         ctx.ui.knav_focus = None;
@@ -416,6 +421,12 @@ impl SettingsScene {
                     }
                     changed = true;
                 }
+                // Window in the background: keep playing, muffle, muffle then mute, or mute.
+                let mut bi = (s.background_audio as usize).min(crate::settings::BACKGROUND_AUDIO.len() - 1);
+                if !phone && ui_.cycle(g, "bgaudio", row(&mut y), "IN THE BACKGROUND", &crate::settings::BACKGROUND_AUDIO, &mut bi) {
+                    s.background_audio = bi as u8;
+                    changed = true;
+                }
                 changed |= ui_.slider(g, "offset", row(&mut y), "AUDIO OFFSET", &mut s.audio_offset_ms, -200.0, 200.0, 1.0, &|v| format!("{:+.0} ms", v));
                 let r = row(&mut y);
                 if ui_.button(g, "calib", Rect::new(r.x, r.y + 4.0, if phone { pw } else { 420.0 }, r.h - 8.0), "CALIBRATE LATENCY", true) {
@@ -431,8 +442,10 @@ impl SettingsScene {
                 let g = &ctx.gfx;
                 changed |= ui_.slider(g, "speed", row(&mut y), "NOTE SPEED", &mut s.note_speed, 0.6, 1.8, 0.05, &|v| format!("{:.2}x", v));
                 changed |= ui_.slider(g, "sens", row(&mut y), "MOUSE SENSITIVITY", &mut s.mouse_sensitivity, 0.5, 2.0, 0.05, &|v| format!("{:.2}x", v));
-                changed |= ui_.slider(g, "shake", row(&mut y), "SCREEN SHAKE", &mut s.screen_shake, 0.0, 1.5, 0.05, &pct);
                 changed |= ui_.toggle(g, "errbar", row(&mut y), "HIT ERROR BAR", &mut s.hit_error_bar);
+                if !phone {
+                    changed |= ui_.toggle(g, "blurpause", row(&mut y), "PAUSE WHEN TABBED OUT", &mut s.pause_on_blur);
+                }
                 // Offset from play data (see offset.rs).
                 let r = row(&mut y);
                 draw::text_t(g, F::UiBold, "TIMING", r.x + 4.0, r.y + 14.0, 15.0, 0.3, TEXT_DIM, Align::Left);
@@ -451,7 +464,7 @@ impl SettingsScene {
                 let r = row(&mut y);
                 draw::text_t(g, F::Ui, "Keys and the controller: CONTROLS tab.", r.x + 4.0, r.y + r.h / 2.0, 16.0, 0.02, TEXT_DIM, Align::Left);
             }
-            3 => {
+            TAB_BACKDROP => {
                 let s = &mut ctx.settings;
                 let ui_ = &mut ctx.ui;
                 let g = &ctx.gfx;
@@ -494,33 +507,44 @@ impl SettingsScene {
             TAB_STYLE => changed |= self.draw_style(ctx, px, pw, y),
             TAB_ACCOUNT => self.draw_account(ctx, px, pw, y),
             TAB_UPDATES => changed |= self.draw_updates(ctx, px, pw, y),
-            _ => {
+            TAB_DISPLAY => {
                 let s = &mut ctx.settings;
                 let ui_ = &mut ctx.ui;
                 let g = &ctx.gfx;
-                let mut fs = s.fullscreen;
-                if !phone && ui_.toggle(g, "fullscreen", row(&mut y), "FULLSCREEN", &mut fs) {
-                    s.fullscreen = fs;
-                    set_fullscreen(fs);
-                    changed = true;
+                if !phone {
+                    let mut wm = s.fullscreen as usize;
+                    if ui_.cycle(g, "winmode", row(&mut y), "WINDOW", &["WINDOWED", "FULLSCREEN"], &mut wm) {
+                        s.fullscreen = wm == 1;
+                        crate::window_mode::set_fullscreen(s.fullscreen);
+                        changed = true;
+                    }
                 }
-                changed |= ui_.toggle(g, "bloom", row(&mut y), "BLOOM", &mut s.bloom);
+                changed |= render_rows(ui_, g, s, &mut y, &row);
+                if !phone {
+                    let r = row(&mut y);
+                    let key = if cfg!(target_os = "macos") { "Cmd+F" } else { "F11" };
+                    draw::text_t(g, F::Ui, &format!("{key} switches fullscreen any time. Fullscreen covers the screen the window is on."), r.x + 4.0, r.y + r.h / 2.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+                }
+            }
+            TAB_EFFECTS => {
+                let s = &mut ctx.settings;
+                let ui_ = &mut ctx.ui;
+                let g = &ctx.gfx;
                 let mut q = s.effects as usize;
                 if ui_.cycle(g, "fxq", row(&mut y), "EFFECTS QUALITY", &["LOW", "MEDIUM", "HIGH"], &mut q) {
                     s.effects = q as u8;
                     changed = true;
                 }
-                let caps = [720u32, 900, 1080, 1440];
-                let mut ci = caps.iter().position(|c| *c == s.render_cap).unwrap_or(2);
-                if ui_.cycle(g, "cap", row(&mut y), "RENDER QUALITY", &["720P", "900P", "1080P", "1440P"], &mut ci) {
-                    s.render_cap = caps[ci];
-                    changed = true;
-                }
-                changed |= ui_.toggle(g, "aa", row(&mut y), "ANTI-ALIASING", &mut s.antialias);
+                changed |= ui_.toggle(g, "bloom", row(&mut y), "BLOOM", &mut s.bloom);
                 changed |= ui_.toggle(g, "chroma", row(&mut y), "CHROMATIC ABERRATION", &mut s.chromatic);
+                changed |= ui_.slider(g, "shake", row(&mut y), "SCREEN SHAKE", &mut s.screen_shake, 0.0, 1.5, 0.05, &pct);
                 changed |= ui_.toggle(g, "flashing", row(&mut y), "REDUCE FLASHING", &mut s.reduce_flashing);
-                changed |= ui_.toggle(g, "fps", row(&mut y), "SHOW FPS", &mut s.show_fps);
+                // Phones have no DISPLAY tab: its rows live here.
+                if phone {
+                    changed |= render_rows(ui_, g, s, &mut y, &row);
+                }
             }
+            _ => {}
         }
         (changed, y)
     }
@@ -874,11 +898,25 @@ impl SettingsScene {
     }
 }
 
+/// DISPLAY's quality rows (phones show them under EFFECTS).
+fn render_rows(ui_: &mut ui::Ui, g: &crate::gfx::Gfx, s: &mut crate::settings::Settings, y: &mut f32, row: &dyn Fn(&mut f32) -> Rect) -> bool {
+    let mut changed = false;
+    let caps = [720u32, 900, 1080, 1440];
+    let mut ci = caps.iter().position(|c| *c == s.render_cap).unwrap_or(2);
+    if ui_.cycle(g, "cap", row(y), "RENDER QUALITY", &["720P", "900P", "1080P", "1440P"], &mut ci) {
+        s.render_cap = caps[ci];
+        changed = true;
+    }
+    changed |= ui_.toggle(g, "aa", row(y), "ANTI-ALIASING", &mut s.antialias);
+    changed |= ui_.toggle(g, "fps", row(y), "SHOW FPS", &mut s.show_fps);
+    changed
+}
+
 // ---------------------------------------------------------------- phones
 
-/// Tabs on a phone: no BACKDROP (no background videos) and no UPDATES (no self-updater);
-/// CONTROLS is the touch controls.
-const PHONE_TABS: [usize; 6] = [0, 1, 2, TAB_CONTROLS, TAB_STYLE, TAB_ACCOUNT];
+/// Tabs on a phone: no DISPLAY (no window; its rows are under EFFECTS), no BACKDROP (no
+/// background videos) and no UPDATES (no self-updater); CONTROLS is the touch controls.
+const PHONE_TABS: [usize; 6] = [0, 1, TAB_EFFECTS, TAB_CONTROLS, TAB_STYLE, TAB_ACCOUNT];
 
 impl SettingsScene {
     /// Phones: tabs as big chips (upright: a 3 × 2 grid under the title; sideways: a column on

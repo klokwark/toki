@@ -1,7 +1,7 @@
 //! What every start opens with, before the loading screen: black, the photosensitivity warning,
 //! "best played with a mouse", "best with headphones", then the boot / loading screen. 25 s in
-//! all, silent (the music starts with the loading screen). SPACE (or ENTER / ESC / a click /
-//! the controller's A) skips to the loading screen once the warning has been on screen briefly.
+//! all, silent (the music starts with the loading screen). The warning always plays in full;
+//! after it, SPACE (or ENTER / ESC / a click / the controller's A) skips to the loading screen.
 //!
 //! The library, song download and account check keep loading behind it.
 
@@ -19,8 +19,8 @@ const MOUSE: (f32, f32) = (13.0, 18.0);
 const HEADPHONES: (f32, f32) = (19.0, 24.0);
 const TOTAL: f32 = 25.0;
 const FADE: f32 = 0.7;
-/// The warning has to be readable for a moment before the intro can be skipped.
-const SKIP_AFTER: f32 = WARNING.0 + FADE + 0.6;
+/// The photosensitivity warning can't be skipped: only the cards after it can.
+const SKIP_AFTER: f32 = WARNING.1;
 const SKIP_FADE: f32 = 0.35;
 
 const WARNING_TEXT: [&str; 3] = [
@@ -117,7 +117,7 @@ impl Scene for Intro {
                 }
             }
             lines.push((String::new(), false));
-            lines.push(("You can turn on REDUCE FLASHING any time in SETTINGS  ›  VIDEO.".into(), true));
+            lines.push(("You can turn on REDUCE FLASHING any time in SETTINGS  ›  EFFECTS.".into(), true));
             let block = 64.0 + 60.0 + lines.len() as f32 * lh;
             let mut y = vh / 2.0 - block / 2.0;
             // warning sign

@@ -2905,6 +2905,12 @@ impl Scene for Game {
             self.pause(ctx);
         }
     }
+    fn focus_lost(&mut self, ctx: &mut Ctx) {
+        // Not in the Studio's preview (it has its own transport) or a recording.
+        if self.phase == Phase::Playing && !self.studio && !ctx.recording {
+            self.pause(ctx);
+        }
+    }
     fn mobile_ui(&self) -> bool {
         // Phones: Settings from the pause menu uses its touch layout.
         self.phase == Phase::Paused && self.settings.is_some()
