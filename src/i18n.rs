@@ -226,6 +226,32 @@ pub fn apply(setting: &str) {
     set(qa.or_else(|| Lang::from_code(setting)).unwrap_or_else(detect));
 }
 
+/// Capitals the way the current language writes them: Turkish `i` → `İ`, `ı` → `I`. Use it
+/// instead of `to_uppercase` on any text that came from `t!` or from the player.
+#[allow(dead_code)] // used as the menus and the editor move to t!
+pub fn upper(s: &str) -> String {
+    upper_in(current(), s)
+}
+
+fn upper_in(l: Lang, s: &str) -> String {
+    if l == Lang::Tr {
+        s.chars().map(|c| match c {
+            'i' => "İ".to_string(),
+            'ı' => "I".to_string(),
+            c => c.to_uppercase().to_string(),
+        }).collect()
+    } else {
+        s.to_uppercase()
+    }
+}
+
+/// Japanese is on: no letter case, no italics, no wide tracking, line breaks between any two
+/// characters (text drawing checks this; layouts may too).
+#[allow(dead_code)] // used by the text renderer and layouts as they learn Japanese
+pub fn cjk() -> bool {
+    current() == Lang::Ja
+}
+
 // ---------------------------------------------------------------- lookups
 
 fn missing(key: &str) -> &'static str {
@@ -376,6 +402,12 @@ mod tests {
         assert_eq!(Lang::Fr.plural(0), "one");
         assert_eq!(Lang::En.plural(0), "other");
         assert_eq!(Lang::Ja.plural(1), "other");
+    }
+
+    #[test]
+    fn turkish_capitals() {
+        assert_eq!(upper_in(Lang::Tr, "istanbul ılık"), "İSTANBUL ILIK");
+        assert_eq!(upper_in(Lang::En, "istanbul"), "ISTANBUL");
     }
 
     #[test]
