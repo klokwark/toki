@@ -38,7 +38,19 @@ impl BoardSlot {
     }
 }
 
+/// (API value, label in English; `player_sort_name` gives it in the current language).
 pub const PLAYER_SORTS: [(&str, &str); 4] = [("popular", "POPULAR"), ("new", "NEW"), ("az", "A-Z"), ("bpm", "BPM")];
+
+/// The PLAYER MAPS sort `PLAYER_SORTS[i]` as the tab shows it, in the current language.
+#[allow(dead_code)] // for song select as the menus move to t!
+pub fn player_sort_name(i: usize) -> &'static str {
+    match PLAYER_SORTS.get(i).map(|s| s.0).unwrap_or("") {
+        "popular" => t!("core.player_sort.popular"),
+        "new" => t!("core.player_sort.new"),
+        "az" => "A-Z",
+        _ => "BPM",
+    }
+}
 
 /// PLAYER MAPS tab: the current listing.
 #[derive(Default)]

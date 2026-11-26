@@ -136,7 +136,7 @@ impl Social {
             match r {
                 Ok(a) => {
                     let who = a.username.clone();
-                    self.notes.push(if a.status == "accepted" { (format!("You and @{who} are friends now"), true) } else { (format!("Friend request sent to @{who}"), true) });
+                    self.notes.push(if a.status == "accepted" { (t!("core.social.friends_now", who = who), true) } else { (t!("core.social.request_sent", who = who), true) });
                     self.added = true;
                 }
                 Err(e) => self.notes.push((add_error(&e), false)),
@@ -155,7 +155,8 @@ impl Social {
                 }
                 r => {
                     if let Some(Err(e)) = r {
-                        self.notes.push((format!("Couldn't {what}: {}", e.message()), false));
+                        // `what` is the action's message with an {error} slot.
+                        self.notes.push((what.replace("{error}", &e.message()), false));
                     }
                     // Reconcile with the server either way.
                     self.reload(account.token());
@@ -245,7 +246,7 @@ impl Social {
             "feed" => {
                 let Ok(it) = serde_json::from_str::<FeedItem>(data) else { return false };
                 if let Some(by) = it.beat_me_by.filter(|b| *b > 0) {
-                    self.notes.push((format!("@{} beat your score on {} (+{})", it.user.username, it.song.title, types::thousands(by as u64)), false));
+                    self.notes.push((t!("core.social.beat_you", who = &it.user.username, song = &it.song.title, by = types::thousands(by as u64)), false));
                 }
                 let feed = self.feed.get_or_insert_with(Vec::new);
                 feed.insert(0, it);
@@ -264,15 +265,15 @@ impl Social {
                 if m.id.is_empty() {
                     return false;
                 }
-                let title = if m.title.trim().is_empty() { "Your map".to_string() } else { m.title.trim().to_string() };
+                let title = if m.title.trim().is_empty() { t!("core.social.your_map").to_string() } else { m.title.trim().to_string() };
                 let note = m.note.trim();
                 match m.status.as_str() {
-                    "public" => self.notes.push((format!("Your map {title} is live!"), true)),
-                    "rejected" if note.is_empty() => self.notes.push((format!("{title} was rejected"), false)),
-                    "rejected" => self.notes.push((format!("{title} was rejected: {note}"), false)),
-                    "suspended" => self.notes.push((format!("{title} was suspended after a copyright notice"), false)),
-                    "hidden" if note.is_empty() => self.notes.push((format!("{title} was taken down"), false)),
-                    "hidden" => self.notes.push((format!("{title} was taken down: {note}"), false)),
+                    "public" => self.notes.push((t!("core.social.map_live", title = &title), true)),
+                    "rejected" if note.is_empty() => self.notes.push((t!("core.social.map_rejected", title = &title), false)),
+                    "rejected" => self.notes.push((t!("core.social.map_rejected_note", title = &title, note = note), false)),
+                    "suspended" => self.notes.push((t!("core.social.map_suspended", title = &title), false)),
+                    "hidden" if note.is_empty() => self.notes.push((t!("core.social.map_hidden", title = &title), false)),
+                    "hidden" => self.notes.push((t!("core.social.map_hidden_note", title = &title, note = note), false)),
                     _ => {}
                 }
                 self.map_status.insert(m.id, (m.status, m.note));
@@ -297,7 +298,7 @@ impl Social {
                 } else {
                     d.incoming.retain(|o| o.id != fid);
                     d.incoming.insert(0, Incoming { id: fid, created_at: iso_from_unix(now_unix()), from: u.clone() });
-                    self.notes.push((format!("@{} sent you a friend request", u.username), true));
+                    self.notes.push((t!("core.social.request_in", who = &u.username), true));
                 }
             }
             "accepted" => {
@@ -307,7 +308,7 @@ impl Social {
                     d.friends.insert(0, as_friend());
                 }
                 if !mine {
-                    self.notes.push((format!("@{} accepted your friend request", u.username), true));
+                    self.notes.push((t!("core.social.accepted", who = &u.username), true));
                 }
             }
             "declined" | "cancelled" => {
@@ -340,7 +341,7 @@ impl Social {
             }
         }
         let id = id.to_string();
-        self.actions.push((spawn(move || types::answer_friend(&id, true, &t).map(|_| String::new())), "accept the request"));
+        self.actions.push((spawn(move || types::answer_friend(&id, true, &t).map(|_| String::new())), t!("core.social.fail_accept")));
         self.rev += 1;
     }
 
@@ -350,7 +351,7 @@ impl Social {
             d.incoming.retain(|r| r.id != id);
         }
         let id = id.to_string();
-        self.actions.push((spawn(move || types::answer_friend(&id, false, &t).map(|_| String::new())), "decline the request"));
+        self.actions.push((spawn(move || types::answer_friend(&id, false, &t).map(|_| String::new())), t!("core.social.fail_decline")));
         self.rev += 1;
     }
 
@@ -361,7 +362,7 @@ impl Social {
             d.outgoing.retain(|r| r.id != id);
         }
         let id = id.to_string();
-        self.actions.push((spawn(move || types::remove_friend(&id, &t).map(|_| String::new())), "cancel the request"));
+        self.actions.push((spawn(move || types::remove_friend(&id, &t).map(|_| String::new())), t!("core.social.fail_cancel")));
         self.rev += 1;
     }
 
@@ -372,17 +373,17 @@ impl Social {
             d.friends.retain(|f| f.username != username);
         }
         let id = friendship_id.to_string();
-        self.actions.push((spawn(move || types::remove_friend(&id, &t).map(|_| String::new())), "remove the friend"));
+        self.actions.push((spawn(move || types::remove_friend(&id, &t).map(|_| String::new())), t!("core.social.fail_remove")));
         self.rev += 1;
     }
 }
 
 pub fn add_error(e: &ApiError) -> String {
     match e.code() {
-        Some("not_found") => "No player with that name or code".into(),
-        Some("self") => "That's your own code!".into(),
-        Some("already_friends") => "You're already friends".into(),
-        Some("already_requested") => "Request already sent".into(),
+        Some("not_found") => t!("core.social.no_player").into(),
+        Some("self") => t!("core.social.own_code").into(),
+        Some("already_friends") => t!("core.social.already_friends").into(),
+        Some("already_requested") => t!("core.social.already_requested").into(),
         _ => e.message(),
     }
 }

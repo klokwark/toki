@@ -78,15 +78,15 @@ pub struct Card {
 /// The ribbon over the grade (same wording as the results screen).
 fn summary(failed: bool, full_combo: bool, counts: [u32; 4], tutorial: bool) -> &'static str {
     if failed {
-        "FAILED"
+        t!("core.card.failed")
     } else if full_combo && counts[1] == 0 && counts[2] == 0 {
-        "ALL PERFECT"
+        t!("core.card.all_perfect")
     } else if full_combo {
-        "FULL COMBO"
+        t!("core.card.full_combo")
     } else if tutorial {
-        "TUTORIAL CLEAR"
+        t!("core.card.tutorial_clear")
     } else {
-        "TRACK CLEAR"
+        t!("core.card.track_clear")
     }
 }
 
@@ -94,16 +94,16 @@ fn summary(failed: bool, full_combo: bool, counts: [u32; 4], tutorial: bool) -> 
 fn mod_tags(m: &crate::scenes::game::Mods) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     if m.practice > 0 {
-        v.push(if m.practice == 100 { "PRACTICE".into() } else { format!("PRACTICE {}%", m.practice) });
+        v.push(if m.practice == 100 { t!("core.card.mod_practice").into() } else { t!("core.card.mod_practice_pct", p = m.practice) });
     }
     if m.auto {
-        v.push("AUTO".into());
+        v.push(t!("core.card.mod_auto").into());
     }
     if m.no_fail && m.practice == 0 {
-        v.push("NO FAIL".into());
+        v.push(t!("core.card.mod_no_fail").into());
     }
     if m.mirror {
-        v.push("MIRROR".into());
+        v.push(t!("core.card.mod_mirror").into());
     }
     v
 }
@@ -129,7 +129,7 @@ impl Card {
             title: e.meta.title.clone(),
             artist: e.meta.artist.clone(),
             id: e.id.clone(),
-            diff: if d.tutorial { "TUTORIAL".into() } else { d.diff.name().into() },
+            diff: if d.tutorial { t!("core.card.tutorial").into() } else { d.diff.name().into() },
             diff_color: d.diff.color(),
             accent: e.accent(),
             cover: ctx.cover(e),
@@ -354,7 +354,7 @@ fn draw_card(g: &Gfx, c: &Card) {
     {
         draw::chamfer(sr, 22.0, alpha(PANEL, 0.84));
         draw_rectangle(sr.x, sr.y, 8.0, sr.h, acc);
-        draw::text_t(g, F::UiBold, "SCORE", sr.x + 40.0, sr.y + 36.0, 17.0, 0.42, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::UiBold, t!("core.card.score"), sr.x + 40.0, sr.y + 36.0, 17.0, 0.42, TEXT_DIM, Align::Left);
         let dx = sr.x + 610.0;
         let st = thousands(c.score);
         let size = 100.0f32.min(100.0 * (dx - sr.x - 80.0) / draw::measure(g, F::Hero, &st, 100.0, 0.0).max(1.0));
@@ -363,17 +363,19 @@ fn draw_card(g: &Gfx, c: &Card) {
         // Accuracy with a bar.
         let ax = dx + 36.0;
         let aw = sr.x + sr.w - 40.0 - ax;
-        draw::text_t(g, F::UiBold, "ACCURACY", ax + 2.0, sr.y + 36.0, 17.0, 0.42, TEXT_DIM, Align::Left);
-        let at = format!("{:.2}%", c.accuracy * 100.0);
+        draw::text_t(g, F::UiBold, t!("core.card.accuracy"), ax + 2.0, sr.y + 36.0, 17.0, 0.42, TEXT_DIM, Align::Left);
+        let at = crate::util::fmt_pct(c.accuracy * 100.0, 2);
         let size = 64.0f32.min(64.0 * aw / draw::measure(g, F::Hero, &at, 64.0, 0.0).max(1.0));
         draw::text_t(g, F::Hero, &at, ax, sr.y + 92.0, size, 0.0, WHITE, Align::Left);
         let bar = Rect::new(ax, sr.y + 130.0, aw, 8.0);
         draw::skew(bar, 4.0, alpha(WHITE, 0.08));
         draw::skew_grad(Rect::new(bar.x, bar.y, bar.w * c.accuracy.clamp(0.0, 1.0), bar.h), 4.0, alpha(acc, 0.55), acc);
         if c.new_best {
-            let tag = Rect::new(sr.x + 400.0, sr.y - 24.0, 196.0, 48.0);
+            let nb = t!("core.card.new_best");
+            let tw = (draw::measure(g, F::Hero, nb, 28.0, 0.02) + 48.0).max(196.0);
+            let tag = Rect::new(sr.x + 400.0, sr.y - 24.0, tw, 48.0);
             draw::skew(tag, 14.0, FUCHSIA);
-            draw::text_t(g, F::Hero, "NEW BEST!", tag.x + tag.w / 2.0 + 6.0, tag.y + 24.0, 28.0, 0.02, WHITE, Align::Center);
+            draw::text_t(g, F::Hero, nb, tag.x + tag.w / 2.0 + 6.0, tag.y + 24.0, 28.0, 0.02, WHITE, Align::Center);
         }
     }
 
@@ -394,7 +396,7 @@ fn draw_card(g: &Gfx, c: &Card) {
         let rb = if *j == Judge::Perfect { 0.62 } else { 0.0 };
         tile(r, j.label(), &c.counts[i].to_string(), judge_color(*j), rb);
     }
-    tile(Rect::new(x0 + colw - tw, ty, tw, 124.0), "MAX COMBO", &format!("{}x", c.max_combo), brighten(acc, 0.2), 0.0);
+    tile(Rect::new(x0 + colw - tw, ty, tw, 124.0), t!("core.card.max_combo"), &format!("{}x", c.max_combo), brighten(acc, 0.2), 0.0);
 
     // ---- timeline: every judgement across the song
     let tl = Rect::new(x0, ty + 124.0 + 20.0, colw, 52.0);
@@ -414,7 +416,7 @@ fn draw_card(g: &Gfx, c: &Card) {
 
     // ---- grade (right): ribbon, tick ring, the letter (or FAILED), worldwide rank
     {
-        let ribbon = if c.failed { format!("REACHED {:.0}%", (c.reached * 100.0).floor()) } else { c.summary.to_string() };
+        let ribbon = if c.failed { t!("core.card.reached", pct = crate::util::fmt_pct((c.reached * 100.0).floor(), 0)) } else { c.summary.to_string() };
         let rw = draw::measure(g, F::Hero, &ribbon, 34.0, 0.06) + 70.0;
         let rr = Rect::new(gcen.x - rw / 2.0, 70.0, rw, 56.0);
         draw::skew(rr, 16.0, gc);
@@ -428,17 +430,19 @@ fn draw_card(g: &Gfx, c: &Card) {
         }
         draw::ring(gcen, 162.0, 3.0, alpha(gc, 0.55), 128);
         if c.failed {
-            draw::text_fancy(g, F::Hero, "FAILED", gcen.x - 6.0, gcen.y - 4.0, 86.0, 0.0, WHITE, CORAL, scale_rgb(CORAL, 0.25), 0.0, Align::Center);
+            let failed = t!("core.card.failed");
+            let fs = 86.0f32.min(86.0 * 300.0 / draw::measure(g, F::Hero, failed, 86.0, 0.0).max(1.0));
+            draw::text_fancy(g, F::Hero, failed, gcen.x - 6.0, gcen.y - 4.0, fs, 0.0, WHITE, CORAL, scale_rgb(CORAL, 0.25), 0.0, Align::Center);
         } else {
             let size = if c.grade.chars().count() > 1 { 200.0 } else { 260.0 };
             draw::grade(g, &c.grade, vec2(gcen.x - 8.0, gcen.y - 6.0), size * 0.72, 1.0);
         }
         if let Some(rank) = c.rank {
-            let main = format!("#{}  WORLDWIDE", thousands(rank));
+            let main = t!("core.card.worldwide", rank = thousands(rank));
             let y = gcen.y + 252.0;
             draw::text_fancy(g, F::Hero, &main, gcen.x, y, 42.0, 0.02, WHITE, brighten(AMBER, 0.2), scale_rgb(AMBER, 0.2), 0.0, Align::Center);
             if let Some(p) = c.prev_rank.filter(|p| *p > rank) {
-                draw::text_t(g, F::UiBold, &format!("↑ FROM #{}", thousands(p)), gcen.x, y + 44.0, 17.0, 0.2, MINT, Align::Center);
+                draw::text_t(g, F::UiBold, &t!("core.card.from_rank", rank = thousands(p)), gcen.x, y + 44.0, 17.0, 0.2, MINT, Align::Center);
             }
         }
     }
@@ -452,7 +456,7 @@ fn draw_card(g: &Gfx, c: &Card) {
         let cy = by + 64.0;
         let av = Rect::new(x0 + 6.0, cy - 34.0, 68.0, 68.0);
         let tx = av.x + av.w + 28.0;
-        let name = if c.auto { Some("AUTOPLAY".to_string()) } else { c.player.clone() };
+        let name = if c.auto { Some(t!("core.card.autoplay").to_string()) } else { c.player.clone() };
         let mut x = x0;
         if let Some(name) = name {
             if c.auto {
@@ -460,17 +464,17 @@ fn draw_card(g: &Gfx, c: &Card) {
             } else {
                 framed(c.avatar.as_ref(), av, 12.0, 4.0, mix(IRIS, FUCHSIA, 0.35), false);
                 if c.avatar.is_none() {
-                    let init: String = name.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
+                    let init: String = name.chars().next().map(|ch| crate::i18n::upper(&ch.to_string())).unwrap_or_default();
                     draw::text_t(g, F::Hero, &init, av.x + av.w / 2.0, av.y + av.h / 2.0, 38.0, 0.0, WHITE, Align::Center);
                 }
             }
             let n = draw::fit(g, F::Hero, &name, 40.0, 0.0, 470.0);
-            draw::text_t(g, F::UiBold, "PLAYED BY", tx + 2.0, cy - 20.0, 15.0, 0.36, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::UiBold, t!("core.card.played_by"), tx + 2.0, cy - 20.0, 15.0, 0.36, TEXT_DIM, Align::Left);
             draw::text_t(g, F::Hero, &n, tx, cy + 16.0, 40.0, 0.0, WHITE, Align::Left);
             x = tx + draw::measure(g, F::Hero, &n, 40.0, 0.0).max(140.0) + 48.0;
             draw_line(x - 24.0, cy - 30.0, x - 24.0, cy + 30.0, 1.5, alpha(TEXT_DIM, 0.3));
         }
-        draw::text_t(g, F::UiBold, "PLAYED ON", x + 2.0, cy - 20.0, 15.0, 0.36, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::UiBold, t!("core.card.played_on"), x + 2.0, cy - 20.0, 15.0, 0.36, TEXT_DIM, Align::Left);
         draw::text_t(g, F::HeroB, &c.when.date_label(), x, cy + 14.0, 30.0, 0.02, TEXT, Align::Left);
 
         // Logo on the right, the website next to it.
@@ -606,7 +610,7 @@ fn save(img: Image, name: String) -> Result<Saved, String> {
             }
         }
     }
-    Err(err.unwrap_or_else(|| "no folder to save in".into()))
+    Err(err.unwrap_or_else(|| t!("core.card.no_folder").into()))
 }
 
 /// Show the saved card in the file manager (Finder / Explorer select it).
@@ -674,10 +678,11 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    /// "16 NOV 2026"
+    /// "16 NOV 2026" (each language its own way: "16. NOV. 2026", "2026年11月16日" …)
     fn date_label(&self) -> String {
-        const M: [&str; 12] = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-        format!("{} {} {}", self.d, M[(self.mo.clamp(1, 12) - 1) as usize], self.y)
+        let months: Vec<&str> = t!("core.date.months").split(' ').collect();
+        let month = months.get((self.mo.clamp(1, 12) - 1) as usize).copied().unwrap_or("");
+        t!("core.date.format", d = self.d, month = month, y = self.y)
     }
 }
 
@@ -941,13 +946,14 @@ impl Share {
                 draw::keycap(g, r.x + 24.0, r.y + 26.0, "C", 14.0, col);
             }
             let label = if busy {
-                format!("SAVING{}", ".".repeat(1 + (ctx.time * 3.0) as usize % 3))
+                format!("{}{}", t!("core.card.saving"), ".".repeat(1 + (ctx.time * 3.0) as usize % 3))
             } else if just_saved {
-                "SAVED".to_string()
+                t!("core.card.saved_short").to_string()
             } else {
-                "SAVE CARD".to_string()
+                t!("core.card.save").to_string()
             };
-            draw::text_t(g, F::Hero, &label, r.x + r.w / 2.0 + 22.0, r.y + 26.0, 30.0, 0.02, col, Align::Center);
+            let (label, size) = crate::ui::fit_label(g, F::Hero, &label, 30.0, 0.02, r.w - 80.0);
+            draw::text_t(g, F::Hero, &label, r.x + r.w / 2.0 + 22.0, r.y + 26.0, size, 0.02, col, Align::Center);
             if over && ctx.ui.pressed && !ctx.ui.consumed {
                 ctx.ui.consumed = true;
                 self.clicked = true;
@@ -956,9 +962,9 @@ impl Share {
         // ---- key hints (controller: X / Y)
         {
             let g = &ctx.gfx;
-            let mut hints: Vec<(&str, &str)> = vec![(if pad { "F" } else { "C" }, "SAVE CARD")];
+            let mut hints: Vec<(&str, &str)> = vec![(if pad { "F" } else { "C" }, t!("core.card.save"))];
             if self.saved_path().is_some() {
-                hints.push((if pad { "P" } else { "O" }, "OPEN FOLDER"));
+                hints.push((if pad { "P" } else { "O" }, t!("core.card.open_folder")));
             }
             let w = crate::ui::hint_bar_width(g, &hints);
             crate::ui::hint_bar(g, 90.0 + w, g.vh - 56.0, &hints);
@@ -991,8 +997,10 @@ impl Share {
                 if let Some(t) = &n.thumb {
                     draw_texture_ex(t, tr.x, tr.y, alpha(WHITE, k), DrawTextureParams { dest_size: Some(tr.size()), ..Default::default() });
                 }
-                // OPEN FOLDER button (right).
-                let br = Rect::new(r.x + r.w - 214.0, r.y + 22.0, 192.0, 48.0);
+                // OPEN FOLDER button (right), as wide as its words.
+                let open_l = t!("core.card.open_folder");
+                let bw = (draw::measure(g, F::UiBold, open_l, 16.0, 0.12) + 82.0).clamp(192.0, 300.0);
+                let br = Rect::new(r.x + r.w - 22.0 - bw, r.y + 22.0, bw, 48.0);
                 let over = br.contains(ctx.ui.mouse);
                 draw::skew(br, 12.0, alpha(mix(BG1, c, if over { 0.3 } else { 0.12 }), k));
                 draw::skew_line(br, 12.0, 1.5, alpha(c, (if over { 1.0 } else { 0.6 }) * k));
@@ -1003,15 +1011,18 @@ impl Share {
                     draw::keycap(g, br.x + 18.0, br.y + 24.0, "O", 13.0, col)
                 };
                 let lx = br.x + 18.0 + gw + 12.0;
-                draw::text_t(g, F::UiBold, "OPEN FOLDER", lx, br.y + 24.0, 16.0, 0.12, col, Align::Left);
+                let open_l = draw::fit(g, F::UiBold, open_l, 16.0, 0.12, br.x + br.w - 14.0 - lx);
+                draw::text_t(g, F::UiBold, &open_l, lx, br.y + 24.0, 16.0, 0.12, col, Align::Left);
                 // Text between.
                 let tx = r.x + 22.0 + tw + 24.0;
                 let max_w = br.x - tx - 16.0;
-                draw::text_t(g, F::Hero, "CARD SAVED", tx, r.y + 26.0, 24.0, 0.02, alpha(c, k), Align::Left);
+                let saved = draw::fit(g, F::Hero, t!("core.card.saved"), 24.0, 0.02, max_w);
+                draw::text_t(g, F::Hero, &saved, tx, r.y + 26.0, 24.0, 0.02, alpha(c, k), Align::Left);
                 let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
                 let dir = path.parent().map(|d| pretty_dir(d, dirs::home_dir().as_deref())).unwrap_or_default();
                 let file = draw::fit(g, F::UiSemi, &file, 15.0, 0.0, max_w);
-                let dir = format!("in {}", fit_left(g, F::UiSemi, &dir, 15.0, max_w - draw::measure(g, F::UiSemi, "in ", 15.0, 0.0)));
+                let room = max_w - draw::measure(g, F::UiSemi, &t!("core.card.in_folder", folder = ""), 15.0, 0.0);
+                let dir = t!("core.card.in_folder", folder = fit_left(g, F::UiSemi, &dir, 15.0, room));
                 draw::text_t(g, F::UiSemi, &file, tx, r.y + 54.0, 15.0, 0.0, alpha(TEXT, k), Align::Left);
                 draw::text_t(g, F::UiSemi, &dir, tx, r.y + 74.0, 15.0, 0.0, alpha(TEXT_DIM, k), Align::Left);
                 if over {
@@ -1023,7 +1034,8 @@ impl Share {
                 }
             }
             Err(e) => {
-                draw::text_t(g, F::Hero, "COULDN'T SAVE THE CARD", r.x + 28.0, r.y + 32.0, 24.0, 0.02, alpha(c, k), Align::Left);
+                let failed = draw::fit(g, F::Hero, t!("core.card.save_failed"), 24.0, 0.02, r.w - 56.0);
+                draw::text_t(g, F::Hero, &failed, r.x + 28.0, r.y + 32.0, 24.0, 0.02, alpha(c, k), Align::Left);
                 let m = draw::fit(g, F::UiSemi, e, 15.0, 0.0, r.w - 56.0);
                 draw::text_t(g, F::UiSemi, &m, r.x + 28.0, r.y + 64.0, 15.0, 0.0, alpha(TEXT_DIM, k), Align::Left);
             }

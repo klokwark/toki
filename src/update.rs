@@ -119,21 +119,21 @@ impl Ord for Version {
 /// Why this copy doesn't update itself (None = it does).
 pub fn disabled_reason() -> Option<&'static str> {
     if std::env::var("TOKI_DISABLE_UPDATER").map(|v| v == "1").unwrap_or(false) {
-        return Some("updates are turned off for this copy (TOKI_DISABLE_UPDATER)");
+        return Some(t!("core.update.off"));
     }
     platform()?;
     if std::env::var_os("SteamAppId").is_some() || std::env::var_os("SteamGameId").is_some() {
-        return Some("updates via Steam");
+        return Some(t!("core.update.steam"));
     }
     let exe = std::env::current_exe().ok();
     if exe.as_ref().and_then(|e| e.parent()).map(|d| d.join("steam_appid.txt").exists()).unwrap_or(false) {
-        return Some("updates via Steam");
+        return Some(t!("core.update.steam"));
     }
     if cfg!(target_os = "macos") && running_bundle().is_none() {
-        return Some("dev build — not running from Toki.app");
+        return Some(t!("core.update.dev_build"));
     }
     if install_dir().map(|d| d.join(".itch").is_dir()).unwrap_or(false) {
-        return Some("updates via itch");
+        return Some(t!("core.update.itch"));
     }
     None
 }
@@ -291,10 +291,10 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
 pub fn verify(path: &Path, a: &Asset) -> Result<(), String> {
     let size = std::fs::metadata(path).map(|m| m.len()).map_err(|e| e.to_string())?;
     if size != a.size {
-        return Err(format!("size mismatch ({size} bytes, expected {})", a.size));
+        return Err(t!("core.update.size_mismatch", size = size, expected = a.size));
     }
     if sha256_file(path)? != a.sha256.to_lowercase() {
-        return Err("checksum mismatch".into());
+        return Err(t!("core.update.checksum").into());
     }
     Ok(())
 }
@@ -306,7 +306,7 @@ fn download_path(r: &Release) -> Result<PathBuf, String> {
         _ => install_dir().ok_or("no install folder")?,
     };
     if !writable(&dir) {
-        return Err(format!("can't write to the game's folder — download the new version from {SITE}"));
+        return Err(t!("core.update.cant_write", site = SITE));
     }
     Ok(if cfg!(target_os = "windows") { dir.join("Toki.exe.new") } else { dir.join(format!(".Toki-{}.dmg", r.version)) })
 }
@@ -315,7 +315,7 @@ fn download_path(r: &Release) -> Result<PathBuf, String> {
 pub fn download(r: &Release, done: Arc<AtomicU64>) -> Result<PathBuf, String> {
     use std::io::{Read, Write};
     if cfg!(target_os = "macos") && running_bundle().map(|b| b.to_string_lossy().contains("/AppTranslocation/")).unwrap_or(false) {
-        return Err("move Toki to Applications to enable updates".into());
+        return Err(t!("core.update.move_to_apps").into());
     }
     let path = download_path(r)?;
     let url = if r.asset.url.starts_with("http") { r.asset.url.clone() } else { format!("{}/{}", base(), r.asset.url.trim_start_matches('/')) };
@@ -355,7 +355,7 @@ pub fn download(r: &Release, done: Arc<AtomicU64>) -> Result<PathBuf, String> {
                     pos += n as u64;
                     done.store(pos, Ordering::Relaxed);
                     if pos > r.asset.size {
-                        return Err("download is larger than announced".into());
+                        return Err(t!("core.update.larger").into());
                     }
                 }
                 file.flush().map_err(|e| e.to_string())?;
@@ -368,12 +368,12 @@ pub fn download(r: &Release, done: Arc<AtomicU64>) -> Result<PathBuf, String> {
                 elog!("[update] download: {e} (resuming)");
                 std::thread::sleep(std::time::Duration::from_secs(1 << attempt));
             }
-            Err(e) => return Err(format!("download failed: {e}")),
+            Err(e) => return Err(t!("core.update.download_failed", error = e)),
         }
     }
     if let Err(e) = verify(&path, &r.asset) {
         let _ = std::fs::remove_file(&path);
-        return Err(format!("rejected the download: {e}"));
+        return Err(t!("core.update.rejected", error = e));
     }
     Ok(path)
 }
@@ -394,13 +394,13 @@ pub fn install(file: &Path, r: &Release) -> Result<Installed, String> {
     {
         use std::process::Command;
         let _ = r;
-        let Some(bundle) = running_bundle() else { return Ok(Installed::Message(format!("download the new version from {SITE}"))) };
+        let Some(bundle) = running_bundle() else { return Ok(Installed::Message(t!("core.update.manual", site = SITE))) };
         if bundle.to_string_lossy().contains("/AppTranslocation/") {
-            return Ok(Installed::Message("move Toki to Applications to enable updates".into()));
+            return Ok(Installed::Message(t!("core.update.move_to_apps").into()));
         }
         let dir = bundle.parent().ok_or("no install folder")?.to_path_buf();
         if !writable(&dir) {
-            return Ok(Installed::Message(format!("download the new version from {SITE}")));
+            return Ok(Installed::Message(t!("core.update.manual", site = SITE)));
         }
         let new_app = dir.join(".Toki.app.new");
         let old_app = dir.join(".Toki.app.old");
@@ -409,21 +409,21 @@ pub fn install(file: &Path, r: &Release) -> Result<Installed, String> {
         let _ = std::fs::create_dir_all(&mnt);
         let attached = Command::new("hdiutil").args(["attach", "-nobrowse", "-noautoopen", "-readonly", "-mountpoint"]).arg(&mnt).arg(file).status().map(|s| s.success()).unwrap_or(false);
         if !attached {
-            return Err("couldn't open the update disk image".into());
+            return Err(t!("core.update.dmg_open").into());
         }
         let copied = Command::new("ditto").arg(mnt.join("Toki.app")).arg(&new_app).status().map(|s| s.success()).unwrap_or(false);
         let _ = Command::new("hdiutil").args(["detach", "-quiet", "-force"]).arg(&mnt).status();
         let _ = std::fs::remove_dir(&mnt);
         if !copied || !new_app.join("Contents").is_dir() {
             let _ = std::fs::remove_dir_all(&new_app);
-            return Err("the update disk image has no Toki.app".into());
+            return Err(t!("core.update.dmg_empty").into());
         }
         let _ = Command::new("xattr").args(["-dr", "com.apple.quarantine"]).arg(&new_app).status();
         let _ = std::fs::remove_dir_all(&old_app);
-        std::fs::rename(&bundle, &old_app).map_err(|e| format!("couldn't move the old app: {e}"))?;
+        std::fs::rename(&bundle, &old_app).map_err(|e| t!("core.update.move_old", error = e))?;
         if let Err(e) = std::fs::rename(&new_app, &bundle) {
             let _ = std::fs::rename(&old_app, &bundle);
-            return Err(format!("couldn't move the new app: {e}"));
+            return Err(t!("core.update.move_new", error = e));
         }
         let _ = std::fs::remove_file(file);
         Command::new("open").arg("-n").arg(&bundle).spawn().map_err(|e| e.to_string())?;
@@ -435,14 +435,14 @@ pub fn install(file: &Path, r: &Release) -> Result<Installed, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let dir = exe.parent().ok_or("no folder")?.to_path_buf();
         if !writable(&dir) {
-            return Ok(Installed::Message(format!("download the new version from {SITE}")));
+            return Ok(Installed::Message(t!("core.update.manual", site = SITE)));
         }
         let old = dir.join("Toki.exe.old");
         let _ = std::fs::remove_file(&old);
-        std::fs::rename(&exe, &old).map_err(|e| format!("couldn't move the old game: {e}"))?;
+        std::fs::rename(&exe, &old).map_err(|e| t!("core.update.move_old", error = e))?;
         if let Err(e) = std::fs::rename(file, &exe) {
             let _ = std::fs::rename(&old, &exe);
-            return Err(format!("couldn't move the new game: {e}"));
+            return Err(t!("core.update.move_new", error = e));
         }
         let args: Vec<String> = std::env::args().skip(1).collect();
         std::process::Command::new(&exe).args(&args).current_dir(&dir).spawn().map_err(|e| format!("couldn't start the new version: {e}"))?;
@@ -451,7 +451,7 @@ pub fn install(file: &Path, r: &Release) -> Result<Installed, String> {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (file, r);
-        Ok(Installed::Message(format!("download the new version from {SITE}")))
+        Ok(Installed::Message(t!("core.update.manual", site = SITE)))
     }
 }
 
@@ -539,7 +539,7 @@ impl Updater {
                 Ok(None) => self.state = State::UpToDate,
                 Err(e) => {
                     elog!("[update] check failed: {e}");
-                    self.state = if self.manual { State::Failed(format!("couldn't reach {}", crate::online::api::host_label())) } else { State::Idle };
+                    self.state = if self.manual { State::Failed(t!("core.update.unreachable", host = crate::online::api::host_label())) } else { State::Idle };
                 }
             }
         }

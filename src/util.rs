@@ -176,6 +176,19 @@ pub fn hash01(a: u64, b: u64) -> f32 {
 
 // ---------------------------------------------------------------- misc
 
+/// A percentage the way the current language writes it: 98.21% · 98,21 % · %98,21.
+pub fn fmt_pct(v: f32, decimals: usize) -> String {
+    use crate::i18n::Lang;
+    let n = format!("{v:.decimals$}");
+    match crate::i18n::current() {
+        Lang::En | Lang::Ja => format!("{n}%"),
+        Lang::Tr => format!("%{}", n.replace('.', ",")),
+        Lang::Ru | Lang::Pl => format!("{}%", n.replace('.', ",")),
+        // A no-break space before the sign.
+        Lang::De | Lang::Fr | Lang::Es => format!("{}\u{a0}%", n.replace('.', ",")),
+    }
+}
+
 pub fn fmt_time(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     format!("{}:{:02}", s / 60, s % 60)

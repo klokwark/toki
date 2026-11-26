@@ -30,14 +30,14 @@ impl Credits {
             Line::Gap(420.0),
             Line::Logo,
             Line::Gap(150.0),
-            Line::Head("A GAME BY".into()),
+            Line::Head(t!("core.credits.a_game_by").into()),
             Line::Big("LILIYA".into()),
             Line::Small("klokwark.com".into()),
             Line::Gap(110.0),
-            Line::Head("DESIGN · CODE · DIRECTION".into()),
+            Line::Head(t!("core.credits.design").into()),
             Line::Text("Liliya".into()),
             Line::Gap(110.0),
-            Line::Head("MUSIC".into()),
+            Line::Head(t!("core.credits.music").into()),
         ];
         for s in &ctx.lib.songs {
             lines.push(Line::Text(format!("{} — {}", s.meta.artist, s.meta.title)));
@@ -51,10 +51,10 @@ impl Credits {
         }
         lines.extend([
             Line::Gap(90.0),
-            Line::Head("SOUND DESIGN".into()),
-            Line::Text("Recorded effects, mixed for Toki".into()),
+            Line::Head(t!("core.credits.sound").into()),
+            Line::Text(t!("core.credits.sound_line").into()),
             Line::Gap(18.0),
-            Line::Small("Recorded effects from freesound.org (CC0):".into()),
+            Line::Small(t!("core.credits.freesound").into()),
             Line::Small("Tennis smash — gprosser · quick woosh — florianreichelt".into()),
             Line::Small("Whoosh stereo light — xkeril · Sliding Trailer Woosh — qubodup".into()),
             Line::Small("Distorted Whoosh Impactful — SoundEffectsForAll".into()),
@@ -62,27 +62,31 @@ impl Credits {
             Line::Small("UI & game sounds — steaq · CS279 · Rob_Marion · KieranKeegan · Rudmer_Rotteveel".into()),
             Line::Small("Jofae · GameAudio · NoisyRedFox · jeckkech · suntemple".into()),
             Line::Gap(18.0),
-            Line::Small("Hit sounds, countdown and overdrive: studio recordings from the".into()),
-            Line::Small("University of Iowa Musical Instrument Samples (theremin.music.uiowa.edu)".into()),
-            Line::Small("Drum kit pack from OpenGameArt.org (CC0) — phoenix1291 · Spring Spring".into()),
+            Line::Small(t!("core.credits.iowa_1").into()),
+            Line::Small(t!("core.credits.iowa_2").into()),
+            Line::Small(t!("core.credits.drums", authors = "phoenix1291 · Spring Spring")),
             Line::Gap(110.0),
-            Line::Head("TYPE".into()),
+            Line::Head(t!("core.credits.type").into()),
             Line::Text("Kanit — Cadson Demak".into()),
             Line::Text("Chakra Petch — Cadson Demak".into()),
             Line::Text("Share Tech Mono — Carrois Apostrophe".into()),
+            Line::Text("Exo 2 — Natanael Gama".into()),
+            Line::Text("JetBrains Mono — JetBrains".into()),
+            Line::Text("M PLUS 1p — M+ FONTS Project".into()),
+            Line::Text("Dela Gothic One — artakana".into()),
             Line::Small("SIL Open Font License".into()),
             Line::Gap(110.0),
-            Line::Head("ICONS".into()),
+            Line::Head(t!("core.credits.icons").into()),
             Line::Text("Game Icons — Kenney (kenney.nl)".into()),
             Line::Text("Cursor Pack — Kenney (kenney.nl)".into()),
             Line::Text("Input Prompts — Kenney (kenney.nl)".into()),
             Line::Small("CC0".into()),
             Line::Gap(110.0),
-            Line::Head("BUILT WITH".into()),
+            Line::Head(t!("core.credits.built_with").into()),
             Line::Text("Rust · macroquad · cpal · symphonia · rustfft · serde".into()),
-            Line::Small("Video: OpenH264 (Cisco, BSD)".into()),
+            Line::Small(t!("core.credits.video", lib = "OpenH264 (Cisco, BSD)")),
             Line::Gap(220.0),
-            Line::Big("THANKS FOR PLAYING".into()),
+            Line::Big(t!("core.credits.thanks").into()),
             Line::Gap(600.0),
         ]);
         super::title::ensure_menu_music(ctx);
@@ -159,9 +163,9 @@ impl Scene for Credits {
             }
             y += h;
         }
-        if ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
+        if ui::esc_back(&mut ctx.ui, &ctx.gfx, t!("core.common.back")) {
             self.back = true;
         }
-        ui::hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("SPACE", "FAST")]);
+        ui::hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("SPACE", t!("core.credits.fast"))]);
     }
 }

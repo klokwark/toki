@@ -71,29 +71,29 @@ fn normalize_tags(meta: &mut serde_json::Value) {
 }
 
 pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
-    let song_json = std::fs::read_to_string(dir.join("song.json")).map_err(|_| "song.json is missing".to_string())?;
-    let mut meta: serde_json::Value = serde_json::from_str(&song_json).map_err(|e| format!("song.json is broken: {e}"))?;
+    let song_json = std::fs::read_to_string(dir.join("song.json")).map_err(|_| t!("core.api.code.song_json_required").to_string())?;
+    let mut meta: serde_json::Value = serde_json::from_str(&song_json).map_err(|e| t!("core.publish.song_json_broken", error = e))?;
     let has = |k: &str| meta.get(k).and_then(|v| v.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false);
     if !has("title") || !has("artist") {
-        return Err("song.json needs a title and an artist".into());
+        return Err(t!("core.api.code.song_json_needs_title_and_artist").into());
     }
     let audio_file = meta.get("audio").and_then(|a| a.as_str()).unwrap_or("").to_string();
     // Only a file that really is in the song folder: a plain name (no "..", no other folder,
     // no absolute path) and not a link to somewhere else.
     if !audio_file.is_empty() && !crate::song::safe_name(&audio_file) {
-        return Err("the audio file has to be in the song's folder".into());
+        return Err(t!("core.publish.audio_outside").into());
     }
     let audio_path = dir.join(&audio_file);
     let aext = ext(&audio_file);
     if audio_file.is_empty() || !regular_file(&audio_path) {
-        return Err("the song's audio file is missing".into());
+        return Err(t!("core.publish.audio_missing").into());
     }
     if !AUDIO_EXTS.contains(&aext.as_str()) {
-        return Err(format!("audio must be mp3, wav, ogg or flac (this is .{aext})"));
+        return Err(t!("core.publish.audio_format", ext = aext));
     }
     let audio_size = std::fs::metadata(&audio_path).map(|m| m.len()).unwrap_or(0);
     if audio_size > MAX_AUDIO {
-        return Err(format!("the audio file is {} (50 MB max) — try an mp3", mb(audio_size)));
+        return Err(t!("core.publish.audio_large", size = mb(audio_size)));
     }
     let audio_name = format!("audio.{aext}");
     meta["audio"] = serde_json::Value::String(audio_name.clone());
@@ -136,12 +136,12 @@ pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
             _ => MAX_JSON,
         };
         if size > limit {
-            return Err(format!("{n} is {} (max {})", mb(size), mb(limit)));
+            return Err(t!("core.publish.file_large", file = &n, size = mb(size), max = mb(limit)));
         }
         if e == "json" {
             let txt = std::fs::read_to_string(&p).map_err(|e| format!("{n}: {e}"))?;
             if serde_json::from_str::<serde_json::Value>(&txt).is_err() {
-                return Err(format!("{n} is not valid JSON"));
+                return Err(t!("core.publish.bad_json", file = &n));
             }
         }
         // Bundle names are lower-case (CHARTS / cover.* / video.mp4 checks above).
@@ -149,11 +149,11 @@ pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
         parts.push(Part { name: bundle, source: Source::File(p, size) });
     }
     if !parts.iter().any(|p| CHARTS.contains(&p.name.as_str())) {
-        return Err("the song needs at least one chart (easy / normal / hard / expert)".into());
+        return Err(t!("core.publish.no_chart").into());
     }
     let total: u64 = parts.iter().map(|p| p.size()).sum();
     if total > MAX_TOTAL {
-        return Err(format!("the song is {} (95 MB max) — drop the video or use an mp3", mb(total)));
+        return Err(t!("core.publish.too_large", size = mb(total)));
     }
     Ok(parts)
 }
@@ -239,7 +239,7 @@ impl PublishError {
 pub fn publish(dir: &Path, id: Option<&str>, token: &Token, sent: Arc<AtomicU64>, total: Arc<AtomicU64>) -> Result<RemoteSong, PublishError> {
     let parts = collect(dir).map_err(PublishError::Local)?;
     if !rights_confirmed(&parts) {
-        return Err(PublishError::Local("confirm you're allowed to share this music first".into()));
+        return Err(PublishError::Local(t!("core.publish.rights").into()));
     }
     let boundary = format!("----TokiBoundary{:016x}", crate::util::hash_str(&format!("{:?}{}", std::time::SystemTime::now(), dir.display())));
     let body = multipart(&parts, &boundary).map_err(PublishError::Local)?;

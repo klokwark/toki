@@ -12,7 +12,8 @@ pub const BUG_DETAILS_MAX: usize = 5000;
 pub const CONTENT_DETAILS_MAX: usize = 2000;
 pub const LOG_MAX: usize = crate::log::REPORT_MAX;
 
-/// Why something is reported: (API value, what the player reads).
+/// Why something is reported: (API value, what the player reads in English; `reason_label`
+/// gives it in the current language).
 pub const REASONS: [(&str, &str); 10] = [
     ("hateful", "hate or discrimination"),
     ("harassment", "harassment or bullying"),
@@ -116,9 +117,9 @@ impl Report {
     /// What the server would refuse anyway, in words.
     pub fn check(&self) -> Result<(), &'static str> {
         match self {
-            Report::Bug { summary, .. } if summary.is_empty() => Err("write a short summary first"),
-            Report::Content { target, .. } if target.is_empty() => Err("nothing to report"),
-            Report::Content { reason, .. } if !REASONS.iter().any(|r| r.0 == reason) => Err("pick a reason"),
+            Report::Bug { summary, .. } if summary.is_empty() => Err(t!("core.report.need_summary")),
+            Report::Content { target, .. } if target.is_empty() => Err(t!("core.report.nothing")),
+            Report::Content { reason, .. } if !REASONS.iter().any(|r| r.0 == reason) => Err(t!("core.report.need_reason")),
             _ => Ok(()),
         }
     }
@@ -146,11 +147,28 @@ fn id_of(v: serde_json::Value) -> String {
 }
 
 /// A failed report, in words.
+/// What the player reads for reason `REASONS[i]`, in the current language.
+#[allow(dead_code)] // for the report form as the menus move to t!
+pub fn reason_label(i: usize) -> &'static str {
+    match REASONS.get(i).map(|r| r.0).unwrap_or("other") {
+        "hateful" => t!("core.report.hateful"),
+        "harassment" => t!("core.report.harassment"),
+        "sexual" => t!("core.report.sexual"),
+        "violent" => t!("core.report.violent"),
+        "ai_music" => t!("core.report.ai_music"),
+        "spam" => t!("core.report.spam"),
+        "cheating" => t!("core.report.cheating"),
+        "impersonation" => t!("core.report.impersonation"),
+        "broken" => t!("core.report.broken"),
+        _ => t!("core.report.other"),
+    }
+}
+
 pub fn error_line(e: &ApiError) -> String {
     match e {
         ApiError::InvalidRequest(d) => match d.first() {
-            Some(m) => format!("the server didn't take it: {m}"),
-            None => "the server didn't take it — check the text and try again".into(),
+            Some(m) => t!("core.report.not_taken_why", detail = m),
+            None => t!("core.report.not_taken").into(),
         },
         // 429 without a code (a proxy): still the hourly report limit.
         ApiError::RateLimited => super::api::code_message("too_many_reports"),

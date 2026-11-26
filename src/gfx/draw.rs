@@ -214,7 +214,9 @@ pub fn breakable(a: char, b: char) -> bool {
 
 /// The face character `c` is drawn in, `cur` being the face of the run it follows.
 fn pick(g: &Gfx, chain: &[Face; 5], c: char, cur: Option<Face>) -> Face {
-    if c.is_whitespace() || c.is_control() {
+    // Spaces stay in the run (every face has a plain space; the others, like the ideographic
+    // space, only where the face has them).
+    if c == ' ' || c.is_control() || (c.is_whitespace() && covers(g, cur.unwrap_or(chain[0]), c)) {
         return cur.unwrap_or(chain[0]);
     }
     // Punctuation and symbols stay in the run's fallback face when it has them: 、。！… in a
@@ -811,6 +813,16 @@ fn pad_glyphs(label: &str) -> Vec<crate::prompts::Glyph> {
     }
 }
 
+/// What a keycap says: the key's name ("ESC", "SPACE" stay as printed on keys), except the
+/// "ANY KEY" of "press any key" hints, which is words.
+pub fn key_text(label: &str) -> &str {
+    if label == "ANY KEY" {
+        t!("core.key.any")
+    } else {
+        label
+    }
+}
+
 /// Width of [`keycap`] for `label` at text size `size`.
 pub fn keycap_width(g: &Gfx, label: &str, size: f32) -> f32 {
     let pad = pad_glyphs(label);
@@ -820,7 +832,7 @@ pub fn keycap_width(g: &Gfx, label: &str, size: f32) -> f32 {
     if crate::prompts::key_sprite(label).is_some() {
         size * 1.75
     } else {
-        measure(g, F::UiBold, label, size, 0.04) + size * 1.1
+        measure(g, F::UiBold, key_text(label), size, 0.04) + size * 1.1
     }
 }
 
@@ -835,6 +847,7 @@ pub fn keycap(g: &Gfx, x: f32, y: f32, label: &str, size: f32, color: Color) -> 
     if let Some(w) = crate::prompts::key_sprite(label).and_then(|n| crate::prompts::draw_sprite(n, x, y, size * 1.75, color)) {
         return w;
     }
+    let label = key_text(label);
     let w = measure(g, F::UiBold, label, size, 0.04) + size * 1.1;
     let h = size * 1.7;
     let r = Rect::new(x, y - h / 2.0, w, h);

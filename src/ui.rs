@@ -313,10 +313,13 @@ impl Ui {
         let sk = r.h * 0.28;
         let lift = h * 3.0;
         let rr = Rect::new(r.x, r.y - lift, r.w, r.h);
+        // Translations run long: the label shrinks a little, then is cut, rather than spill out.
+        let room = r.w - sk - 20.0;
         if !enabled {
             draw::skew(rr, sk, alpha(self.bg2(), 0.6));
             draw::skew_line(rr, sk, 1.5, alpha(self.line(), 0.8));
-            draw::text_t(g, F::UiSemi, label, rr.x + rr.w / 2.0 + sk / 2.0, rr.y + rr.h / 2.0, r.h * 0.38, 0.12, TEXT_FAINT, Align::Center);
+            let (label, size) = fit_label(g, F::UiSemi, label, r.h * 0.38, 0.12, room);
+            draw::text_t(g, F::UiSemi, &label, rr.x + rr.w / 2.0 + sk / 2.0, rr.y + rr.h / 2.0, size, 0.12, TEXT_FAINT, Align::Center);
             return false;
         }
         if primary {
@@ -324,7 +327,8 @@ impl Ui {
             g.additive(true);
             draw::glow_ellipse_raw(g, vec2(rr.x + rr.w / 2.0, rr.y + rr.h / 2.0), rr.w * 0.7, rr.h * 1.4, alpha(acc, 0.12 + 0.2 * h));
             g.additive(false);
-            draw::text_t(g, F::UiBold, label, rr.x + rr.w / 2.0 + sk / 2.0, rr.y + rr.h / 2.0, r.h * 0.4, 0.14, BG0, Align::Center);
+            let (label, size) = fit_label(g, F::UiBold, label, r.h * 0.4, 0.14, room);
+            draw::text_t(g, F::UiBold, &label, rr.x + rr.w / 2.0 + sk / 2.0, rr.y + rr.h / 2.0, size, 0.14, BG0, Align::Center);
         } else {
             draw::skew(rr, sk, alpha(mix(self.bg1(), acc, 0.12 * h), 0.85));
             draw::skew_line(rr, sk, 1.5 + h, alpha(mix(self.line(), acc, h), 1.0));
@@ -333,17 +337,8 @@ impl Ui {
                 let w = rr.w * h;
                 draw::skew(Rect::new(rr.x, rr.y + rr.h - 3.0, w, 3.0), 0.0, alpha(acc, h));
             }
-            draw::text_t(
-                g,
-                F::UiSemi,
-                label,
-                rr.x + rr.w / 2.0 + sk / 2.0,
-                rr.y + rr.h / 2.0,
-                r.h * 0.38,
-                0.12,
-                mix(TEXT_DIM, TEXT, h),
-                Align::Center,
-            );
+            let (label, size) = fit_label(g, F::UiSemi, label, r.h * 0.38, 0.12, room);
+            draw::text_t(g, F::UiSemi, &label, rr.x + rr.w / 2.0 + sk / 2.0, rr.y + rr.h / 2.0, size, 0.12, mix(TEXT_DIM, TEXT, h), Align::Center);
         }
         if clicked {
             self.sounds.push(Sfx::UiSelect);
@@ -364,17 +359,8 @@ impl Ui {
         let h = self.anim(id, over || selected, 16.0);
         draw::chamfer(r, 6.0, alpha(mix(self.bg1(), color, 0.18 * h + if selected { 0.25 } else { 0.0 }), 0.92));
         draw::chamfer_line(r, 6.0, 1.5, alpha(mix(self.line(), color, h), 1.0));
-        draw::text_t(
-            g,
-            F::UiBold,
-            label,
-            r.x + r.w / 2.0,
-            r.y + r.h / 2.0,
-            r.h * 0.42,
-            0.08,
-            if selected { color } else { mix(TEXT_DIM, TEXT, h) },
-            Align::Center,
-        );
+        let (label, size) = fit_label(g, F::UiBold, label, r.h * 0.42, 0.08, r.w - 12.0);
+        draw::text_t(g, F::UiBold, &label, r.x + r.w / 2.0, r.y + r.h / 2.0, size, 0.08, if selected { color } else { mix(TEXT_DIM, TEXT, h) }, Align::Center);
         if clicked {
             self.sounds.push(Sfx::UiToggle);
         }
@@ -488,7 +474,7 @@ impl Ui {
         draw::skew_line(sw, 8.0 * k, 1.5, alpha(mix(self.line(), self.accent, on.max(0.4 * h)), 1.0));
         let kx = lerp(sw.x + 6.0 * k, sw.x + sw.w - 34.0 * k, on);
         draw::skew(Rect::new(kx, sw.y + 4.0 * k, 30.0 * k, sw.h - 8.0 * k), 6.0 * k, mix(TEXT_FAINT, self.accent, on));
-        let (word, col) = if *v { ("ON", self.accent) } else { ("OFF", TEXT_FAINT) };
+        let (word, col) = if *v { (t!("core.common.on"), self.accent) } else { (t!("core.common.off"), TEXT_FAINT) };
         draw::text_t(g, F::UiBold, word, sw.x - 16.0 * k, cy, 17.0 * k, 0.12, col, Align::Right);
         clicked
     }
@@ -737,6 +723,16 @@ impl Ui {
     }
 }
 
+/// `label` at `size`, or up to a quarter smaller, then cut with "…", to fit `max_w`: (text, size).
+pub fn fit_label(g: &Gfx, f: F, label: &str, size: f32, tracking: f32, max_w: f32) -> (String, f32) {
+    let w = draw::measure(g, f, label, size, tracking);
+    if w <= max_w {
+        return (label.to_string(), size);
+    }
+    let size = (size * max_w / w).max(size * 0.75);
+    (draw::fit(g, f, label, size, tracking, max_w), size)
+}
+
 /// The pieces of a paragraph a line may break between: (what joins it to the piece before, the
 /// piece). Words joined by a space; in Japanese single characters (with their punctuation and
 /// brackets kept on the right side, see `draw::breakable`), joined by nothing.
@@ -911,6 +907,7 @@ pub fn key_hint(g: &Gfx, x: f32, y: f32, key: &str, label: &str, align_right: bo
             return total;
         }
     }
+    let key = draw::key_text(key);
     let kw = draw::measure(g, F::UiBold, key, 15.0, 0.08) + 18.0;
     let lw = draw::measure(g, F::UiSemi, label, 15.0, 0.16);
     let total = kw + 10.0 + lw;

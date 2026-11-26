@@ -332,7 +332,8 @@ impl Playlists {
                     match r {
                         Some(Ok(done)) => self.apply_done(done),
                         Some(Err(e)) => self.fail(a, &e),
-                        None => self.toasts.push(format!("{} failed", a.what)),
+                        // `what` is the action's message with a {reason} slot.
+                        None => self.toasts.push(a.what.replace("{reason}", t!("core.playlists.unknown"))),
                     }
                     changed = true;
                     self.rev += 1;
@@ -422,12 +423,12 @@ impl Playlists {
             self.favorites = f;
         }
         let why = match e.code() {
-            Some("limit_reached") => "limit reached".to_string(),
-            Some("forbidden") => "not your playlist".to_string(),
-            Some("not_found") | Some("song_not_found") => "not found on tokigame.com".to_string(),
+            Some("limit_reached") => t!("core.playlists.limit").to_string(),
+            Some("forbidden") => t!("core.playlists.not_yours").to_string(),
+            Some("not_found") | Some("song_not_found") => t!("core.playlists.not_found").to_string(),
             _ => e.message(),
         };
-        self.toasts.push(format!("{} failed: {}", a.what, why));
+        self.toasts.push(a.what.replace("{reason}", &why));
         // Reconcile with the server.
         self.index_at = f64::MIN;
         if let Some(id) = a.refetch {
@@ -488,7 +489,7 @@ impl Playlists {
                 let t = t.clone();
                 let o = op.clone();
                 let job = spawn(move || types::playlist_song(FAVORITES, &o.song, o.on, &t).map(|_| Done::Fav(false)));
-                self.push(job, undo, if on { "Add to favorites" } else { "Remove from favorites" }, Some(FAVORITES.into()), Some(op));
+                self.push(job, undo, if on { t!("core.playlists.fail_fav_add") } else { t!("core.playlists.fail_fav_remove") }, Some(FAVORITES.into()), Some(op));
             }
             None => {
                 queue_fav(&mut self.fav_queue, op);
@@ -551,7 +552,7 @@ impl Playlists {
         self.index.insert(at, p.clone());
         self.opened.insert("new".into(), PlaylistDetail { playlist: p, songs: first_song.into_iter().collect() });
         let (t, title) = (token.clone(), title.to_string());
-        self.push(spawn(move || types::create_playlist(&title, &songs, &t).map(Done::Created)), undo, "Create playlist", None, None);
+        self.push(spawn(move || types::create_playlist(&title, &songs, &t).map(Done::Created)), undo, t!("core.playlists.fail_create"), None, None);
     }
 
     pub fn rename(&mut self, id: &str, title: &str, token: &Token) {
@@ -563,7 +564,7 @@ impl Playlists {
             d.playlist.title = title.to_string();
         }
         let (t, i, body) = (token.clone(), id.to_string(), serde_json::json!({ "title": title.trim() }));
-        self.push(spawn(move || types::patch_playlist(&i, body, &t).map(Done::Updated)), undo, "Rename", Some(id.into()), None);
+        self.push(spawn(move || types::patch_playlist(&i, body, &t).map(Done::Updated)), undo, t!("core.playlists.fail_rename"), Some(id.into()), None);
     }
 
     pub fn set_public(&mut self, id: &str, public: bool, token: &Token) {
@@ -575,7 +576,7 @@ impl Playlists {
             d.playlist.is_public = Some(public);
         }
         let (t, i, body) = (token.clone(), id.to_string(), serde_json::json!({ "isPublic": public }));
-        self.push(spawn(move || types::patch_playlist(&i, body, &t).map(Done::Updated)), undo, "Show on profile", Some(id.into()), None);
+        self.push(spawn(move || types::patch_playlist(&i, body, &t).map(Done::Updated)), undo, t!("core.playlists.fail_public"), Some(id.into()), None);
     }
 
     pub fn delete(&mut self, id: &str, token: &Token) {
@@ -583,7 +584,7 @@ impl Playlists {
         self.index.retain(|x| x.id != id);
         self.opened.remove(id);
         let (t, i) = (token.clone(), id.to_string());
-        self.push(spawn(move || types::delete_playlist(&i, &t).map(|_| Done::Deleted)), undo, "Delete playlist", None, None);
+        self.push(spawn(move || types::delete_playlist(&i, &t).map(|_| Done::Deleted)), undo, t!("core.playlists.fail_delete"), None, None);
     }
 
     /// Add (at the end) or remove a song in an own playlist (favorites go through `set_favorite`).
@@ -611,7 +612,7 @@ impl Playlists {
         }
         let (t, i, s) = (token.clone(), id.to_string(), key);
         let job = spawn(move || types::playlist_song(&i, &s, add, &t).map(|n| Done::Count(i.clone(), n)));
-        self.push(job, undo, if add { "Add to playlist" } else { "Remove from playlist" }, Some(id.into()), None);
+        self.push(job, undo, if add { t!("core.playlists.fail_add") } else { t!("core.playlists.fail_remove") }, Some(id.into()), None);
     }
 
     /// Move a song one place up (-1) or down (+1); sends the full new order.
@@ -625,7 +626,7 @@ impl Playlists {
         d.songs.swap(index, to as usize);
         let order: Vec<String> = d.songs.iter().map(|s| s.id.clone()).collect();
         let (t, i, body) = (token.clone(), id.to_string(), serde_json::json!({ "songs": order }));
-        self.push(spawn(move || types::patch_playlist(&i, body, &t).map(Done::Updated)), undo, "Reorder", Some(id.into()), None);
+        self.push(spawn(move || types::patch_playlist(&i, body, &t).map(Done::Updated)), undo, t!("core.playlists.fail_reorder"), Some(id.into()), None);
         Some(to as usize)
     }
 }
