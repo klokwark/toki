@@ -251,7 +251,11 @@ impl Scene for EditorHub {
     }
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
-        super::title::ensure_menu_music(ctx);
+        // The editor is silent: no menu music and no previews while you pick a song; the song
+        // is heard once you press Play in the Studio.
+        if ctx.preview_active() {
+            ctx.stop_preview(0.3);
+        }
         if let Some((h, id, d)) = &mut self.loading {
             let (id, d) = (id.clone(), *d);
             if let Some(r) = h.poll().cloned() {
@@ -355,7 +359,7 @@ impl Scene for EditorHub {
             ctx.play(Sfx::UiToggle);
         }
         if let Some(e) = ctx.lib.songs.get(self.sel).cloned() {
-            ctx.preview(&e);
+            ctx.stage.set_colors(e.accent(), e.accent2());
         }
         if std::mem::take(&mut self.import) {
             let picked = crate::mobile::pick_file("Import a song into Toki", "Audio", &["mp3", "ogg", "wav", "flac"]);

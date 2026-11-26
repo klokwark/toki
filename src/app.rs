@@ -496,6 +496,11 @@ impl Ctx {
         }
     }
 
+    /// A menu preview is playing or about to start.
+    pub fn preview_active(&self) -> bool {
+        self.music.song_id.is_some() || self.music.pending.is_some()
+    }
+
     pub fn stop_preview(&mut self, fade: f32) {
         self.audio.stop_music(fade);
         self.music.song_id = None;
