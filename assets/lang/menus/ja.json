@@ -120,7 +120,7 @@
   "menus.results.not_uploaded": "未送信: {why}",
   "menus.results.phone_local": "この端末だけの曲 ・ 送信しません",
   "menus.select.title": "曲選択",
-  "menus.select.tab_songs": "曲",
+  "menus.select.tab_songs": "楽曲",
   "menus.select.tab_playlists": "プレイリスト",
   "menus.select.tab_player_maps": "プレイヤーマップ",
   "menus.select.sort": "並び順: {name}",
