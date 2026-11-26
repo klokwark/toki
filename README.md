@@ -96,6 +96,8 @@ toki --play <song folder | level.toki> [--diff 0-4] [--at SECONDS]  # straight i
 
 ## Song Builder shortcuts
 
+Explorer: <kbd>↑</kbd><kbd>↓</kbd> select · <kbd>←</kbd><kbd>→</kbd> difficulty (<kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> in large icons) · <kbd>Enter</kbd> or double-click edit · <kbd>Backspace</kbd> / <kbd>Alt</kbd>+<kbd>←</kbd> back · <kbd>Alt</kbd>+<kbd>→</kbd> forward · <kbd>Alt</kbd>+<kbd>↑</kbd> up · <kbd>Tab</kbd> places · <kbd>Ctrl</kbd>+<kbd>F</kbd> or just type to search · right-click / <kbd>Shift</kbd>+<kbd>F10</kbd> menu · <kbd>Ctrl</kbd>+<kbd>1</kbd>/<kbd>2</kbd> view · <kbd>Ctrl</kbd>+<kbd>G</kbd> genre · <kbd>Ctrl</kbd>+<kbd>M</kbd> moods · <kbd>F5</kbd> refresh · <kbd>Esc</kbd> main menu.
+
 Click place · drag move · right-click delete · <kbd>1</kbd>–<kbd>9</kbd> note type · <kbd>T</kbd> retype selection · <kbd>H</kbd> mirror · <kbd>←</kbd><kbd>→</kbd> nudge · <kbd>Space</kbd> play · wheel scroll · <kbd>Cmd</kbd>+wheel zoom · <kbd>G</kbd> snap · <kbd>M</kbd> metronome · <kbd>B</kbd> tap tempo · <kbd>Cmd</kbd>+<kbd>Z</kbd>/<kbd>C</kbd>/<kbd>V</kbd>/<kbd>S</kbd> · <kbd>Enter</kbd> test from cursor.
 
 ## Credits & licences

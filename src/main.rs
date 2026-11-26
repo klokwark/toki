@@ -443,7 +443,7 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
         "select" => Box::new(scenes::select::Select::new(ctx)),
         "settings" => Box::new(scenes::settings::SettingsScene::new(ctx)),
         "credits" => Box::new(scenes::credits::Credits::new(ctx)),
-        "builder" => Box::new(scenes::editor::EditorHub::new(ctx)),
+        "builder" => scenes::editor::debug_builder(ctx),
         "editor" | "studio" => scenes::studio::debug_studio(ctx),
         "game" => scenes::game::debug_game(ctx, std::env::var("TOKI_SHOT_START").ok().and_then(|v| v.parse().ok()).unwrap_or(25.0)),
         "gamestudio" => scenes::game::debug_game_studio(ctx, std::env::var("TOKI_SHOT_START").ok().and_then(|v| v.parse().ok()).unwrap_or(25.0)),

@@ -5,6 +5,10 @@
 - Discord now shows what you're playing: the song, the difficulty, the time left and your
   grade. Turn it off in Settings → Account → Show activity on Discord. Songs you added yourself
   are never named, and test builds only say "Playtesting".
+- The Song Builder is now a song explorer: places on the left (the library, Studio songs, your
+  imports, player maps, level packages, hand-made and auto-generated charts, genres), a details
+  or large-icons view with sortable columns and search, a details pane with every action, a
+  right-click menu and full keyboard and controller control.
 
 ## 0.3.8
 

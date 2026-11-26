@@ -745,8 +745,39 @@ impl Kit {
     /// One-line text field. Returns true when the text changed.
     #[allow(clippy::too_many_arguments)]
     pub fn text(&mut self, ui: &mut Ui, g: &Gfx, key: &str, r: Rect, label: &str, v: &mut String, placeholder: &str) -> bool {
-        let id = uid(key);
         let f = Self::split_row(g, r, label);
+        self.text_in(ui, g, uid(key), f, v, placeholder, 0.0)
+    }
+
+    /// A search box: magnifier on the left, and a clear button while there is text. Returns
+    /// true when the text changed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn search(&mut self, ui: &mut Ui, g: &Gfx, key: &str, r: Rect, v: &mut String, placeholder: &str) -> bool {
+        let id = uid(key);
+        // The clear button takes its click before the field sees it.
+        let clear = Rect::new(r.x + r.w - r.h, r.y, r.h, r.h);
+        let mut cleared = false;
+        if !v.is_empty() && ui.hover(clear) && ui.pressed && !ui.consumed {
+            ui.consumed = true;
+            v.clear();
+            cleared = true;
+            ui.sounds.push(Sfx::UiBack);
+        }
+        let changed = self.text_in(ui, g, id, r, v, placeholder, 22.0);
+        let cy = r.y + r.h / 2.0;
+        let focused = self.text_focus == id;
+        icons::draw(Icon::Search, vec2(r.x + 15.0, cy), 15.0, if focused { self.accent } else { TEXT_DIM });
+        if !v.is_empty() {
+            let h = self.ease_anim(uid(&format!("{key}#clear")), ui.hover(clear), 18.0);
+            icons::draw(Icon::Close, vec2(clear.x + clear.w / 2.0, cy), 13.0, mix(TEXT_DIM, TEXT, h));
+        }
+        changed || cleared
+    }
+
+    /// The text editing behind `text` and `search`, in the field `f`; the text starts `inset`
+    /// further in (room for an icon).
+    #[allow(clippy::too_many_arguments)]
+    fn text_in(&mut self, ui: &mut Ui, g: &Gfx, id: u64, f: Rect, v: &mut String, placeholder: &str, inset: f32) -> bool {
         let over = ui.hover(f);
         let focused = self.text_focus == id;
         let old = v.clone();
@@ -782,18 +813,20 @@ impl Kit {
         let focused = self.text_focus == id;
         self.field_bg(f, id, over, focused);
         let cy = f.y + f.h / 2.0 + 1.0;
+        let x = f.x + 8.0 + inset;
         if v.is_empty() && !focused {
-            draw::text_t(g, F::Ui, placeholder, f.x + 8.0, cy, 13.0, 0.0, TEXT_FAINT, Align::Left);
+            let ph = draw::fit(g, F::Ui, placeholder, 13.0, 0.0, f.w - 18.0 - inset * 2.0);
+            draw::text_t(g, F::Ui, &ph, x, cy, 13.0, 0.0, TEXT_FAINT, Align::Left);
         } else {
             // Show the end of long text while typing.
             let mut shown = v.clone();
-            while draw::measure(g, F::UiSemi, &shown, 13.0, 0.02) > f.w - 18.0 && !shown.is_empty() {
+            while draw::measure(g, F::UiSemi, &shown, 13.0, 0.02) > f.w - 18.0 - inset * 2.0 && !shown.is_empty() {
                 shown.remove(0);
             }
-            draw::text_t(g, F::UiSemi, &shown, f.x + 8.0, cy, 13.0, 0.02, TEXT, Align::Left);
+            draw::text_t(g, F::UiSemi, &shown, x, cy, 13.0, 0.02, TEXT, Align::Left);
             if focused && (self.time * 2.0).fract() < 0.6 {
                 let w = draw::measure(g, F::UiSemi, &shown, 13.0, 0.02);
-                draw_rectangle(f.x + 9.0 + w, f.y + 6.0, 1.5, f.h - 12.0, self.accent);
+                draw_rectangle(x + 1.0 + w, f.y + 6.0, 1.5, f.h - 12.0, self.accent);
             }
         }
         *v != old
@@ -802,6 +835,19 @@ impl Kit {
     /// Whether a kit text / number field is being typed into.
     pub fn typing(&self) -> bool {
         self.text_focus != 0 || self.edit.is_some()
+    }
+
+    /// Whether the text field `key` has the keyboard focus.
+    pub fn focused(&self, key: &str) -> bool {
+        self.text_focus != 0 && self.text_focus == uid(key)
+    }
+
+    /// Gives the text field `key` the keyboard focus (it must be drawn this frame).
+    pub fn focus_text(&mut self, ui: &mut Ui, key: &str) {
+        let id = uid(key);
+        self.text_focus = id;
+        self.text_seen = true;
+        ui.focus = id;
     }
 
     /// A draggable splitter; `v` changes by the drag distance (along x when `vertical`).

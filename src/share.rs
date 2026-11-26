@@ -763,6 +763,23 @@ fn now_local() -> Stamp {
     local_time(secs).filter(|s| (2000..3000).contains(&s.y) && (1..=12).contains(&s.mo) && (1..=31).contains(&s.d)).unwrap_or_else(|| civil(secs))
 }
 
+/// Local date and time of any unix time (file dates), at the clock's offset from UTC right now:
+/// a date on the other side of a daylight-saving change can be an hour off.
+pub(crate) fn local_stamp(secs: i64) -> Stamp {
+    let now = now_unix() as i64;
+    let (l, u) = (now_local(), civil(now));
+    let day = |s: &Stamp| (s.y, s.mo, s.d);
+    let sod = |s: &Stamp| (s.h * 3600 + s.mi * 60 + s.s) as i64;
+    let days = match day(&l).cmp(&day(&u)) {
+        std::cmp::Ordering::Greater => 1,
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+    };
+    // Offsets are whole quarter hours.
+    let off = ((days * 86400 + sod(&l) - sod(&u)) as f64 / 900.0).round() as i64 * 900;
+    civil(secs + off)
+}
+
 /// Up to `max` chars of a slug, cut at a dash when possible.
 fn short_slug(s: &str, max: usize) -> String {
     if s.len() <= max {
