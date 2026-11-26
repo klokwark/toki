@@ -2,15 +2,25 @@
 
 Every version up to 1.0 is codename **Zarya** (заря, "dawn").
 
-## Next
+## 0.4.0 "Zarya"
 
-- Discord now shows what you're playing: the song, the difficulty, the time left and your
-  grade. Turn it off in Settings → Account → Show activity on Discord. Songs you added yourself
-  are never named, and test builds only say "Playtesting".
-- The Song Builder is now a song explorer: places on the left (the library, Studio songs, your
+- **Settings, rebuilt like osu!:** one scrolling list with an icon rail, sections and
+  subsections, an icon and a short explanation on every row, and search (Ctrl+F or just type).
+  New: what the game does in the background (muffle, then mute after 10 s by default), pause
+  when you Alt+Tab out of a song, and a proper fullscreen on Windows (borderless, on the screen
+  the window is on, and back to the same window size and place when you leave it).
+- **The Song Builder is a song explorer:** places on the left (the library, Studio songs, your
   imports, player maps, level packages, hand-made and auto-generated charts, genres), a details
   or large-icons view with sortable columns and search, a details pane with every action, a
-  right-click menu and full keyboard and controller control. TOKI STUDIO boots up first.
+  right-click menu and full keyboard and controller control. TOKI STUDIO boots up first. It
+  stays silent until you press Play in the Studio.
+- **The editor is matte black** instead of indigo.
+- **Opening a .toki while Toki is running** hands it to the running game: no second copy, no
+  loading screen. Levels you open always come in with their song.
+- **Discord** shows what you're playing: the song, the difficulty, the time left and your
+  grade. Turn it off in Settings → Account. Songs you added yourself are never named.
+- **Automatic lyric timing (Whisper) is in every build** now.
+- The photosensitivity warning always plays in full.
 
 ## 0.3.8
 
