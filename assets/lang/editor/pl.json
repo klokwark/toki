@@ -1211,5 +1211,12 @@
     "few": "{n} wątki",
     "many": "{n} wątków",
     "other": "{n} wątków"
-  }
+  },
+  "editor.ex.unseal": "Odpieczętuj do folderu utworu",
+  "editor.pane.unseal": "ODPIECZĘTUJ DO FOLDERU",
+  "editor.pane.unseal_tip": "Zapisuje pliki pakietu w nowym folderze w folderze utworów, by edytować je w Studio",
+  "editor.unseal.done": "Odpieczętowano do folderu utworów jako {folder}",
+  "editor.unseal.failed": "Nie udało się odpieczętować: {error}",
+  "editor.export.title": "Eksportuj pakiet poziomu",
+  "editor.export.filter": "Poziom Toki"
 }

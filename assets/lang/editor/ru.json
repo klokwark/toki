@@ -1211,5 +1211,12 @@
     "few": "{n} потока",
     "many": "{n} потоков",
     "other": "{n} потоков"
-  }
+  },
+  "editor.ex.unseal": "Распечатать в папку песни",
+  "editor.pane.unseal": "РАСПЕЧАТАТЬ В ПАПКУ ПЕСНИ",
+  "editor.pane.unseal_tip": "Записывает файлы пакета в новую папку в папке песен, чтобы править их в Studio",
+  "editor.unseal.done": "Распечатано в папку песен как {folder}",
+  "editor.unseal.failed": "Не удалось распечатать: {error}",
+  "editor.export.title": "Экспорт пакета уровня",
+  "editor.export.filter": "Уровень Toki"
 }

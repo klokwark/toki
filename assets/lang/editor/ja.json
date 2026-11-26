@@ -1103,5 +1103,12 @@
   "editor.load.step": "ステップ {k}/{n}",
   "editor.load.threads": {
     "other": "{n}スレッド"
-  }
+  },
+  "editor.ex.unseal": "曲フォルダーに封印解除",
+  "editor.pane.unseal": "曲フォルダーに封印解除",
+  "editor.pane.unseal_tip": "パッケージのファイルを曲フォルダー内の新しいフォルダーに書き出し、Studioで編集できるようにします",
+  "editor.unseal.done": "曲フォルダーに{folder}として封印解除しました",
+  "editor.unseal.failed": "封印解除できませんでした：{error}",
+  "editor.export.title": "レベルパッケージを書き出し",
+  "editor.export.filter": "Tokiレベル"
 }

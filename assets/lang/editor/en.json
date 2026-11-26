@@ -1139,5 +1139,12 @@
   "editor.load.threads": {
     "one": "{n} thread",
     "other": "{n} threads"
-  }
+  },
+  "editor.ex.unseal": "Unseal to song folder",
+  "editor.pane.unseal": "UNSEAL TO SONG FOLDER",
+  "editor.pane.unseal_tip": "Writes the package's files into a new folder in the songs folder, to edit in the Studio",
+  "editor.unseal.done": "Unsealed into the songs folder as {folder}",
+  "editor.unseal.failed": "Couldn't unseal: {error}",
+  "editor.export.title": "Export the level package",
+  "editor.export.filter": "Toki level"
 }

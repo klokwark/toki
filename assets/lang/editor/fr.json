@@ -1139,5 +1139,12 @@
   "editor.load.threads": {
     "one": "{n} thread",
     "other": "{n} threads"
-  }
+  },
+  "editor.ex.unseal": "Desceller dans un dossier de morceau",
+  "editor.pane.unseal": "DESCELLER DANS UN DOSSIER",
+  "editor.pane.unseal_tip": "Écrit les fichiers du paquet dans un nouveau dossier du dossier des morceaux, pour les modifier dans le Studio",
+  "editor.unseal.done": "Descellé dans le dossier des morceaux sous {folder}",
+  "editor.unseal.failed": "Impossible de desceller : {error}",
+  "editor.export.title": "Exporter le paquet de niveau",
+  "editor.export.filter": "Niveau Toki"
 }

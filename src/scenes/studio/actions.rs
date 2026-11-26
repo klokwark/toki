@@ -441,9 +441,48 @@ impl Studio {
         self.next = Some(Box::new(game));
     }
 
-    /// Dev machines: save, then seal the song folder as `<id>.toki` next to it with the first
-    /// level key baked into this build.
+    /// File > Export (dev machines): asks where to save the package (`<id>.toki`, next to the
+    /// song folder to start with), then `export_to` there. Cancel exports nothing.
     pub(super) fn export(&mut self, ctx: &mut Ctx) {
+        if !crate::dev::dev_machine() {
+            return;
+        }
+        if let Some(out) = self.ask_export_path() {
+            self.export_to(ctx, Some(out));
+        }
+    }
+
+    /// The save dialog for `export` (desktop; None = cancelled). The path always ends in .toki.
+    fn ask_export_path(&self) -> Option<PathBuf> {
+        #[cfg(not(target_os = "android"))]
+        {
+            let dir = &self.p.entry.dir;
+            let mut d = rfd::FileDialog::new()
+                .set_title(t!("editor.export.title"))
+                .set_file_name(format!("{}.{}", self.p.entry.id, toki_level::EXT))
+                .add_filter(t!("editor.export.filter"), &[toki_level::EXT]);
+            if let Some(parent) = dir.parent() {
+                d = d.set_directory(parent);
+            }
+            let p = d.save_file()?;
+            if p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(toki_level::EXT)) {
+                Some(p)
+            } else {
+                let mut s = p.into_os_string();
+                s.push(format!(".{}", toki_level::EXT));
+                Some(PathBuf::from(s))
+            }
+        }
+        #[cfg(target_os = "android")]
+        {
+            Some(self.p.entry.dir.with_extension(toki_level::EXT))
+        }
+    }
+
+    /// Dev machines: save, then seal the song folder as a package at `dest` (None: `<id>.toki`
+    /// next to the folder, as Claude's `export_toki` does) with the first level key this build
+    /// has.
+    pub(super) fn export_to(&mut self, ctx: &mut Ctx, dest: Option<PathBuf>) {
         if !crate::dev::dev_machine() {
             return;
         }
@@ -455,7 +494,7 @@ impl Studio {
             return;
         };
         let dir = self.p.entry.dir.clone();
-        let out = dir.with_extension(toki_level::EXT);
+        let out = dest.unwrap_or_else(|| dir.with_extension(toki_level::EXT));
         let created = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         match toki_level::pack_folder(&dir, &self.p.entry.id, key, "toki studio", created, &out) {
             Ok((_, report)) => self.say(tn!("editor.toast.exported", report.included.len(), path = out.display()), MINT),

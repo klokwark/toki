@@ -189,7 +189,15 @@ impl EditorHub {
         draw::text_t(g, F::Ui, &line, x, y + 4.0, 13.0, 0.0, TEXT_DIM, Align::Left);
         y += 20.0;
         let er = Rect::new(x, y, w, 44.0);
-        if sealed {
+        if sealed && super::unseal::allowed(&e) {
+            // Dev machine with the Toki Editor's keys: the package can become a song folder.
+            if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_unseal", er, t!("editor.pane.unseal"), Some(Icon::Unlock), true, true) {
+                self.acts.push(Act::Unseal);
+            }
+            if ctx.ui.hover(er) {
+                self.kit.tip(uid("pane_unseal_tip"), er, t!("editor.pane.unseal_tip"), "");
+            }
+        } else if sealed {
             self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_edit", er, t!("editor.pane.sealed"), Some(Icon::Lock), false, false);
         } else if let Some((h, _, _)) = &self.loading {
             let k = h.progress();

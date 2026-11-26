@@ -58,6 +58,7 @@ const M_DETAILS: u32 = 20;
 const M_ICONS: u32 = 21;
 const M_OPEN: u32 = 22;
 const M_REFRESH: u32 = 23;
+const M_UNSEAL: u32 = 24;
 
 /// Details view: header and row heights, the fixed columns' widths (Name takes the rest).
 const HEAD_H: f32 = 32.0;
@@ -244,6 +245,9 @@ impl EditorHub {
                 MenuItem::new(M_EDIT + d as u32, t!("editor.ex.edit_chart", diff = dd.name())).icon(Icon::Pen).keys(state).checked(d == self.diff).enabled(open)
             })
             .collect();
+        if super::unseal::allowed(e) {
+            v.push(MenuItem::new(M_UNSEAL, t!("editor.ex.unseal")).icon(Icon::Unlock).sep());
+        }
         v.push(MenuItem::new(M_REVEAL, t!("editor.ex.reveal")).icon(Icon::Folder).enabled(open).sep());
         let video = f.is_some_and(|f| f.video);
         v.push(MenuItem::new(M_VIDEO, if video { t!("editor.ex.video_change") } else { t!("editor.ex.video_set") }).icon(Icon::Image).enabled(open));
@@ -289,6 +293,7 @@ impl EditorHub {
             M_ICONS => Some(Act::View(View::Icons)),
             M_OPEN => Some(Act::Open(None)),
             M_REFRESH => Some(Act::Refresh),
+            M_UNSEAL => Some(Act::Unseal),
             M_PUBLISH => {
                 self.online.click_publish = true;
                 None

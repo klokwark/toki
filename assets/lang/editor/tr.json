@@ -1139,5 +1139,12 @@
   "editor.load.threads": {
     "one": "{n} iş parçacığı",
     "other": "{n} iş parçacığı"
-  }
+  },
+  "editor.ex.unseal": "Şarkı klasörüne mührü aç",
+  "editor.pane.unseal": "ŞARKI KLASÖRÜNE AÇ",
+  "editor.pane.unseal_tip": "Paketin dosyalarını Studio'da düzenlemek için şarkı klasöründe yeni bir klasöre yazar",
+  "editor.unseal.done": "Şarkı klasörüne {folder} olarak açıldı",
+  "editor.unseal.failed": "Mühür açılamadı: {error}",
+  "editor.export.title": "Seviye paketini dışa aktar",
+  "editor.export.filter": "Toki seviyesi"
 }

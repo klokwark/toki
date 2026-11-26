@@ -1139,5 +1139,12 @@
   "editor.load.threads": {
     "one": "{n} Thread",
     "other": "{n} Threads"
-  }
+  },
+  "editor.ex.unseal": "In einen Song-Ordner entsiegeln",
+  "editor.pane.unseal": "IN SONG-ORDNER ENTSIEGELN",
+  "editor.pane.unseal_tip": "Schreibt die Dateien des Pakets in einen neuen Ordner im Song-Ordner, um sie im Studio zu bearbeiten",
+  "editor.unseal.done": "Als {folder} in den Song-Ordner entsiegelt",
+  "editor.unseal.failed": "Entsiegeln fehlgeschlagen: {error}",
+  "editor.export.title": "Level-Paket exportieren",
+  "editor.export.filter": "Toki-Level"
 }

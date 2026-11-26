@@ -98,7 +98,7 @@ impl Studio {
                 if !crate::dev::dev_machine() {
                     Err("Exporting packages is for dev machines.".into())
                 } else {
-                    self.export(ctx);
+                    self.export_to(ctx, None);
                     Ok(ToolResult::text(format!("Exported {}.toki next to the song folder (see the status bar).", self.p.entry.id)))
                 }
             }

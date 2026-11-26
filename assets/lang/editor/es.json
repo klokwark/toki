@@ -1139,5 +1139,12 @@
   "editor.load.threads": {
     "one": "{n} hilo",
     "other": "{n} hilos"
-  }
+  },
+  "editor.ex.unseal": "Desellar en una carpeta de canción",
+  "editor.pane.unseal": "DESELLAR EN UNA CARPETA",
+  "editor.pane.unseal_tip": "Escribe los archivos del paquete en una carpeta nueva de la carpeta de canciones, para editarlos en el Studio",
+  "editor.unseal.done": "Desellado en la carpeta de canciones como {folder}",
+  "editor.unseal.failed": "No se pudo desellar: {error}",
+  "editor.export.title": "Exportar el paquete de nivel",
+  "editor.export.filter": "Nivel de Toki"
 }

@@ -16,6 +16,7 @@
 mod explorer;
 mod pane;
 mod places;
+mod unseal;
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -116,6 +117,8 @@ enum Act {
     VideoClear,
     Genre,
     Moods,
+    /// Dev machines with the Toki Editor's keys: a sealed package back into a song folder.
+    Unseal,
 }
 
 /// Where the explorer was: it opens there again after the Studio or the main menu.
@@ -549,9 +552,34 @@ impl EditorHub {
                 }
                 Act::Genre => self.open_tags(ctx, false),
                 Act::Moods => self.open_tags(ctx, true),
+                Act::Unseal => self.unseal(ctx),
             }
         }
         None
+    }
+
+    /// UNSEAL: the selected package's files into a new song folder, which then gets selected
+    /// in the library (unseal.rs says who may).
+    fn unseal(&mut self, ctx: &mut Ctx) {
+        let Some(e) = ctx.lib.songs.get(self.sel).cloned() else { return };
+        if !unseal::allowed(&e) {
+            return;
+        }
+        match unseal::unseal(&mut ctx.lib, &e) {
+            Ok(id) => {
+                self.refresh_index(ctx);
+                self.sel_id = id.clone();
+                self.go(ctx, Place::Library);
+                self.fix_selection(ctx);
+                self.reveal = true;
+                ctx.play(Sfx::UiSelect);
+                self.kit.toast(t!("editor.unseal.done", folder = id), Level::Ok);
+            }
+            Err(err) => {
+                ctx.play(Sfx::UiError);
+                self.kit.toast(t!("editor.unseal.failed", error = err), Level::Error);
+            }
+        }
     }
 
     fn pick_video(&mut self, ctx: &mut Ctx) {
