@@ -40,6 +40,8 @@ pub struct Boot {
     waiting_auth: bool,
     /// The library was empty when the game started (fresh install).
     first_launch: bool,
+    /// The Japanese fonts were loaded (or not needed) while the logo assembles.
+    fonts_warm: bool,
     rng: Rng,
 }
 
@@ -63,6 +65,7 @@ impl Boot {
             left: false,
             waiting_auth: false,
             first_launch: ctx.lib.songs.is_empty(),
+            fonts_warm: false,
             rng: Rng::new(99),
         }
     }
@@ -152,6 +155,15 @@ impl Scene for Boot {
             }
         }
         self.pick_intro(ctx);
+        // Japanese song titles (or the game in Japanese): load the Japanese fonts now rather
+        // than on song select's first frame.
+        if !self.fonts_warm && self.t > 0.3 {
+            self.fonts_warm = true;
+            let jp = |s: &str| s.chars().any(draw::is_cjk);
+            if crate::i18n::cjk() || ctx.lib.songs.iter().any(|e| jp(&e.meta.title) || jp(&e.meta.artist)) {
+                ctx.gfx.fonts.warm_jp();
+            }
+        }
         if let Some(rx) = &self.clip {
             if let Ok(res) = rx.try_recv() {
                 self.clip = None;

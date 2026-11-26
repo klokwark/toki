@@ -3,6 +3,7 @@
 use super::Gfx;
 use macroquad::models::{draw_mesh, Mesh, Vertex};
 use macroquad::prelude::*;
+use macroquad::window::get_internal_gl;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum F {
@@ -74,21 +75,268 @@ pub fn grade(g: &Gfx, grade: &str, c: Vec2, h: f32, a: f32) {
     }
 }
 
+// ---------------------------------------------------------------- faces and fallbacks
+//
+// Each font covers only some scripts: Chakra Petch and Kanit have Latin (and Thai), Share Tech
+// Mono basic Latin, the display faces less. Text is drawn in runs: every character in the first
+// face of its font's chain that has it — the font itself, then a matching face for Cyrillic
+// and the Latin letters it lacks (Exo 2, JetBrains Mono), then Japanese (M PLUS 1p, Dela Gothic
+// One), then Arabic — so any mix of scripts works anywhere: a Japanese song title in an English
+// list, a Russian player name, "Toki" in Russian text. Fallbacks are scaled and shifted to sit
+// with the font's capitals. Whether a face has a character is one bit test
+// (`gfx::Coverage`); a run of one face is drawn with one call.
+
+/// A face characters are drawn in: one of the `F` fonts or a fallback.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Face {
+    Base(F),
+    /// Exo 2 Medium, SemiBold, Bold.
+    Ext(u8),
+    /// Exo 2 Black Italic, ExtraBold Italic.
+    ExtHero(u8),
+    /// JetBrains Mono.
+    ExtMono,
+    /// M PLUS 1p Medium, Bold; Dela Gothic One.
+    Jp(u8),
+}
+
+/// Face slots before the display and gothic faces (`Fonts::coverage`).
+pub const FACE_SLOTS_FIXED: usize = 16;
+
+/// The face's coverage slot and file.
+fn slot(face: Face) -> (usize, &'static [u8]) {
+    use super::font_files as ff;
+    match face {
+        Face::Base(F::Hero) => (0, ff::HERO),
+        Face::Base(F::HeroB) => (1, ff::HERO_B),
+        Face::Base(F::Ui) => (2, ff::UI),
+        Face::Base(F::UiSemi) => (3, ff::UI_SEMI),
+        Face::Base(F::UiBold) => (4, ff::UI_BOLD),
+        Face::Base(F::Mono) => (5, ff::MONO),
+        Face::Base(F::Arabic) => (6, ff::ARABIC),
+        Face::Ext(i) => (7 + i as usize, ff::EXT[i as usize]),
+        Face::ExtHero(i) => (10 + i as usize, ff::EXT_HERO[i as usize]),
+        Face::ExtMono => (12, ff::EXT_MONO),
+        Face::Jp(i) => (13 + i as usize, ff::JP[i as usize]),
+        Face::Base(F::Disp(i)) => {
+            let k = i as usize % ff::DISPLAY.len();
+            (FACE_SLOTS_FIXED + k, ff::DISPLAY[k])
+        }
+        Face::Base(F::Goth(i)) => {
+            let k = i as usize % ff::GOTHIC.len();
+            (FACE_SLOTS_FIXED + ff::DISPLAY.len() + k, ff::GOTHIC[k])
+        }
+    }
+}
+
+fn covers(g: &Gfx, face: Face, c: char) -> bool {
+    let (s, b) = slot(face);
+    g.fonts.coverage(s, b).has(c)
+}
+
+fn face_font(g: &Gfx, face: Face) -> &Font {
+    match face {
+        Face::Base(f) => font(g, f),
+        Face::Ext(i) => &g.fonts.ext[i as usize],
+        Face::ExtHero(i) => &g.fonts.ext_hero[i as usize],
+        Face::ExtMono => &g.fonts.ext_mono,
+        Face::Jp(i) => g.fonts.jp(i as usize),
+    }
+}
+
+/// The faces `f`'s characters are looked for in, in order (M PLUS 1p lacks some rarer kanji
+/// Dela Gothic One has, and the other way round).
+fn chain(f: F) -> [Face; 5] {
+    use Face::*;
+    let ar = Base(F::Arabic);
+    match f {
+        F::Hero => [Base(f), ExtHero(0), Jp(2), Jp(1), ar],
+        F::HeroB => [Base(f), ExtHero(1), Jp(2), Jp(1), ar],
+        F::Ui => [Base(f), Ext(0), Jp(0), Jp(2), ar],
+        F::UiSemi | F::Arabic | F::Goth(_) => [Base(f), Ext(1), Jp(1), Jp(2), ar],
+        F::UiBold => [Base(f), Ext(2), Jp(1), Jp(2), ar],
+        F::Mono => [Base(f), ExtMono, Jp(0), Jp(2), ar],
+        F::Disp(_) => [Base(f), Ext(2), Jp(2), Jp(1), ar],
+    }
+}
+
+/// Slant of the italic faces (tangent of the angle): Kanit 12°, Exo 2 8°; the Japanese
+/// headings lean a little with the Kanit around them.
+const KANIT_SLANT: f32 = 0.2126;
+const EXO_SLANT: f32 = 0.1405;
+const JP_SLANT: f32 = 0.14;
+
+/// How `face` is drawn for font `f`: (size factor, baseline shift in sizes (+ down), extra
+/// slant). Fallbacks match the font's capitals; Japanese is drawn smaller (a full-width glyph
+/// fills its square, so at the same size it looks much bigger than Latin) with its glyphs
+/// centred where the capitals are.
+fn face_metrics(f: F, face: Face) -> (f32, f32, f32) {
+    let heading = matches!(f, F::Hero | F::HeroB | F::Disp(_));
+    match face {
+        Face::Base(_) | Face::Ext(_) => (1.0, 0.0, 0.0),
+        // Kanit's capitals are 0.644 em, Exo 2's 0.69.
+        Face::ExtHero(_) => (0.93, 0.0, KANIT_SLANT - EXO_SLANT),
+        // Share Tech Mono's capitals are 0.70 em, JetBrains Mono's 0.73.
+        Face::ExtMono => (0.96, 0.0, 0.0),
+        Face::Jp(i) => {
+            let k = if heading { 0.85 } else { 0.88 };
+            // Ideographs' centre (em): M PLUS 1p 0.365, Dela Gothic One 0.385. Capitals' centre
+            // (size): Kanit 0.322, Chakra Petch 0.35.
+            let centre = if i == 2 { 0.385 } else { 0.365 };
+            let caps = if heading { 0.322 } else { 0.35 };
+            let slant = if matches!(f, F::Hero | F::HeroB) { JP_SLANT } else { 0.0 };
+            (k, k * centre - caps, slant)
+        }
+    }
+}
+
+/// Japanese (and other CJK) characters: kana, kanji, their punctuation and full-width forms.
+/// No letter-spacing next to them; lines may break before and after them.
+pub fn is_cjk(c: char) -> bool {
+    matches!(c as u32,
+        0x2E80..=0x2FDF | 0x3000..=0x30FF | 0x3190..=0x31FF | 0x3200..=0x9FFF | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F | 0xFF00..=0xFFEF | 0x20000..=0x3FFFF)
+}
+
+/// Is there letter-spacing between `a` and `b`? (Not around Japanese.)
+pub fn tracked(a: char, b: char) -> bool {
+    !is_cjk(a) && !is_cjk(b)
+}
+
+/// May a line break between `a` and `b` (no space between them)? In Japanese between any two
+/// characters, except before closing punctuation, small kana and the long vowel mark, and
+/// after opening brackets (kinsoku shori).
+pub fn breakable(a: char, b: char) -> bool {
+    const NO_START: &str = "、。，．・：；？！ー―‐–〜～…‥」』）］｝〕〉》】〙〗〟’”｠»ゝゞヽヾぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻゛゜)]},.!?:;%";
+    const NO_END: &str = "「『（［｛〔〈《【〘〖〝‘“｟«([{";
+    (is_cjk(a) || is_cjk(b)) && !NO_START.contains(b) && !NO_END.contains(a)
+}
+
+/// The face character `c` is drawn in, `cur` being the face of the run it follows.
+fn pick(g: &Gfx, chain: &[Face; 5], c: char, cur: Option<Face>) -> Face {
+    if c.is_whitespace() || c.is_control() {
+        return cur.unwrap_or(chain[0]);
+    }
+    // Punctuation and symbols stay in the run's fallback face when it has them: 、。！… in a
+    // Japanese run, commas in a Cyrillic one.
+    if let Some(cf) = cur {
+        if cf != chain[0] && !c.is_alphanumeric() && covers(g, cf, c) {
+            return cf;
+        }
+    }
+    chain.iter().copied().find(|face| covers(g, *face, c)).unwrap_or(chain[0])
+}
+
+/// `s` split into runs of one face.
+struct Runs<'a> {
+    g: &'a Gfx,
+    chain: [Face; 5],
+    rest: &'a str,
+    prev: Option<Face>,
+}
+
+fn runs<'a>(g: &'a Gfx, f: F, s: &'a str) -> Runs<'a> {
+    Runs { g, chain: chain(f), rest: s, prev: None }
+}
+
+impl<'a> Iterator for Runs<'a> {
+    type Item = (Face, &'a str);
+
+    fn next(&mut self) -> Option<(Face, &'a str)> {
+        if self.rest.is_empty() {
+            return None;
+        }
+        let mut face: Option<Face> = None;
+        let mut end = self.rest.len();
+        for (i, c) in self.rest.char_indices() {
+            let fc = pick(self.g, &self.chain, c, face.or(self.prev));
+            match face {
+                None => face = Some(fc),
+                Some(cur) if cur != fc => {
+                    end = i;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let (run, rest) = self.rest.split_at(end);
+        self.rest = rest;
+        self.prev = face;
+        face.map(|f| (f, run))
+    }
+}
+
+/// A run's font, raster size and scale, baseline shift and extra slant.
+struct RunStyle<'a> {
+    font: &'a Font,
+    fs: u16,
+    sc: f32,
+    dy: f32,
+    slant: f32,
+}
+
+fn run_style<'a>(g: &'a Gfx, f: F, face: Face, size: f32, coarse: bool) -> RunStyle<'a> {
+    let (k, dy, slant) = face_metrics(f, face);
+    let (fs, sc) = if coarse { px_size_coarse(g, size * k) } else { px_size_for(g, f, size * k) };
+    RunStyle { font: face_font(g, face), fs, sc, dy: dy * size, slant }
+}
+
+/// Draw with glyphs leaning by `slant` (x shifts by `slant` per unit above `baseline`).
+fn slanted(slant: f32, baseline: f32, draw: impl FnOnce()) {
+    if slant == 0.0 {
+        draw();
+        return;
+    }
+    let m = Mat4::from_cols_array(&[1.0, 0.0, 0.0, 0.0, -slant, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, slant * baseline, 0.0, 0.0, 1.0]);
+    let gl = unsafe { get_internal_gl() }.quad_gl;
+    gl.push_model_matrix(m);
+    draw();
+    let gl = unsafe { get_internal_gl() }.quad_gl;
+    gl.pop_model_matrix();
+}
+
+/// Letter-spaced gaps in `s` (pairs of neighbours, none next to Japanese).
+fn tracked_gaps(s: &str) -> usize {
+    let mut n = 0;
+    let mut last: Option<char> = None;
+    for c in s.chars() {
+        if last.is_some_and(|p| tracked(p, c)) {
+            n += 1;
+        }
+        last = Some(c);
+    }
+    n
+}
+
+fn measure_ex(g: &Gfx, f: F, s: &str, size: f32, tracking: f32, coarse: bool) -> f32 {
+    let mut w = 0.0;
+    for (face, run) in runs(g, f, s) {
+        let st = run_style(g, f, face, size, coarse);
+        w += measure_text(run, Some(st.font), st.fs, st.sc).width;
+    }
+    if tracking != 0.0 {
+        w += tracking * size * tracked_gaps(s) as f32;
+    }
+    w
+}
+
 /// Text centred on (x, y), rotated by `rot` radians (for tilted lyric words).
 pub fn text_rot(g: &Gfx, f: F, s: &str, x: f32, y: f32, size: f32, rot: f32, color: Color) {
     if s.is_empty() || color.a <= 0.003 {
         return;
     }
-    let (fs, sc) = px_size_coarse(g, size);
-    let fnt = font(g, f);
-    let w = measure_text(s, Some(fnt), fs, sc).width;
+    let w = measure_ex(g, f, s, size, 0.0, true);
     let (sn, cs) = rot.sin_cos();
-    // Rotate the baseline-left anchor around the centre.
-    let ox = -w / 2.0;
-    let oy = size * 0.36;
-    let px = x + ox * cs - oy * sn;
-    let py = y + ox * sn + oy * cs;
-    draw_text_ex(s, px, py, TextParams { font: Some(fnt), font_size: fs, font_scale: sc, color, rotation: rot, ..Default::default() });
+    // Rotate each run's baseline-left anchor around the centre.
+    let mut ox = -w / 2.0;
+    for (face, run) in runs(g, f, s) {
+        let st = run_style(g, f, face, size, true);
+        let oy = size * 0.36 + st.dy;
+        let px = x + ox * cs - oy * sn;
+        let py = y + ox * sn + oy * cs;
+        draw_text_ex(run, px, py, TextParams { font: Some(st.font), font_size: st.fs, font_scale: st.sc, color, rotation: rot, ..Default::default() });
+        ox += measure_text(run, Some(st.font), st.fs, st.sc).width;
+    }
 }
 
 /// Glyphs are rasterized at a fixed ladder of pixel sizes (8% steps) and scaled to the
@@ -116,12 +364,24 @@ const COARSE: [f32; 6] = [18.0, 32.0, 56.0, 96.0, 150.0, 220.0];
 /// new word never stalls a frame rasterizing glyphs and re-uploading the whole atlas.
 pub const COARSE_N: usize = COARSE.len();
 pub fn warm(g: &Gfx, f: F, chars: &[char], k: usize) {
-    let fnt = font(g, f);
-    if k < COARSE_N {
-        fnt.populate_font_cache(chars, COARSE[k] as u16);
-    } else if let Some(c) = chars.first() {
-        // Any draw with the font flushes its dirty atlas to the GPU.
-        draw_text_ex(&c.to_string(), -4000.0, -4000.0, TextParams { font: Some(fnt), font_size: COARSE[0] as u16, color: Color::new(0.0, 0.0, 0.0, 0.0), ..Default::default() });
+    // Each character in the face it will be drawn in (fallbacks included).
+    let ch = chain(f);
+    let mut faces: Vec<(Face, Vec<char>)> = Vec::new();
+    for &c in chars {
+        let face = pick(g, &ch, c, None);
+        match faces.iter_mut().find(|(fc, _)| *fc == face) {
+            Some((_, v)) => v.push(c),
+            None => faces.push((face, vec![c])),
+        }
+    }
+    for (face, cs) in faces {
+        let fnt = face_font(g, face);
+        if k < COARSE_N {
+            fnt.populate_font_cache(&cs, COARSE[k] as u16);
+        } else if let Some(c) = cs.first() {
+            // Any draw with the font flushes its dirty atlas to the GPU.
+            draw_text_ex(&c.to_string(), -4000.0, -4000.0, TextParams { font: Some(fnt), font_size: COARSE[0] as u16, color: Color::new(0.0, 0.0, 0.0, 0.0), ..Default::default() });
+        }
     }
 }
 
@@ -139,19 +399,10 @@ fn px_size_for(g: &Gfx, f: F, size: f32) -> (u16, f32) {
     }
 }
 
-/// Width of `s` at `size` (virtual units) with extra `tracking` (em) between letters.
+/// Width of `s` at `size` (virtual units) with extra `tracking` (em) between letters (none
+/// next to Japanese).
 pub fn measure(g: &Gfx, f: F, s: &str, size: f32, tracking: f32) -> f32 {
-    let (fs, sc) = px_size_for(g, f, size);
-    if tracking == 0.0 {
-        return measure_text(s, Some(font(g, f)), fs, sc).width;
-    }
-    let n = s.chars().count();
-    let mut w = 0.0;
-    let mut buf = [0u8; 4];
-    for ch in s.chars() {
-        w += measure_text(ch.encode_utf8(&mut buf), Some(font(g, f)), fs, sc).width;
-    }
-    w + tracking * size * (n.saturating_sub(1)) as f32
+    measure_ex(g, f, s, size, tracking, false)
 }
 
 /// Draw text with its cap-height vertically centred on `y`.
@@ -159,31 +410,44 @@ pub fn text(g: &Gfx, f: F, s: &str, x: f32, y: f32, size: f32, color: Color, ali
     text_t(g, f, s, x, y, size, 0.0, color, align);
 }
 
-/// Text with letter-spacing (`tracking` in em).
+/// Text with letter-spacing (`tracking` in em; none next to Japanese, which is set solid).
 #[allow(clippy::too_many_arguments)]
 pub fn text_t(g: &Gfx, f: F, s: &str, x: f32, y: f32, size: f32, tracking: f32, color: Color, align: Align) {
     if s.is_empty() || color.a <= 0.003 {
         return;
     }
-    let (fs, sc) = px_size_for(g, f, size);
-    let fnt = font(g, f);
-    let w = measure(g, f, s, size, tracking);
     let mut cx = match align {
         Align::Left => x,
-        Align::Center => x - w / 2.0,
-        Align::Right => x - w,
+        Align::Center => x - measure(g, f, s, size, tracking) / 2.0,
+        Align::Right => x - measure(g, f, s, size, tracking),
     };
     let baseline = y + size * 0.36;
-    let params = TextParams { font: Some(fnt), font_size: fs, font_scale: sc, color, ..Default::default() };
-    if tracking == 0.0 {
-        draw_text_ex(s, cx, baseline, params);
-        return;
-    }
     let mut buf = [0u8; 4];
-    for ch in s.chars() {
-        let cs: &str = ch.encode_utf8(&mut buf);
-        draw_text_ex(cs, cx, baseline, params.clone());
-        cx += measure_text(cs, Some(fnt), fs, sc).width + tracking * size;
+    let mut last: Option<char> = None;
+    let mut it = runs(g, f, s).peekable();
+    while let Some((face, run)) = it.next() {
+        let st = run_style(g, f, face, size, false);
+        let by = baseline + st.dy;
+        let params = TextParams { font: Some(st.font), font_size: st.fs, font_scale: st.sc, color, ..Default::default() };
+        let more = it.peek().is_some();
+        slanted(st.slant, by, || {
+            if tracking == 0.0 {
+                draw_text_ex(run, cx, by, params);
+                if more {
+                    cx += measure_text(run, Some(st.font), st.fs, st.sc).width;
+                }
+                return;
+            }
+            for c in run.chars() {
+                if last.is_some_and(|p| tracked(p, c)) {
+                    cx += tracking * size;
+                }
+                let cs: &str = c.encode_utf8(&mut buf);
+                draw_text_ex(cs, cx, by, params.clone());
+                cx += measure_text(cs, Some(st.font), st.fs, st.sc).width;
+                last = Some(c);
+            }
+        });
     }
 }
 
@@ -231,15 +495,30 @@ pub fn fit(g: &Gfx, f: F, s: &str, size: f32, tracking: f32, max_w: f32) -> Stri
     if measure(g, f, s, size, tracking) <= max_w {
         return s.to_string();
     }
-    let mut chars: Vec<char> = s.chars().collect();
-    while !chars.is_empty() {
-        chars.pop();
-        let t: String = chars.iter().collect::<String>() + "…";
-        if measure(g, f, &t, size, tracking) <= max_w {
-            return t;
+    // The longest start that fits with "…" after it (widths add up character by character).
+    let mut buf = [0u8; 4];
+    let ell_w = measure(g, f, "…", size, 0.0);
+    let (mut w, mut cut) = (0.0, 0);
+    let mut last: Option<char> = None;
+    for (i, c) in s.char_indices() {
+        let ell = if last.is_some_and(|p| tracked(p, '…')) { tracking * size } else { 0.0 } + ell_w;
+        if w + ell <= max_w {
+            cut = i;
+        } else {
+            break;
         }
+        if last.is_some_and(|p| tracked(p, c)) {
+            w += tracking * size;
+        }
+        w += measure(g, f, c.encode_utf8(&mut buf), size, 0.0);
+        last = Some(c);
     }
-    String::new()
+    // No space or opening bracket right before the ellipsis.
+    let head = s[..cut].trim_end_matches(|c: char| c.is_whitespace() || "「『（［｛〔〈《【([{".contains(c));
+    if head.is_empty() && ell_w > max_w {
+        return String::new();
+    }
+    format!("{head}…")
 }
 
 // ---------------------------------------------------------------- glows

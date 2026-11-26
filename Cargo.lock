@@ -2676,6 +2676,7 @@ dependencies = [
  "symphonia",
  "sys-locale",
  "toki-level",
+ "ttf-parser",
  "ureq",
  "webbrowser",
  "whisper-rs",

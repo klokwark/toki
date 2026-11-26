@@ -16,15 +16,123 @@ pub const VH: f32 = 1080.0;
 /// Width of the 16:9 landscape frame (phones' stacked-column menus draw into one).
 const VW_LAND: f32 = 1920.0;
 
+/// The embedded font files (assets/fonts, licences and sources in assets/fonts/README.md).
+pub mod font_files {
+    macro_rules! font {
+        ($p:literal) => {
+            include_bytes!(concat!("../../assets/fonts/", $p)).as_slice()
+        };
+    }
+    pub const HERO: &[u8] = font!("Kanit-BlackItalic.ttf");
+    pub const HERO_B: &[u8] = font!("Kanit-ExtraBoldItalic.ttf");
+    pub const UI: &[u8] = font!("ChakraPetch-Medium.ttf");
+    pub const UI_SEMI: &[u8] = font!("ChakraPetch-SemiBold.ttf");
+    pub const UI_BOLD: &[u8] = font!("ChakraPetch-Bold.ttf");
+    pub const MONO: &[u8] = font!("ShareTechMono-Regular.ttf");
+    pub const ARABIC: &[u8] = font!("display/NotoSansArabic.ttf");
+    pub const DISPLAY: [&[u8]; 22] = [
+        font!("display/Audiowide-Regular.ttf"),
+        font!("display/BowlbyOneSC-Regular.ttf"),
+        font!("display/Bungee-Regular.ttf"),
+        font!("display/BungeeShade-Regular.ttf"),
+        font!("display/FasterOne-Regular.ttf"),
+        font!("display/KronaOne-Regular.ttf"),
+        font!("display/MajorMonoDisplay-Regular.ttf"),
+        font!("display/Monoton-Regular.ttf"),
+        font!("display/PermanentMarker-Regular.ttf"),
+        font!("display/PirataOne-Regular.ttf"),
+        font!("display/PressStart2P-Regular.ttf"),
+        font!("display/Righteous-Regular.ttf"),
+        font!("display/RubikGlitch-Regular.ttf"),
+        font!("display/RubikMonoOne-Regular.ttf"),
+        font!("display/RubikSprayPaint-Regular.ttf"),
+        font!("display/RubikWetPaint-Regular.ttf"),
+        font!("display/SedgwickAveDisplay-Regular.ttf"),
+        font!("display/Shrikhand-Regular.ttf"),
+        font!("display/Silkscreen-Regular.ttf"),
+        font!("display/UnifrakturMaguntia-Book.ttf"),
+        font!("display/VT323-Regular.ttf"),
+        font!("display/ZenDots-Regular.ttf"),
+    ];
+    pub const GOTHIC: [&[u8]; 8] = [
+        font!("gothic/UnifrakturMaguntia-Book.ttf"),
+        font!("gothic/UnifrakturCook-Bold.ttf"),
+        font!("gothic/PirataOne-Regular.ttf"),
+        font!("gothic/GrenzeGotisch.ttf"),
+        font!("gothic/NewRocker-Regular.ttf"),
+        font!("gothic/Cinzel.ttf"),
+        font!("gothic/Cormorant-Italic.ttf"),
+        font!("gothic/IMFeENit28P.ttf"),
+    ];
+    /// Exo 2 Medium, SemiBold, Bold: Cyrillic (and any Latin they lack) for Chakra Petch's
+    /// Medium, SemiBold, Bold.
+    pub const EXT: [&[u8]; 3] = [font!("Exo2-Medium.ttf"), font!("Exo2-SemiBold.ttf"), font!("Exo2-Bold.ttf")];
+    /// Exo 2 Black Italic, ExtraBold Italic: Cyrillic for Kanit Black / ExtraBold Italic.
+    pub const EXT_HERO: [&[u8]; 2] = [font!("Exo2-BlackItalic.ttf"), font!("Exo2-ExtraBoldItalic.ttf")];
+    /// JetBrains Mono: Cyrillic, Polish and Turkish letters for Share Tech Mono.
+    pub const EXT_MONO: &[u8] = font!("JetBrainsMono-Regular.ttf");
+    /// Japanese: M PLUS 1p Medium (with the regular UI text), Bold (semibold and bold), Dela
+    /// Gothic One (the heavy italic headings, and kanji M PLUS 1p lacks).
+    pub const JP: [&[u8]; 3] = [font!("MPLUS1p-Medium.ttf"), font!("MPLUS1p-Bold.ttf"), font!("DelaGothicOne-Regular.ttf")];
+}
+
+fn load_font(b: &[u8]) -> Font {
+    let mut font = load_ttf_font_from_bytes(b).expect("embedded font");
+    font.set_filter(FilterMode::Linear);
+    font
+}
+
+/// The characters a font file has: a bit per Basic Multilingual Plane code point, a set for
+/// the rest. Text drawing asks it for every character (see draw.rs), so it has to be quick.
+pub struct Coverage {
+    bmp: Vec<u64>,
+    astral: std::collections::HashSet<u32>,
+}
+
+impl Coverage {
+    fn of(bytes: &[u8]) -> Coverage {
+        let mut c = Coverage { bmp: vec![0; 1024], astral: Default::default() };
+        let Ok(face) = ttf_parser::Face::parse(bytes, 0) else {
+            return c;
+        };
+        let Some(cmap) = face.tables().cmap else {
+            return c;
+        };
+        for st in cmap.subtables.into_iter().filter(|s| s.is_unicode()) {
+            st.codepoints(|cp| {
+                if st.glyph_index(cp).is_some_and(|g| g.0 != 0) {
+                    if cp < 0x10000 {
+                        c.bmp[cp as usize >> 6] |= 1 << (cp & 63);
+                    } else {
+                        c.astral.insert(cp);
+                    }
+                }
+            });
+        }
+        c
+    }
+
+    #[inline]
+    pub fn has(&self, ch: char) -> bool {
+        let cp = ch as u32;
+        if cp < 0x10000 {
+            self.bmp[cp as usize >> 6] & (1 << (cp & 63)) != 0
+        } else {
+            self.astral.contains(&cp)
+        }
+    }
+}
+
 pub struct Fonts {
     /// Kanit Black Italic: logo, judgements, big numbers, buttons.
     pub hero: Font,
     /// Kanit ExtraBold Italic.
     pub hero_b: Font,
-    /// Kanit SemiBold Italic: subtitles.
+    /// Chakra Petch Medium, SemiBold, Bold: UI text.
     pub ui: Font,
     pub ui_semi: Font,
     pub ui_bold: Font,
+    /// Share Tech Mono: numbers.
     pub mono: Font,
     /// Y2K / urban display faces for visualizer lyrics (all SIL OFL / Apache).
     pub display: Vec<Font>,
@@ -33,58 +141,60 @@ pub struct Fonts {
     /// Gothic / blackletter faces for the gothic visualizer (SIL OFL), order fixed:
     /// Maguntia, Cook Bold, Pirata One, Grenze Gotisch, New Rocker, Cinzel, Cormorant It., IM Fell It.
     pub gothic: Vec<Font>,
+    /// The fallbacks for characters a font lacks (`font_files::EXT`, `EXT_HERO`, `EXT_MONO`).
+    pub ext: Vec<Font>,
+    pub ext_hero: Vec<Font>,
+    pub ext_mono: Font,
+    /// Japanese (`font_files::JP`): loaded the first time a Japanese character is drawn (the
+    /// glyph rasterizer prepares every glyph up front: ~60 ms and ~30 MB per face).
+    jp: [std::cell::OnceCell<Font>; 3],
+    /// Which characters each face has, by `draw`'s face index; filled on first use.
+    cover: Vec<std::cell::OnceCell<Coverage>>,
 }
 
 impl Fonts {
     fn load() -> Fonts {
-        let f = |b: &[u8]| {
-            let mut font = load_ttf_font_from_bytes(b).expect("embedded font");
-            font.set_filter(FilterMode::Linear);
-            font
-        };
+        use font_files as ff;
+        let n_faces = draw::FACE_SLOTS_FIXED + ff::DISPLAY.len() + ff::GOTHIC.len();
         Fonts {
-            hero: f(include_bytes!("../../assets/fonts/Kanit-BlackItalic.ttf")),
-            hero_b: f(include_bytes!("../../assets/fonts/Kanit-ExtraBoldItalic.ttf")),
-            ui: f(include_bytes!("../../assets/fonts/ChakraPetch-Medium.ttf")),
-            ui_semi: f(include_bytes!("../../assets/fonts/ChakraPetch-SemiBold.ttf")),
-            ui_bold: f(include_bytes!("../../assets/fonts/ChakraPetch-Bold.ttf")),
-            mono: f(include_bytes!("../../assets/fonts/ShareTechMono-Regular.ttf")),
-            display: vec![
-                f(include_bytes!("../../assets/fonts/display/Audiowide-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/BowlbyOneSC-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/Bungee-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/BungeeShade-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/FasterOne-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/KronaOne-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/MajorMonoDisplay-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/Monoton-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/PermanentMarker-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/PirataOne-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/PressStart2P-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/Righteous-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/RubikGlitch-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/RubikMonoOne-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/RubikSprayPaint-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/RubikWetPaint-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/SedgwickAveDisplay-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/Shrikhand-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/Silkscreen-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/UnifrakturMaguntia-Book.ttf")),
-                f(include_bytes!("../../assets/fonts/display/VT323-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/display/ZenDots-Regular.ttf")),
-            ],
-            arabic: f(include_bytes!("../../assets/fonts/display/NotoSansArabic.ttf")),
-            gothic: vec![
-                f(include_bytes!("../../assets/fonts/gothic/UnifrakturMaguntia-Book.ttf")),
-                f(include_bytes!("../../assets/fonts/gothic/UnifrakturCook-Bold.ttf")),
-                f(include_bytes!("../../assets/fonts/gothic/PirataOne-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/gothic/GrenzeGotisch.ttf")),
-                f(include_bytes!("../../assets/fonts/gothic/NewRocker-Regular.ttf")),
-                f(include_bytes!("../../assets/fonts/gothic/Cinzel.ttf")),
-                f(include_bytes!("../../assets/fonts/gothic/Cormorant-Italic.ttf")),
-                f(include_bytes!("../../assets/fonts/gothic/IMFeENit28P.ttf")),
-            ],
+            hero: load_font(ff::HERO),
+            hero_b: load_font(ff::HERO_B),
+            ui: load_font(ff::UI),
+            ui_semi: load_font(ff::UI_SEMI),
+            ui_bold: load_font(ff::UI_BOLD),
+            mono: load_font(ff::MONO),
+            display: ff::DISPLAY.iter().map(|b| load_font(b)).collect(),
+            arabic: load_font(ff::ARABIC),
+            gothic: ff::GOTHIC.iter().map(|b| load_font(b)).collect(),
+            ext: ff::EXT.iter().map(|b| load_font(b)).collect(),
+            ext_hero: ff::EXT_HERO.iter().map(|b| load_font(b)).collect(),
+            ext_mono: load_font(ff::EXT_MONO),
+            jp: Default::default(),
+            cover: (0..n_faces).map(|_| std::cell::OnceCell::new()).collect(),
         }
+    }
+
+    /// Japanese face `i` (0 regular, 1 bold, 2 display), loading it on first use.
+    pub fn jp(&self, i: usize) -> &Font {
+        self.jp[i].get_or_init(|| {
+            let t = std::time::Instant::now();
+            let f = load_font(font_files::JP[i]);
+            elog!("[gfx] Japanese font {i} loaded in {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
+            f
+        })
+    }
+
+    /// Load the Japanese faces now (boot, a language switch) instead of on the first frame
+    /// that shows Japanese.
+    pub fn warm_jp(&self) {
+        for i in 0..3 {
+            self.jp(i);
+        }
+    }
+
+    /// The characters of face slot `slot` (file `bytes`).
+    pub(crate) fn coverage(&self, slot: usize, bytes: &[u8]) -> &Coverage {
+        self.cover[slot].get_or_init(|| Coverage::of(bytes))
     }
 }
 

@@ -5,7 +5,7 @@ so `Toki.exe` and `Toki.app` need no files next to them and the bundle scripts c
 
 | Folder | What | Made by |
 |---|---|---|
-| `fonts/` | typefaces (licences next to them) | third-party, SIL OFL |
+| `fonts/` | typefaces, incl. the Cyrillic and Japanese fallbacks (licences next to them, sources in `fonts/README.md`) | third-party, SIL OFL |
 | `icon/` | app, window and dock icon | `tools/brand_assets.py appicon` |
 | `sfx/*.mp3` | recorded sound effects | freesound.org, CC0 (`sfx/CREDITS.txt`) |
 | `sfx/packs/*/*.ogg` | hit-sound packs (excerpts of recordings) | OpenGameArt.org, CC0 (`sfx/CREDITS.txt`) |

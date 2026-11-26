@@ -737,32 +737,69 @@ impl Ui {
     }
 }
 
-/// Greedy word wrap to `max_w` (line breaks kept; words too long for a line are split).
+/// The pieces of a paragraph a line may break between: (what joins it to the piece before, the
+/// piece). Words joined by a space; in Japanese single characters (with their punctuation and
+/// brackets kept on the right side, see `draw::breakable`), joined by nothing.
+fn wrap_pieces(para: &str) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
+    for (wi, word) in para.split(' ').enumerate() {
+        let sep = if wi == 0 { "" } else { " " };
+        let mut start = 0;
+        let mut prev: Option<char> = None;
+        for (i, c) in word.char_indices() {
+            if prev.is_some_and(|p| draw::breakable(p, c)) {
+                out.push((if start == 0 { sep } else { "" }, &word[start..i]));
+                start = i;
+            }
+            prev = Some(c);
+        }
+        out.push((if start == 0 { sep } else { "" }, &word[start..]));
+    }
+    out
+}
+
+/// Greedy line wrap to `max_w` (line breaks kept; words too long for a line are split). Lines
+/// break at spaces, and in Japanese between characters (not before 、。」 or after 「).
 /// Spaces are kept, so a trailing space while typing still moves the caret.
 pub fn wrap_text(g: &Gfx, f: F, s: &str, size: f32, tracking: f32, max_w: f32) -> Vec<String> {
     let mut out = Vec::new();
+    let gap = |a: Option<char>, b: Option<char>| match (a, b) {
+        (Some(a), Some(b)) if draw::tracked(a, b) => tracking * size,
+        _ => 0.0,
+    };
+    let mut buf = String::new();
     for para in s.split('\n') {
-        let mut cur = String::new();
-        for (i, word) in para.split(' ').enumerate() {
-            let next = if i == 0 { word.to_string() } else { format!("{cur} {word}") };
-            if i == 0 || draw::measure(g, f, &next, size, tracking) <= max_w {
-                cur = next;
+        let (mut cur, mut cur_w) = (String::new(), 0.0);
+        for (i, (sep, piece)) in wrap_pieces(para).into_iter().enumerate() {
+            buf.clear();
+            buf.push_str(sep);
+            buf.push_str(piece);
+            let next_w = cur_w + gap(cur.chars().last(), buf.chars().next()) + draw::measure(g, f, &buf, size, tracking);
+            if i == 0 || next_w <= max_w {
+                cur.push_str(&buf);
+                cur_w = next_w;
             } else {
                 out.push(std::mem::take(&mut cur));
-                cur = word.to_string();
+                cur.push_str(piece);
+                cur_w = draw::measure(g, f, piece, size, tracking);
             }
             // A word wider than the line: cut it by characters.
-            if draw::measure(g, f, &cur, size, tracking) > max_w {
-                let (mut line, mut w) = (String::new(), 0.0);
+            if cur_w > max_w {
+                let (mut line, mut w, mut last) = (String::new(), 0.0, None);
                 for ch in cur.chars() {
-                    let cw = draw::measure(g, f, ch.encode_utf8(&mut [0u8; 4]), size, tracking) + tracking * size;
-                    if w + cw > max_w && !line.is_empty() {
+                    let cw = draw::measure(g, f, ch.encode_utf8(&mut [0u8; 4]), size, 0.0);
+                    let gw = gap(last, Some(ch));
+                    if w + gw + cw > max_w && !line.is_empty() {
                         out.push(std::mem::take(&mut line));
                         w = 0.0;
+                    } else {
+                        w += gw;
                     }
                     line.push(ch);
                     w += cw;
+                    last = Some(ch);
                 }
+                cur_w = w;
                 cur = line;
             }
         }
