@@ -251,10 +251,8 @@ impl SongEntry {
                 return None;
             }
         };
+        // Imported packages are always listed (the song lists only limit what Toki ships).
         let id = u.header().id.clone();
-        if crate::testbuild::excluded(&id) {
-            return None;
-        }
         let meta: SongMeta = match u.read_string("song.json").map_err(|e| e.to_string()).and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string())) {
             Ok(m) => m,
             Err(e) => {
@@ -283,9 +281,6 @@ impl SongEntry {
     /// and colour from the package header; no files). None when it isn't a level at all.
     pub fn locked_package(path: &Path) -> Option<SongEntry> {
         let (lock, id, info) = crate::level::diagnose(path)?;
-        if crate::testbuild::excluded(&id) {
-            return None;
-        }
         let mut charts = [None; 5];
         for d in Difficulty::WITH_ULTRA {
             if info.difficulties.iter().any(|n| n.eq_ignore_ascii_case(d.name())) {

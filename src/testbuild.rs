@@ -1,8 +1,9 @@
 //! Test builds (`--features testbuild`; the release workflow turns it on for versions like
 //! `0.3.7-test.1`, published as GitHub pre-releases):
 //!
-//!   * songs we have no licence or written permission for are gone: never listed, downloaded,
-//!     played or installed from a package (`EXCLUDED_SONGS`);
+//!   * songs we have no licence or written permission for are gone from what Toki ships and
+//!     offers: never listed, downloaded or played from the songs folder (`EXCLUDED_SONGS`). A
+//!     `.toki` package the player imports always goes in, whatever song it is;
 //!   * a watermark on every screen (version + the logged-in player), bottom right;
 //!   * no capture: the recorder, `--shot` screenshots and the results screen's SAVE CARD are off,
 //!     and the window asks the OS to keep it out of screenshots and screen recordings (Windows

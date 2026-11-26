@@ -185,10 +185,9 @@ pub fn import_file(src: &Path) -> Result<Imported, String> {
         return Err("level packages can't be used while recording".into());
     }
     let p = Package::open(src).map_err(|e| e.to_string())?;
+    // A package the player hands over always goes in, whatever song it is: the song lists
+    // (unlicensed / test-build songs, testbuild.rs) only limit what Toki itself ships and offers.
     let h = &p.header;
-    if crate::testbuild::excluded(&h.id) {
-        return Err(format!("{} isn't part of this test build", h.info.title));
-    }
     let lock = p.unlock(keyring()).err().map(|e| Lock::of(&e));
     let label = format!("{} - {}", h.info.artist, h.info.title);
     let dest = levels_dir().join(format!("{}.{EXT}", h.id));
