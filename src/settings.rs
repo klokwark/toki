@@ -88,6 +88,8 @@ pub struct Settings {
     pub background_audio: u8,
     /// Switching to another window (Alt+Tab, Cmd+Tab) during a song pauses it.
     pub pause_on_blur: bool,
+    /// The game's language (src/i18n.rs): a code like "de", or "" for the system's language.
+    pub language: String,
 }
 
 /// The GAME SOUND choices (Settings → AUDIO → WINDOW IN THE BACKGROUND), in `background_audio`
@@ -146,6 +148,7 @@ impl Default for Settings {
             hide_hud: false,
             background_audio: 2,
             pause_on_blur: true,
+            language: String::new(),
         }
     }
 }

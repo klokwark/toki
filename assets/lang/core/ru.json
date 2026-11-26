@@ -1,0 +1,5 @@
+{
+  "core.settings.language": "ЯЗЫК",
+  "core.settings.language_desc": "Язык всех меню и редактора.",
+  "core.settings.language_auto": "СИСТЕМНЫЙ"
+}

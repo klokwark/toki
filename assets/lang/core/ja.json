@@ -1,0 +1,5 @@
+{
+  "core.settings.language": "言語",
+  "core.settings.language_desc": "すべてのメニューとエディターの言語。",
+  "core.settings.language_auto": "システム"
+}

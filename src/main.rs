@@ -7,6 +7,9 @@
 // First: `elog!` (stderr + the log kept for bug reports) is used by every module below.
 #[macro_use]
 mod log;
+// Second: `t!` / `tn!` (the texts in the player's language) for every module below.
+#[macro_use]
+mod i18n;
 mod analysis;
 #[cfg(target_os = "android")]
 mod android;

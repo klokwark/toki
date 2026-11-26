@@ -125,6 +125,16 @@ impl SettingsScene {
     pub(super) fn display(&mut self, ctx: &mut Ctx, l: &mut List, phone: bool) -> bool {
         let mut changed = false;
         let (ui_, g, s) = (&mut ctx.ui, &ctx.gfx, &mut ctx.settings);
+        // The language: the system's, or one of ours (each named in itself).
+        l.sub(t!("core.settings.language"));
+        let names: Vec<&str> = std::iter::once(t!("core.settings.language_auto")).chain(crate::i18n::Lang::ALL.iter().map(|x| x.native())).collect();
+        let mut li = crate::i18n::Lang::from_code(&s.language).and_then(|x| crate::i18n::Lang::ALL.iter().position(|y| *y == x)).map(|i| i + 1).unwrap_or(0);
+        let lang = it(Icon::Text, t!("core.settings.language"), t!("core.settings.language_desc"), "language sprache язык langue idioma język dil 言語 english deutsch русский français español polski türkçe 日本語");
+        if l.cycle(ui_, g, "lang", &lang, &names, &mut li) {
+            s.language = if li == 0 { String::new() } else { crate::i18n::Lang::ALL[li - 1].code().to_string() };
+            crate::i18n::apply(&s.language);
+            changed = true;
+        }
         if !phone {
             l.sub("WINDOW");
             let key = if cfg!(target_os = "macos") { "Cmd+F" } else { "F11" };

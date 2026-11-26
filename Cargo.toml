@@ -42,6 +42,8 @@ sha2 = "0.10"
 gilrs = "0.11"
 # Run ids for score uploads (OS randomness; already built for the TLS stack).
 getrandom = "0.3"
+# The system language on first start (src/i18n.rs).
+sys-locale = "0.3"
 # Level packages (.toki): one encrypted file per level, playable offline (docs/LEVEL_FORMAT.md).
 toki-level = { path = "crates/toki-level" }
 

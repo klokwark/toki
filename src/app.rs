@@ -156,6 +156,7 @@ pub const LOADING_MUSIC: &str = "__loading_loop__";
 impl Ctx {
     pub fn new() -> Ctx {
         let settings = Settings::load();
+        crate::i18n::apply(&settings.language);
         let audio = Audio::new();
         let sfx = SfxBank::new(audio.out_rate).with_hit_pack(&settings.hit_pack);
         let gfx = Gfx::new();
