@@ -25,7 +25,7 @@ pub fn active() -> bool {
         return true;
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    cfg!(debug_assertions) && *ON.get_or_init(|| std::env::var("TOKI_MOBILE").is_ok_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var("TOKI_MOBILE").is_ok_and(|v| v == "1"))
 }
 
 static APP_PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

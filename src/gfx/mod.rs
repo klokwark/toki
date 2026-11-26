@@ -4,6 +4,7 @@
 pub mod balls;
 pub mod cover;
 pub mod draw;
+pub mod icons;
 pub mod shaders;
 pub mod stage;
 

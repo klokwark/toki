@@ -19,7 +19,8 @@ mod claude;
 mod chrome;
 mod commands;
 pub mod demo;
-pub(crate) mod icons;
+// The vector icons live in gfx (Settings draws them too); `studio::icons` still names them.
+pub(crate) use crate::gfx::icons;
 pub(crate) mod kit;
 pub use kit::BG;
 mod lyrics_panel;
