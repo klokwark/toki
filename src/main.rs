@@ -49,6 +49,7 @@ mod util;
 #[cfg(windows)]
 mod winassoc;
 mod instance;
+mod mcp;
 mod window_mode;
 mod video;
 
@@ -175,6 +176,11 @@ fn main() {
     android::init();
     log::install_panic_hook();
     let args: Vec<String> = std::env::args().collect();
+    // `Toki --mcp`: the stdio bridge Claude Desktop / Claude Code start (src/mcp/).
+    if args.iter().any(|a| a == "--mcp") {
+        mcp::bridge();
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--pack-levels") {
         levelgen::pack(&args[i + 1..]);
         return;
@@ -491,7 +497,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
     // Levels opened while this Toki runs come here instead of starting another copy.
     if rec.is_none() && shot.is_none() && !cfg!(target_os = "android") {
         instance::serve();
+        // Claude's MCP server comes back if it was on (dev machines only).
+        mcp::autostart();
     }
+    let mut mcp_app = mcp::app::App::default();
     if rec.is_none() {
         ctx.prepare_loading_music();
     }
@@ -703,6 +712,13 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
                     if let Some(next) = scenes::pad_prompt::answer(&mut ctx, yes) {
                         ctx.go(next);
                     }
+                }
+            }
+            // Claude's tool calls run here, on the main thread, against the open scene.
+            mcp_app.tick(&mut ctx);
+            while let Some(call) = mcp::take_call() {
+                if let Some(call) = scene.mcp_call(&mut ctx, call) {
+                    mcp_app.call(&mut ctx, scene.name(), call);
                 }
             }
             if let Some(next) = scene.update(&mut ctx) {

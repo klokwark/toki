@@ -44,6 +44,10 @@ pub trait Scene {
     /// Desktop: the window lost focus (Alt+Tab, Cmd+Tab, a click elsewhere) and the player wants
     /// songs to pause then (Settings → GAMEPLAY).
     fn focus_lost(&mut self, _ctx: &mut Ctx) {}
+    /// A tool call from Claude (src/mcp/): the scene runs it, or hands it back for the app.
+    fn mcp_call(&mut self, _ctx: &mut Ctx, call: crate::mcp::Call) -> Option<crate::mcp::Call> {
+        Some(call)
+    }
     /// Phones: this screen has its own touch layout (drawn on the phone canvas, Gfx::mobile_ui;
     /// building blocks in scenes/mui.rs).
     fn mobile_ui(&self) -> bool {

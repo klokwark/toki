@@ -289,7 +289,7 @@ impl Studio {
         }
     }
 
-    fn set_rate(&mut self, ctx: &mut Ctx, r: f32) {
+    pub(super) fn set_rate(&mut self, ctx: &mut Ctx, r: f32) {
         self.rate = r;
         if let Some(g) = self.view.game.as_mut() {
             g.studio_set_rate(ctx, r as f64);
@@ -393,7 +393,7 @@ impl Studio {
         self.save_meta();
     }
 
-    fn revert(&mut self) {
+    pub(super) fn revert(&mut self) {
         self.p.revert();
         self.sel = Sel::None;
         self.say("Reverted to the saved level (Ctrl+Z brings your changes back)", AMBER);
@@ -465,7 +465,7 @@ impl Studio {
 
     // ------------------------------------------------------------ edit
 
-    fn undo(&mut self) {
+    pub(super) fn undo(&mut self) {
         let keep = self.selected_values();
         match self.p.undo() {
             Some(l) => self.say(format!("Undo: {l}"), TEXT_DIM),
@@ -475,7 +475,7 @@ impl Studio {
         self.fix_selection();
     }
 
-    fn redo(&mut self) {
+    pub(super) fn redo(&mut self) {
         let keep = self.selected_values();
         match self.p.redo() {
             Some(l) => self.say(format!("Redo: {l}"), TEXT_DIM),

@@ -19,10 +19,12 @@ pub enum Menu {
     Animate,
     View,
     Playback,
+    /// Claude (MCP server), dev machines only.
+    Claude,
     Help,
 }
 
-pub const MENUS: [(Menu, &str); 9] = [(Menu::File, "File"), (Menu::Edit, "Edit"), (Menu::Balls, "Balls"), (Menu::Shape, "Shape"), (Menu::Chart, "Chart"), (Menu::Animate, "Animate"), (Menu::View, "View"), (Menu::Playback, "Playback"), (Menu::Help, "Help")];
+pub const MENUS: [(Menu, &str); 10] = [(Menu::File, "File"), (Menu::Edit, "Edit"), (Menu::Balls, "Balls"), (Menu::Shape, "Shape"), (Menu::Chart, "Chart"), (Menu::Animate, "Animate"), (Menu::View, "View"), (Menu::Playback, "Playback"), (Menu::Claude, "Claude"), (Menu::Help, "Help")];
 
 #[derive(Clone, Copy)]
 pub struct Command {
@@ -232,6 +234,7 @@ pub fn all() -> Vec<Command> {
     v.extend(super::balls::commands());
     v.extend(super::viewport::commands());
     v.extend(super::timeline::commands());
+    v.extend(super::claude::commands());
     v
 }
 

@@ -101,6 +101,13 @@ pub struct View {
     pub pics: (f64, Vec<String>),
 }
 
+impl View {
+    /// The game preview's last frame (the MCP server's screenshots).
+    pub fn preview(&self) -> Option<&Texture2D> {
+        self.tex.as_ref()
+    }
+}
+
 impl Default for View {
     fn default() -> View {
         View { mode: Mode::Game, game: None, paths: true, landing: true, safe: false, gizmos: true, hud: false, menu_open: None, shot_menu: None, autosaved: None, reorder: None, ball_query: String::new(), ball_scroll: 0.0, drag: None, frame: Rect::new(0.0, 0.0, 1.0, 1.0), tex: None, game_diff: None, game_failed: false, last_notes: None, last_doc: None, last_show: None, last_words: None, last_timing: None, pics: (-10.0, Vec::new()) }

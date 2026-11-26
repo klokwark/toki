@@ -27,12 +27,12 @@ const LANGS: [(&str, Option<&str>); 11] = [
 #[derive(Default)]
 pub struct State {
     /// The pasted lyrics.
-    text: String,
+    pub(super) text: String,
     /// Filled from the song's .lrc the first time the panel opens.
     loaded: bool,
     lang: usize,
-    job: Option<Transcription>,
-    error: Option<String>,
+    pub(super) job: Option<Transcription>,
+    pub(super) error: Option<String>,
 }
 
 impl Studio {

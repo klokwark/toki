@@ -35,6 +35,10 @@ impl Studio {
         let mut x = r.x + 104.0;
         let shot = self.view.shot_menu.take();
         for (mi, (menu, name)) in MENUS.iter().enumerate() {
+            // Menus with nothing in them (Claude off the dev machine) aren't shown.
+            if !self.cmds.iter().any(|c| c.menu == *menu) {
+                continue;
+            }
             let w = draw::measure(g, F::UiSemi, name, 14.0, 0.02) + 22.0;
             let mr = Rect::new(x, r.y + 2.0, w, r.h - 4.0);
             self.kit.anchor(&format!("mb:{name}"), mr);

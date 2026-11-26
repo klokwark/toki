@@ -15,6 +15,7 @@
 
 mod actions;
 mod balls;
+mod claude;
 mod chrome;
 mod commands;
 pub mod demo;
@@ -219,6 +220,9 @@ pub struct Studio {
     demo: Option<demo::Demo>,
     /// The selection last frame (typing in a field ends when it changes).
     last_sel: Sel,
+    /// Claude (the MCP server): a screenshot waiting for the preview, the Claude panel.
+    mcp_shot: Option<claude::Shot>,
+    mcp_panel: bool,
 }
 
 impl Studio {
@@ -280,6 +284,8 @@ impl Studio {
             issues_at: -10.0,
             demo: None,
             last_sel: Sel::None,
+            mcp_shot: None,
+            mcp_panel: false,
         };
         s.load_meta(check_autosave);
         s
@@ -473,6 +479,10 @@ impl Scene for Studio {
     fn name(&self) -> &'static str {
         "studio"
     }
+
+    fn mcp_call(&mut self, ctx: &mut Ctx, call: crate::mcp::Call) -> Option<crate::mcp::Call> {
+        self.handle_mcp(ctx, call)
+    }
     fn presence(&self, ctx: &Ctx) -> Option<crate::presence::State> {
         Some(crate::presence::State::Charting { song: Some(crate::presence::song(ctx, &self.p.entry)) })
     }
@@ -496,6 +506,7 @@ impl Scene for Studio {
         }
         self.transport_update(ctx);
         self.poll_lyrics();
+        self.mcp_tick();
         self.keys(ctx);
         self.view_update(ctx);
         for d in std::mem::take(&mut self.pending) {
@@ -557,6 +568,7 @@ impl Scene for Studio {
         }
         self.draw_palette(ctx);
         self.draw_help(ctx);
+        self.draw_claude_panel(ctx);
         self.demo_draw(ctx);
     }
 }
