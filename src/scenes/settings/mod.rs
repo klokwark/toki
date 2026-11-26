@@ -43,15 +43,15 @@ const NSEC: usize = SECS.len();
 impl Sec {
     fn name(self) -> &'static str {
         match self {
-            Sec::Audio => "AUDIO",
-            Sec::Gameplay => "GAMEPLAY",
-            Sec::Display => "DISPLAY",
-            Sec::Effects => "EFFECTS",
-            Sec::Backdrop => "BACKDROP",
-            Sec::Controls => "CONTROLS",
-            Sec::Style => "STYLE",
-            Sec::Account => "ACCOUNT",
-            Sec::Updates => "UPDATES",
+            Sec::Audio => t!("menus.settings.sec.audio"),
+            Sec::Gameplay => t!("menus.settings.sec.gameplay"),
+            Sec::Display => t!("menus.settings.sec.display"),
+            Sec::Effects => t!("menus.settings.sec.effects"),
+            Sec::Backdrop => t!("menus.settings.sec.backdrop"),
+            Sec::Controls => t!("menus.settings.sec.controls"),
+            Sec::Style => t!("menus.settings.sec.style"),
+            Sec::Account => t!("menus.settings.sec.account"),
+            Sec::Updates => t!("menus.settings.sec.updates"),
         }
     }
 
@@ -201,7 +201,7 @@ impl SettingsScene {
     /// The overlay can't leave the song for another screen: say where to find it instead.
     fn not_here(&mut self, flag: bool) -> bool {
         if flag && self.overlay {
-            self.say("AVAILABLE FROM SETTINGS IN THE MAIN MENU", AMBER);
+            self.say(t!("menus.settings.not_here"), AMBER);
             return false;
         }
         flag
@@ -341,7 +341,7 @@ impl SettingsScene {
                 if slot < keys.len() {
                     if keys.len() == 1 {
                         ctx.play(Sfx::UiError);
-                        self.say("EVERY ACTION NEEDS AT LEAST ONE KEY", AMBER);
+                        self.say(t!("menus.settings.keys_need_one"), AMBER);
                     } else {
                         keys.remove(slot);
                         keybinds::set_keys(&mut ctx.settings, a, &keys);
@@ -353,7 +353,7 @@ impl SettingsScene {
             }
             k if !keybinds::bindable(k) => {
                 ctx.play(Sfx::UiError);
-                self.say("THAT KEY CAN'T BE USED · PICK ANOTHER", AMBER);
+                self.say(t!("menus.settings.key_unusable"), AMBER);
             }
             k => {
                 // Taken by another action: it moves here (unless it's that action's only key).
@@ -365,7 +365,7 @@ impl SettingsScene {
                     if ok.contains(&k) {
                         if ok.len() == 1 {
                             ctx.play(Sfx::UiError);
-                            self.say(format!("{} IS THE ONLY KEY FOR {label}", keybinds::label(k)), AMBER);
+                            self.say(t!("menus.settings.key_only_one", key = keybinds::label(k), action = label), AMBER);
                             self.capture = None;
                             return;
                         }
@@ -582,7 +582,7 @@ impl Scene for SettingsScene {
         if std::mem::take(&mut self.apply_offset) {
             if let Some(m) = super::offset::apply(ctx) {
                 ctx.play(Sfx::UiSelect);
-                self.say(format!("AUDIO OFFSET MOVED BY {m:+.0} MS · NOW {:+.0} MS", ctx.settings.audio_offset_ms), MINT);
+                self.say(t!("menus.settings.offset_moved", by = format!("{m:+.0}"), now = format!("{:+.0}", ctx.settings.audio_offset_ms)), MINT);
             }
         }
         let pad_tutorial = std::mem::take(&mut self.pad_tutorial);
@@ -591,18 +591,18 @@ impl Scene for SettingsScene {
             if let Some(s) = super::title::start_pad_tutorial(ctx) {
                 return Some(s);
             }
-            self.say("THE TUTORIAL SONG ISN'T DOWNLOADED YET · TRY AGAIN IN A MOMENT", AMBER);
+            self.say(t!("menus.settings.tut_not_yet"), AMBER);
         }
         if std::mem::take(&mut self.pick_video) {
-            let picked = crate::mobile::pick_file("Choose a background video", "Video (H.264 MP4)", &crate::video::EXTS);
+            let picked = crate::mobile::pick_file(t!("menus.settings.video_pick_title"), t!("menus.settings.video_pick_filter"), &crate::video::EXTS);
             if let Some(p) = picked {
                 match crate::video::probe(&p) {
                     Ok((w, h, d)) => {
                         ctx.settings.video_bg = Some(p.to_string_lossy().to_string());
                         ctx.settings.save();
-                        self.video_msg = Some(format!("SET: {w}×{h}, {:.0} S (LOOPS WITH THE SONG)", d));
+                        self.video_msg = Some(t!("menus.settings.video_set", w = w, h = h, secs = format!("{d:.0}")));
                     }
-                    Err(e) => self.video_msg = Some(format!("CAN'T PLAY THAT FILE: {}", e.to_uppercase())),
+                    Err(e) => self.video_msg = Some(t!("menus.settings.video_bad", why = crate::i18n::upper(&e))),
                 }
             }
         }
@@ -720,8 +720,8 @@ impl Scene for SettingsScene {
             let g = &ctx.gfx;
             let y = self.view.y + 90.0;
             icons::draw(Icon::Search, vec2(cx + 28.0, y), 34.0, TEXT_DIM);
-            draw::text_t(g, F::HeroB, "NOTHING MATCHES", cx + 66.0, y, 34.0, 0.02, TEXT, Align::Left);
-            let q = draw::fit(g, F::Ui, &format!("No setting has “{}”. Esc clears the search.", self.query.trim()), 17.0, 0.02, cw - 70.0);
+            draw::text_t(g, F::HeroB, t!("menus.settings.nothing_matches"), cx + 66.0, y, 34.0, 0.02, TEXT, Align::Left);
+            let q = draw::fit(g, F::Ui, &t!("menus.settings.nothing_matches_sub", q = self.query.trim()), 17.0, 0.02, cw - 70.0);
             draw::text_t(g, F::Ui, &q, cx + 68.0, y + 42.0, 17.0, 0.02, TEXT_DIM, Align::Left);
         }
 
@@ -729,7 +729,7 @@ impl Scene for SettingsScene {
         draw_rectangle(panel.x, 0.0, panel.w, HEAD_H, PANEL);
         draw::grad_v(Rect::new(panel.x, HEAD_H, panel.w, 34.0), PANEL, alpha(PANEL, 0.0));
         draw::grad_v(Rect::new(panel.x, vh - 56.0, panel.w, 56.0), alpha(PANEL, 0.0), PANEL);
-        super::screen_title(ctx, cx, 72.0, "SETTINGS", if self.overlay { "WHILE YOU'RE PAUSED" } else { "TUNE YOUR SET" });
+        super::screen_title(ctx, cx, 72.0, t!("menus.title.settings"), if self.overlay { t!("menus.settings.sub_paused") } else { t!("menus.settings.sub") });
         self.draw_search(ctx);
         self.draw_scrollbar(ctx, panel);
 
@@ -749,19 +749,19 @@ impl Scene for SettingsScene {
             return r.draw(ctx);
         }
         let report_key = if crate::prompts::active() { "P" } else { "R" };
-        let hints: &[(&str, &str)] = if self.capture.is_some() {
-            &[("ESC", "CANCEL"), ("BACKSPACE", "REMOVE KEY")]
+        let hints: Vec<(&str, &str)> = if self.capture.is_some() {
+            vec![("ESC", t!("menus.cancel")), ("BACKSPACE", t!("menus.settings.hint_remove_key"))]
         } else if ctx.ui.focus == ui::id(SEARCH) {
-            &[("↓", "RESULTS"), ("ESC", "CLEAR")]
+            vec![("↓", t!("menus.settings.hint_results")), ("ESC", t!("menus.select.hint_clear"))]
         } else if !self.query.is_empty() {
-            &[("← →", "CHANGE"), ("↑ ↓", "MOVE"), ("Q E", "SECTION"), ("ESC", "CLEAR SEARCH")]
+            vec![("← →", t!("menus.settings.hint_change")), ("↑ ↓", t!("menus.select.hint_move")), ("Q E", t!("menus.select.drawer.hint_section")), ("ESC", t!("menus.select.pl.clear_search"))]
         } else if SECS[self.cur] == Sec::Account {
-            &[("ENTER", "SELECT"), ("↑ ↓", "MOVE"), ("Q E", "SECTION"), (report_key, "REPORT A BUG"), ("ESC", "SAVE & BACK")]
+            vec![("ENTER", t!("menus.settings.hint_select")), ("↑ ↓", t!("menus.select.hint_move")), ("Q E", t!("menus.select.drawer.hint_section")), (report_key, t!("menus.settings.report_bug")), ("ESC", t!("menus.settings.hint_save_back"))]
         } else {
-            &[("CTRL F", "SEARCH"), ("← →", "CHANGE"), ("↑ ↓", "MOVE"), ("Q E", "SECTION"), ("ESC", "SAVE & BACK")]
+            vec![("CTRL F", t!("menus.select.hint_search")), ("← →", t!("menus.settings.hint_change")), ("↑ ↓", t!("menus.select.hint_move")), ("Q E", t!("menus.select.drawer.hint_section")), ("ESC", t!("menus.settings.hint_save_back"))]
         };
         let right = panel.x + panel.w;
-        hint_bar_fit(&ctx.gfx, vw - 48.0, vh - 46.0, vw - right - 96.0, hints);
+        hint_bar_fit(&ctx.gfx, vw - 48.0, vh - 46.0, vw - right - 96.0, &hints);
     }
 }
 
@@ -807,7 +807,7 @@ impl SettingsScene {
                 ctx.ui.sounds.push(Sfx::UiBack);
             }
         }
-        let ph = if focused { "" } else { "SEARCH SETTINGS" };
+        let ph = if focused { "" } else { t!("menus.settings.search") };
         ctx.ui.text_field_ex(&ctx.gfx, SEARCH, sr, "", &mut self.query, &FieldOpts { max_chars: 40, placeholder: ph, scene_keys: true, ..FieldOpts::default() });
         let g = &ctx.gfx;
         if self.query.is_empty() {
@@ -885,7 +885,8 @@ impl SettingsScene {
                 let kw = draw::keycap_width(g, "ESC", 15.0);
                 draw::keycap(g, cx - kw / 2.0, br.y + 32.0, "ESC", 15.0, c);
             }
-            draw::text_t(g, F::UiBold, "BACK", cx, br.y + 66.0, 15.0, 0.2, c, Align::Center);
+            let back = draw::fit(g, F::UiBold, t!("menus.back"), 15.0, 0.2, br.w - 8.0);
+            draw::text_t(g, F::UiBold, &back, cx, br.y + 66.0, 15.0, 0.2, c, Align::Center);
             draw_line(22.0, 122.0, RAIL_W - 22.0, 122.0, 1.0, alpha(LINE, 0.9));
         }
 
@@ -1000,7 +1001,7 @@ impl SettingsScene {
         if !port {
             mui::mask(ctx, Rect::new(0.0, 0.0, cx - 8.0, vh));
         }
-        if mui::top_bar(ctx, "SETTINGS", "TUNE YOUR SET") && self.capture.is_none() {
+        if mui::top_bar(ctx, t!("menus.title.settings"), t!("menus.settings.sub")) && self.capture.is_none() {
             self.back = true;
         }
         for (k, &i) in secs.iter().enumerate() {

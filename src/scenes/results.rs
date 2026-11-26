@@ -141,16 +141,16 @@ impl Results {
             return (Upload::Skipped(None), None);
         }
         if d.mods.auto {
-            return (Upload::Skipped(Some("AUTO RUNS AREN'T UPLOADED")), None);
+            return (Upload::Skipped(Some(t!("menus.results.skip_auto"))), None);
         }
         if d.mods.practice > 0 {
-            return (Upload::Skipped(Some("PRACTICE RUNS AREN'T UPLOADED")), None);
+            return (Upload::Skipped(Some(t!("menus.results.skip_practice"))), None);
         }
         if d.mods.no_fail {
-            return (Upload::Skipped(Some("NO FAIL RUNS AREN'T UPLOADED")), None);
+            return (Upload::Skipped(Some(t!("menus.results.skip_no_fail"))), None);
         }
         if d.diff == crate::chart::Difficulty::Ultra {
-            return (Upload::Skipped(Some("ULTRA ISN'T ON THE LEADERBOARD")), None);
+            return (Upload::Skipped(Some(t!("menus.results.skip_ultra"))), None);
         }
         if !d.entry.player && ctx.online.studio_known(&d.entry.id) == Some(false) {
             return (Upload::LocalSong, None);
@@ -337,10 +337,10 @@ impl Scene for Results {
                 draw_rectangle(x - 4.0, y - 4.0, 108.0, 108.0, WHITE);
                 draw_texture_ex(c, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(100.0, 100.0)), ..Default::default() });
             }
-            let title = draw::fit(g, F::Hero, &self.d.entry.meta.title.to_uppercase(), 50.0, 0.0, colw - 140.0);
+            let title = draw::fit(g, F::Hero, &crate::i18n::upper(&self.d.entry.meta.title), 50.0, 0.0, colw - 140.0);
             draw::text_t(g, F::Hero, &title, x + 128.0, y + 30.0, 50.0, 0.0, WHITE, Align::Left);
-            draw::text_t(g, F::UiBold, &self.d.entry.meta.artist.to_uppercase(), x + 130.0, y + 68.0, 18.0, 0.18, TEXT_DIM, Align::Left);
-            let label = if self.d.tutorial { "TUTORIAL".to_string() } else { self.d.diff.name().to_string() };
+            draw::text_t(g, F::UiBold, &crate::i18n::upper(&self.d.entry.meta.artist), x + 130.0, y + 68.0, 18.0, 0.18, TEXT_DIM, Align::Left);
+            let label = if self.d.tutorial { t!("menus.title.tutorial").to_string() } else { self.d.diff.name().to_string() };
             let pw = draw::measure(g, F::HeroB, &label, 18.0, 0.04) + 32.0;
             draw::skew(Rect::new(x + 130.0, y + 84.0, pw, 28.0), 8.0, self.d.diff.color());
             draw::text_t(g, F::HeroB, &label, x + 130.0 + pw / 2.0 + 4.0, y + 98.0, 18.0, 0.04, BG0, Align::Center);
@@ -353,23 +353,24 @@ impl Scene for Results {
             let r = Rect::new(x, sy, colw, 190.0);
             draw::chamfer(r, 22.0, panel);
             draw_rectangle(r.x, r.y, 8.0, r.h, acc);
-            draw::text_t(g, F::UiBold, "SCORE", r.x + 40.0, r.y + 40.0, 18.0, 0.42, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::UiBold, t!("menus.results.score"), r.x + 40.0, r.y + 40.0, 18.0, 0.42, TEXT_DIM, Align::Left);
             let st = format!("{}", self.shown.round() as u64);
             draw::text_fancy(g, F::Hero, &st, r.x + 36.0, r.y + 112.0, 108.0, 0.0, WHITE, brighten(acc, 0.35), scale_rgb(acc, 0.25), 0.0, Align::Left);
             let prev = self.d.prev_best.as_ref().map(|b| b.score);
             let line = match prev {
-                Some(p) if self.d.score > p => format!("BEST  {}   +{}", p, self.d.score - p),
-                Some(p) => format!("BEST  {}", p),
-                None => "FIRST CLEAR".to_string(),
+                Some(p) if self.d.score > p => format!("{}  {}   +{}", t!("menus.select.best"), p, self.d.score - p),
+                Some(p) => format!("{}  {}", t!("menus.select.best"), p),
+                None => t!("menus.results.first_clear").to_string(),
             };
             draw::text_t(g, F::UiBold, &line, r.x + 42.0, r.y + 166.0, 18.0, 0.12, alpha(TEXT, 0.85), Align::Left);
             let online_best = matches!(&self.upload, Upload::Done(Outcome::Uploaded(r)) if r.new_best);
             if (self.d.new_best || online_best) && !self.d.mods.auto && t > STAMP_T {
                 let k = ease_out_back(clamp01((t - STAMP_T) / 0.3));
-                let tag = Rect::new(r.x + r.w - 230.0, r.y - 22.0, 200.0 * k, 52.0);
+                let tw = (draw::measure(g, F::Hero, t!("menus.results.new_best"), 30.0, 0.02) + 50.0).max(200.0);
+                let tag = Rect::new(r.x + r.w - 30.0 - tw, r.y - 22.0, tw * k, 52.0);
                 draw::skew(tag, 14.0, FUCHSIA);
                 if k > 0.6 {
-                    draw::text_t(g, F::Hero, "NEW BEST!", tag.x + tag.w / 2.0 + 6.0, tag.y + 26.0, 30.0, 0.02, WHITE, Align::Center);
+                    draw::text_t(g, F::Hero, t!("menus.results.new_best"), tag.x + tag.w / 2.0 + 6.0, tag.y + 26.0, 30.0, 0.02, WHITE, Align::Center);
                 }
             }
         }
@@ -407,14 +408,17 @@ impl Scene for Results {
             draw::arc(rc, 56.0, 12.0, 0.0, std::f32::consts::TAU, alpha(WHITE, 0.08 * k), 64);
             draw::arc(rc, 56.0, 12.0, -std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * acc_k, alpha(acc, k), 64);
             draw::text_t(g, F::Hero, &format!("{:.1}", acc_k * 100.0), rc.x, rc.y - 4.0, 30.0, 0.0, alpha(WHITE, k), Align::Center);
-            draw::text_t(g, F::UiBold, "ACC %", rc.x, rc.y + 24.0, 12.0, 0.3, alpha(TEXT_DIM, k), Align::Center);
+            // Inside the ring: shrink a long word rather than cross it.
+            let al = t!("menus.results.acc_pct");
+            let asz = (12.0 * 80.0 / draw::measure(g, F::UiBold, al, 12.0, 0.3)).min(12.0);
+            draw::text_t(g, F::UiBold, al, rc.x, rc.y + 24.0, asz, 0.3, alpha(TEXT_DIM, k), Align::Center);
             let e = &self.d.extra;
-            let mut chips: Vec<(&str, String)> = vec![("MAX COMBO", self.d.max_combo.to_string()), ("SMASH", self.d.smashes.to_string())];
+            let mut chips: Vec<(&str, String)> = vec![(t!("menus.results.max_combo"), self.d.max_combo.to_string()), ("SMASH", self.d.smashes.to_string())];
             if e.chain_total > 0 {
                 chips.push(("CHAINS", format!("{}/{}", e.chain_hit, e.chain_total)));
             }
             if e.dodge_total > 0 {
-                chips.push(("DODGES", format!("{}/{}", e.dodge_ok, e.dodge_total)));
+                chips.push((t!("menus.results.dodges"), format!("{}/{}", e.dodge_ok, e.dodge_total)));
             }
             if e.slide_total > 0 {
                 chips.push(("SLIDES", format!("{}/{}", e.slide_ok, e.slide_total)));
@@ -429,7 +433,8 @@ impl Scene for Results {
                 }
                 let r = Rect::new(x, y, w, 58.0);
                 draw::chamfer(r, 10.0, alpha(hex(0x0d0a1e), 0.86 * k));
-                draw::text_t(g, F::UiBold, label, r.x + 14.0, r.y + 18.0, 12.0, 0.26, alpha(TEXT_DIM, k), Align::Left);
+                let label = draw::fit(g, F::UiBold, label, 12.0, 0.26, w - 20.0);
+                draw::text_t(g, F::UiBold, &label, r.x + 14.0, r.y + 18.0, 12.0, 0.26, alpha(TEXT_DIM, k), Align::Left);
                 draw::text_t(g, F::Hero, &val, r.x + 14.0, r.y + 40.0, 26.0, 0.0, alpha(WHITE, k), Align::Left);
                 x += w + 12.0;
             }
@@ -444,15 +449,15 @@ impl Scene for Results {
             let a = k;
             // Ribbon above.
             let summary = if self.d.failed {
-                "FAILED"
+                t!("menus.results.failed")
             } else if self.d.full_combo && self.d.counts[1] == 0 && self.d.counts[2] == 0 {
-                "ALL PERFECT"
+                t!("menus.results.all_perfect")
             } else if self.d.full_combo {
-                "FULL COMBO"
+                t!("menus.full_combo")
             } else if self.d.tutorial {
-                "TUTORIAL CLEAR"
+                t!("menus.results.tutorial_clear")
             } else {
-                "TRACK CLEAR"
+                t!("menus.results.track_clear")
             };
             let rw = draw::measure(g, F::Hero, summary, 34.0, 0.06) + 70.0;
             let rr = Rect::new(gcen.x - rw / 2.0, 140.0, rw, 56.0);
@@ -470,7 +475,7 @@ impl Scene for Results {
             draw::glow_raw(g, gcen, 300.0, alpha(gc, 0.22 * a));
             g.additive(false);
             draw::grade(g, &self.d.grade, vec2(gcen.x - 8.0, gcen.y - 6.0), 250.0 * s * 0.72, a);
-            draw::text_t(g, F::UiBold, "RANK", gcen.x, gcen.y + 262.0, 18.0, 0.7, alpha(TEXT, a), Align::Center);
+            draw::text_t(g, F::UiBold, t!("menus.results.rank"), gcen.x, gcen.y + 262.0, 18.0, 0.7, alpha(TEXT, a), Align::Center);
             self.draw_upload(g, gcen.x, gcen.y + 318.0, a);
         }
 
@@ -479,7 +484,7 @@ impl Scene for Results {
         {
             let k = fade(0.9);
             draw::chamfer(tl, 12.0, alpha(hex(0x0d0a1e), 0.86 * k));
-            draw::text_t(g, F::UiBold, "TIMELINE", tl.x + 20.0, tl.y - 18.0, 14.0, 0.34, alpha(TEXT_DIM, k), Align::Left);
+            draw::text_t(g, F::UiBold, t!("menus.results.timeline"), tl.x + 20.0, tl.y - 18.0, 14.0, 0.34, alpha(TEXT_DIM, k), Align::Left);
             let reveal = clamp01((t - 0.9) / 1.1);
             for (x, j) in &self.d.timeline {
                 if *x > reveal {
@@ -497,27 +502,31 @@ impl Scene for Results {
         }
 
         // ---- buttons
-        if ui::next_button(&mut ctx.ui, &ctx.gfx, "NEXT", acc) {
+        if ui::next_button(&mut ctx.ui, &ctx.gfx, t!("menus.results.next"), acc) {
             self.next_clicked = true;
         }
-        let sx = if self.d.tutorial { vw - 530.0 } else { vw - 744.0 };
+        // RETRY and the share button sit left of NEXT, however long its word is.
+        let next_x = vw - 40.0 - (draw::measure(&ctx.gfx, F::Hero, t!("menus.results.next"), 34.0, 0.02) + 84.0);
+        let retry_x = next_x - 266.0;
+        let sx = if self.d.tutorial { next_x - 326.0 } else { retry_x - 274.0 };
         if !crate::testbuild::ACTIVE {
             self.share.draw(ctx, Rect::new(sx, vh - 82.0, 250.0, 52.0));
         }
         let g = &ctx.gfx;
         if !self.d.tutorial {
-            let rr = Rect::new(vw - 470.0, vh - 82.0, 190.0, 52.0);
+            let rr = Rect::new(retry_x, vh - 82.0, 190.0, 52.0);
             let over = rr.contains(ctx.ui.mouse);
             draw::skew_line(rr, 16.0, 2.0, alpha(WHITE, if over { 0.9 } else { 0.4 }));
             let col = if over { WHITE } else { TEXT_DIM };
             draw::keycap(g, rr.x + 26.0, rr.y + 26.0, "R", 14.0, col);
-            draw::text_t(g, F::Hero, "RETRY", rr.x + rr.w / 2.0 + 22.0, rr.y + 26.0, 30.0, 0.02, col, Align::Center);
+            let size = (30.0 * (rr.w - 70.0) / draw::measure(g, F::Hero, t!("menus.retry"), 30.0, 0.02)).min(30.0);
+            draw::text_t(g, F::Hero, t!("menus.retry"), rr.x + rr.w / 2.0 + 22.0, rr.y + 26.0, size, 0.02, col, Align::Center);
             if over && ctx.ui.pressed && !ctx.ui.consumed {
                 self.retry = true;
                 ctx.ui.consumed = true;
             }
         } else {
-            draw::text_t(g, F::UiSemi, "SPACE / CLICK  SMASH   ·   SHIFT  DASH   ·   ESC  PAUSE", vw / 2.0, vh - 40.0, 16.0, 0.16, TEXT_DIM, Align::Center);
+            draw::text_t(g, F::UiSemi, t!("menus.results.tut_keys"), vw / 2.0, vh - 40.0, 16.0, 0.16, TEXT_DIM, Align::Center);
         }
     }
 }
@@ -529,40 +538,40 @@ impl Results {
         match &self.upload {
             Upload::Skipped(Some(why)) => draw::text_t(g, F::UiBold, why, x, y, 15.0, 0.2, alpha(TEXT_DIM, a), Align::Center),
             Upload::Skipped(None) => {}
-            Upload::LocalSong => draw::text_t(g, F::UiBold, "LOCAL SONG  ·  NOT ON TOKIGAME.COM", x, y, 15.0, 0.2, alpha(TEXT_DIM, a), Align::Center),
+            Upload::LocalSong => draw::text_t(g, F::UiBold, t!("menus.results.local_song"), x, y, 15.0, 0.2, alpha(TEXT_DIM, a), Align::Center),
             Upload::Sending => {
                 let dots = ".".repeat(1 + (self.t * 3.0) as usize % 3);
-                draw::text_t(g, F::UiBold, &format!("UPLOADING SCORE{dots}"), x, y, 15.0, 0.24, alpha(TEXT_DIM, a), Align::Center);
+                draw::text_t(g, F::UiBold, &format!("{}{dots}", t!("menus.results.uploading")), x, y, 15.0, 0.24, alpha(TEXT_DIM, a), Align::Center);
             }
             Upload::Done(Outcome::Uploaded(r)) => match r.rank {
                 Some(rank) => {
-                    let main = format!("#{}  WORLDWIDE", thousands(rank));
+                    let main = t!("menus.select.worldwide", rank = thousands(rank));
                     draw::text_fancy(g, F::Hero, &main, x, y + 4.0, 40.0, 0.02, alpha(WHITE, k), alpha(brighten(AMBER, 0.2), k), alpha(BG0, 0.0), 0.0, Align::Center);
                     match r.previous_rank {
                         Some(p) if p > rank => {
-                            draw::text_t(g, F::UiBold, &format!("↑ FROM #{}", thousands(p)), x, y + 44.0, 16.0, 0.2, alpha(MINT, k), Align::Center);
+                            draw::text_t(g, F::UiBold, &t!("menus.results.from_rank", rank = thousands(p)), x, y + 44.0, 16.0, 0.2, alpha(MINT, k), Align::Center);
                         }
-                        None if r.new_best => draw::text_t(g, F::UiBold, "FIRST CLEAR ON TOKIGAME.COM", x, y + 44.0, 14.0, 0.2, alpha(MINT, k), Align::Center),
+                        None if r.new_best => draw::text_t(g, F::UiBold, t!("menus.results.first_online"), x, y + 44.0, 14.0, 0.2, alpha(MINT, k), Align::Center),
                         _ => {}
                     }
                 }
-                None if self.d.failed => draw::text_t(g, F::UiBold, "RUN SAVED  ·  FAILED RUNS AREN'T RANKED", x, y, 15.0, 0.2, alpha(TEXT_DIM, k), Align::Center),
-                None => draw::text_t(g, F::UiBold, "SCORE SAVED ON TOKIGAME.COM", x, y, 15.0, 0.2, alpha(MINT, k), Align::Center),
+                None if self.d.failed => draw::text_t(g, F::UiBold, t!("menus.results.failed_saved"), x, y, 15.0, 0.2, alpha(TEXT_DIM, k), Align::Center),
+                None => draw::text_t(g, F::UiBold, t!("menus.results.saved_online"), x, y, 15.0, 0.2, alpha(MINT, k), Align::Center),
             },
             Upload::Done(Outcome::Queued(why)) => {
                 // Offline, or the server is busy: say which (both keep the score queued).
                 let m = if why == "offline" || why.starts_with("can't reach") {
-                    "OFFLINE  ·  SCORE SAVED, UPLOADS WHEN YOU'RE BACK ONLINE".to_string()
+                    draw::fit(g, F::UiBold, t!("menus.results.queued_offline"), 15.0, 0.16, 820.0)
                 } else {
-                    draw::fit(g, F::UiBold, &format!("SCORE SAVED, UPLOADS LATER  ·  {}", why.to_uppercase()), 15.0, 0.16, 720.0)
+                    draw::fit(g, F::UiBold, &t!("menus.results.queued_later", why = crate::i18n::upper(why)), 15.0, 0.16, 720.0)
                 };
                 draw::text_t(g, F::UiBold, &m, x, y, 15.0, 0.16, alpha(AMBER, k), Align::Center);
             }
             Upload::Done(Outcome::NeedsLogin) => {
-                draw::text_t(g, F::UiBold, "LOG IN AGAIN TO UPLOAD  ·  YOUR SCORE IS SAVED", x, y, 15.0, 0.16, alpha(CORAL, k), Align::Center);
+                draw::text_t(g, F::UiBold, t!("menus.results.relogin"), x, y, 15.0, 0.16, alpha(CORAL, k), Align::Center);
             }
             Upload::Done(Outcome::Dropped(m)) => {
-                let m = draw::fit(g, F::UiBold, &format!("NOT UPLOADED: {}", m.to_uppercase()), 15.0, 0.16, 640.0);
+                let m = draw::fit(g, F::UiBold, &t!("menus.results.not_uploaded", why = crate::i18n::upper(m)), 15.0, 0.16, 640.0);
                 draw::text_t(g, F::UiBold, &m, x, y, 15.0, 0.16, alpha(TEXT_DIM, k), Align::Center);
             }
         }
@@ -597,18 +606,21 @@ impl Results {
         match &self.upload {
             Upload::Skipped(Some(why)) => Some((why.to_string(), TEXT_DIM)),
             Upload::Skipped(None) => None,
-            Upload::LocalSong => Some(("A SONG ON THIS PHONE ONLY · NOT UPLOADED".into(), TEXT_DIM)),
-            Upload::Sending => Some(("UPLOADING…".into(), TEXT_DIM)),
+            Upload::LocalSong => Some((t!("menus.results.phone_local").into(), TEXT_DIM)),
+            Upload::Sending => Some((t!("menus.results.uploading_short").into(), TEXT_DIM)),
             Upload::Done(crate::online::scores::Outcome::Uploaded(r)) => Some((
                 match r.rank {
-                    Some(n) => format!("#{} WORLDWIDE{}", crate::online::types::thousands(n), if r.new_best { " · NEW BEST" } else { "" }),
-                    None => "SCORE SAVED ONLINE".into(),
+                    Some(n) => {
+                        let w = t!("menus.select.worldwide", rank = crate::online::types::thousands(n));
+                        if r.new_best { format!("{w} · {}", t!("menus.results.new_best_short")) } else { w }
+                    }
+                    None => t!("menus.results.saved_online_short").into(),
                 },
                 AMBER,
             )),
-            Upload::Done(crate::online::scores::Outcome::Queued(m)) => Some((m.to_uppercase(), TEXT_DIM)),
-            Upload::Done(crate::online::scores::Outcome::NeedsLogin) => Some(("LOG IN AGAIN TO UPLOAD THIS SCORE".into(), CORAL)),
-            Upload::Done(crate::online::scores::Outcome::Dropped(m)) => Some((m.to_uppercase(), CORAL)),
+            Upload::Done(crate::online::scores::Outcome::Queued(m)) => Some((crate::i18n::upper(m), TEXT_DIM)),
+            Upload::Done(crate::online::scores::Outcome::NeedsLogin) => Some((t!("menus.results.relogin_phone").into(), CORAL)),
+            Upload::Done(crate::online::scores::Outcome::Dropped(m)) => Some((crate::i18n::upper(m), CORAL)),
         }
     }
 
@@ -633,9 +645,9 @@ impl Results {
         }
         let tx = sc.x + cs + 30.0;
         let tw = sc.w - cs - 50.0;
-        mui::label(ctx, F::Hero, &d.entry.meta.title.to_uppercase(), tx, sc.y + 48.0, 40.0, tw, WHITE, Align::Left);
-        mui::label(ctx, F::UiBold, &d.entry.meta.artist.to_uppercase(), tx, sc.y + 88.0, 20.0, tw, TEXT, Align::Left);
-        let dl = if d.tutorial { "TUTORIAL" } else { d.diff.name() };
+        mui::label(ctx, F::Hero, &crate::i18n::upper(&d.entry.meta.title), tx, sc.y + 48.0, 40.0, tw, WHITE, Align::Left);
+        mui::label(ctx, F::UiBold, &crate::i18n::upper(&d.entry.meta.artist), tx, sc.y + 88.0, 20.0, tw, TEXT, Align::Left);
+        let dl = if d.tutorial { t!("menus.title.tutorial") } else { d.diff.name() };
         let dw = draw::measure(&ctx.gfx, F::Hero, dl, 20.0, 0.04) + 30.0;
         draw::skew(Rect::new(tx, sc.y + 108.0, dw, 30.0), 8.0, d.diff.color());
         draw::text_t(&ctx.gfx, F::Hero, dl, tx + dw / 2.0 + 2.0, sc.y + 123.0, 20.0, 0.04, BG0, Align::Center);
@@ -643,7 +655,7 @@ impl Results {
         // Grade.
         let gy = if port { 400.0 } else { 440.0 };
         let gc = vec2(lx + lw / 2.0, gy);
-        let head = if d.failed { "FAILED" } else if d.full_combo { "FULL COMBO" } else { "TRACK CLEAR" };
+        let head = if d.failed { t!("menus.results.failed") } else if d.full_combo { t!("menus.full_combo") } else { t!("menus.results.track_clear") };
         draw::text_t(&ctx.gfx, F::Hero, head, gc.x, gc.y - 170.0, 34.0, 0.04, if d.failed { CORAL } else { acc }, Align::Center);
         ctx.gfx.additive(true);
         draw::glow_ellipse_raw(&ctx.gfx, gc, 300.0, 300.0, alpha(acc, 0.25 * k));
@@ -652,13 +664,14 @@ impl Results {
 
         // Score, accuracy, combo.
         let mut y = if port { 640.0 } else { 70.0 };
-        draw::text_t(&ctx.gfx, F::UiBold, "SCORE", rx + rw / 2.0, y, 18.0, 0.3, TEXT_DIM, Align::Center);
+        draw::text_t(&ctx.gfx, F::UiBold, t!("menus.results.score"), rx + rw / 2.0, y, 18.0, 0.3, TEXT_DIM, Align::Center);
         let shown = (d.score as f64 * ease_out_cubic(clamp01((self.t - 0.2) / 1.2)) as f64) as u64;
         draw::text_t(&ctx.gfx, F::Hero, &crate::online::types::thousands(shown), rx + rw / 2.0, y + 62.0, 88.0, 0.0, WHITE, Align::Center);
         if d.new_best && !d.failed {
-            let r = Rect::new(rx + rw / 2.0 - 100.0, y + 116.0, 200.0, 40.0);
+            let bw = (draw::measure(&ctx.gfx, F::Hero, t!("menus.results.new_best"), 22.0, 0.04) + 40.0).max(200.0);
+            let r = Rect::new(rx + rw / 2.0 - bw / 2.0, y + 116.0, bw, 40.0);
             draw::skew(r, 10.0, FUCHSIA);
-            draw::text_t(&ctx.gfx, F::Hero, "NEW BEST!", r.center().x + 2.0, r.center().y + 1.0, 22.0, 0.04, WHITE, Align::Center);
+            draw::text_t(&ctx.gfx, F::Hero, t!("menus.results.new_best"), r.center().x + 2.0, r.center().y + 1.0, 22.0, 0.04, WHITE, Align::Center);
         }
         y += 186.0;
         let line = format!("{:.2}%  ·  COMBO {}", d.accuracy * 100.0, d.max_combo);
@@ -684,11 +697,11 @@ impl Results {
         let bh = 120.0;
         let by = vh - bh - 32.0;
         let bw = (rw - 16.0) / 2.0;
-        if !self.d.tutorial && mui::button(ctx, "m_retry", Rect::new(rx, by, bw, bh), "RETRY", false) {
+        if !self.d.tutorial && mui::button(ctx, "m_retry", Rect::new(rx, by, bw, bh), t!("menus.retry"), false) {
             self.retry = true;
         }
         let nr = if self.d.tutorial { Rect::new(rx, by, rw, bh) } else { Rect::new(rx + bw + 16.0, by, bw, bh) };
-        if mui::button(ctx, "m_next", nr, "NEXT", true) {
+        if mui::button(ctx, "m_next", nr, t!("menus.results.next"), true) {
             self.next_clicked = true;
         }
     }
