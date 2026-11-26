@@ -339,7 +339,8 @@ impl EditorHub {
         draw_rectangle(r.x + 104.0, r.y + 8.0, 1.0, r.h - 16.0, HAIR_HI);
         draw::text_t(g, F::UiSemi, "Song Builder", r.x + 118.0, cy + 1.0, 14.0, 0.02, TEXT_DIM, Align::Left);
         // Right: the account (publishing needs it) and the way back to the main menu.
-        let back = Rect::new(r.x + r.w - 150.0, r.y + 3.0, 144.0, r.h - 6.0);
+        let bw = (draw::measure(g, F::UiSemi, t!("editor.ex.main_menu"), 14.0, 0.02) + 72.0).max(144.0);
+        let back = Rect::new(r.x + r.w - bw - 6.0, r.y + 3.0, bw, r.h - 6.0);
         let over = ctx.ui.hover(back);
         if over {
             draw_rectangle(back.x, back.y, back.w, back.h, PANEL_HI);

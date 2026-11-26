@@ -131,13 +131,16 @@ impl Studio {
 
         // Right cluster (laid out from the right edge).
         let mut rx = r.x + r.w - 10.0;
-        let save_w = 108.0;
+        // SAVE and PLAY-TEST grow with their label (German, French and Russian run longer).
+        let btn_w = |label: &str, min: f32| (draw::measure(&ctx.gfx, F::UiBold, label, 13.0, 0.14) + 50.0).max(min);
+        let save_w = btn_w(t!("editor.chrome.save"), 108.0);
+        let test_w = btn_w(t!("editor.chrome.play_test"), 132.0);
         rx -= save_w;
         if self.kit.button(&mut ctx.ui, &ctx.gfx, "tb_save", Rect::new(rx, by + 2.0, save_w, b - 4.0), t!("editor.chrome.save"), Some(Icon::Save), self.p.dirty(), true) {
             self.pending.push(Do::Cmd("save"));
         }
-        rx -= 6.0 + 132.0;
-        if self.kit.button(&mut ctx.ui, &ctx.gfx, "tb_test", Rect::new(rx, by + 2.0, 132.0, b - 4.0), t!("editor.chrome.play_test"), Some(Icon::Test), false, true) {
+        rx -= 6.0 + test_w;
+        if self.kit.button(&mut ctx.ui, &ctx.gfx, "tb_test", Rect::new(rx, by + 2.0, test_w, b - 4.0), t!("editor.chrome.play_test"), Some(Icon::Test), false, true) {
             self.pending.push(Do::Cmd("test"));
         }
         rx -= 12.0;

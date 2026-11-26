@@ -176,7 +176,8 @@ impl Facts {
             published: !e.protected() && crate::online::publish::saved_id(&e.dir).is_some(),
             title: m.title.to_lowercase(),
             artist: m.artist.to_lowercase(),
-            hay: format!("{} {} {} {} {}", m.title, m.artist, m.genre, m.moods.join(" "), e.id).to_lowercase(),
+            // Moods match in English and in the player's language.
+            hay: format!("{} {} {} {} {} {}", m.title, m.artist, m.genre, m.moods.join(" "), m.moods.iter().map(|x| super::mood_name(x)).collect::<Vec<_>>().join(" "), e.id).to_lowercase(),
         }
     }
 
