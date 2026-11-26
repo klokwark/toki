@@ -5,10 +5,9 @@
 #
 # usage: scripts/fetch_whisper_model.sh
 #
-# Run it once before building. build.rs notices the file and the build embeds it in the
-# binary (the app gets ~264 MB bigger). Without it the game still builds and runs; only
-# TRANSCRIBE says the model isn't bundled in this build. The file is gitignored because
-# GitHub can't hold it, so every machine that builds releases needs to run this.
+# The build does the same on its own (build.rs downloads the model when it's missing and embeds
+# it; release builds fail without it), so this script is only for fetching it ahead of time,
+# e.g. before going offline. The file is gitignored because GitHub can't hold it.
 # (whisper.cpp itself is C++ that cargo builds with cmake whether or not the model is here:
 # on a Mac that needs `brew install cmake` and the Xcode command line tools.)
 #

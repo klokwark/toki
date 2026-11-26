@@ -34,6 +34,8 @@ workflows:
           echo "PATH=$HOME/.cargo/bin:$PATH" >> "$CM_ENV"
       - name: Build tools (whisper.cpp needs cmake)
         script: command -v cmake >/dev/null || brew install cmake
+      - name: Whisper model (bundled in every build)
+        script: scripts/fetch_whisper_model.sh
       - name: Test
         script: cargo test --workspace
       - name: Build universal Toki.app + Toki.dmg

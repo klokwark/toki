@@ -71,6 +71,8 @@ ndk-context = "0.1"
 embed-resource = "3"
 # Level keys from TOKI_LEVEL_KEYS are decoded at build time (build.rs).
 base64 = "0.23"
+# The bundled Whisper model is checked against its SHA-256 after the build downloads it.
+sha2 = "0.10"
 
 [profile.dev]
 opt-level = 1

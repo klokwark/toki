@@ -116,6 +116,11 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+      - name: Whisper model (cached; build.rs downloads it when missing)
+        uses: actions/cache@v4
+        with:
+          path: assets/models/ggml-small-q8_0.bin
+          key: whisper-ggml-small-q8_0-49c8fb02
       - name: Set Cargo.toml version to ${{ needs.meta.outputs.version }}
         run: perl -0pi -e 's/^version = "[^"]*"/version = "${{ needs.meta.outputs.version }}"/m' Cargo.toml && grep -m1 '^version' Cargo.toml
       - name: Build universal Toki.app (arm64 + x86_64, macOS 10.15+)
@@ -143,6 +148,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Whisper model (cached; build.rs downloads it when missing)
+        uses: actions/cache@v4
+        with:
+          path: assets/models/ggml-small-q8_0.bin
+          key: whisper-ggml-small-q8_0-49c8fb02
       - name: Set Cargo.toml version to ${{ needs.meta.outputs.version }}
         shell: bash
         run: perl -0pi -e 's/^version = "[^"]*"/version = "${{ needs.meta.outputs.version }}"/m' Cargo.toml && grep -m1 '^version' Cargo.toml
