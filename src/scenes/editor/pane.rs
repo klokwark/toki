@@ -48,7 +48,7 @@ impl EditorHub {
         let Some(e) = ctx.lib.songs.get(self.sel).cloned() else {
             let g = &ctx.gfx;
             icons::draw(Icon::Info, vec2(x + 12.0, y + 14.0), 18.0, TEXT_FAINT);
-            draw::text_t(g, F::UiSemi, "Nothing selected", x + 30.0, y + 15.0, 15.0, 0.02, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::UiSemi, t!("editor.pane.nothing"), x + 30.0, y + 15.0, 15.0, 0.02, TEXT_DIM, Align::Left);
             self.pane_files(ctx, x, y + 50.0, w, None);
             return;
         };
@@ -60,7 +60,7 @@ impl EditorHub {
         let g = &ctx.gfx;
         let tx = x + cs + 18.0;
         let tw = w - cs - 18.0;
-        let lines = crate::ui::wrap_text(g, F::HeroB, &e.meta.title.to_uppercase(), 24.0, 0.0, tw);
+        let lines = crate::ui::wrap_text(g, F::HeroB, &crate::i18n::upper(&e.meta.title), 24.0, 0.0, tw);
         let mut ty = y + 18.0;
         for (i, l) in lines.iter().take(2).enumerate() {
             let l = if i == 1 && lines.len() > 2 { draw::fit(g, F::HeroB, &format!("{l}…"), 24.0, 0.0, tw) } else { l.clone() };
@@ -78,11 +78,11 @@ impl EditorHub {
         draw::text_t(g, F::UiBold, badge, br.x + br.w / 2.0, br.y + br.h / 2.0 + 1.0, 10.0, 0.16, brighten(bc, 0.3), Align::Center);
 
         // Facts.
-        let mut y = section(g, x, y + cs + 22.0, w, Icon::Info, "INFO", acc);
+        let mut y = section(g, x, y + cs + 22.0, w, Icon::Info, t!("editor.pane.info"), acc);
         let genre = if f.genre.is_empty() { "—".to_string() } else { f.genre.clone() };
-        let moods = if e.meta.moods.is_empty() { "—".to_string() } else { e.meta.moods.join(" · ") };
-        let video = if f.video { crate::video::find_in(&e.dir).and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string())).unwrap_or_default() } else { "None".into() };
-        let rows = [("BPM", fmt_bpm(f.bpm)), ("Length", places::length_label(f.length)), ("Genre", genre), ("Moods", moods), ("Background video", video)];
+        let moods = if e.meta.moods.is_empty() { "—".to_string() } else { e.meta.moods.iter().map(|m| super::mood_name(m)).collect::<Vec<_>>().join(" · ") };
+        let video = if f.video { crate::video::find_in(&e.dir).and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string())).unwrap_or_default() } else { t!("editor.pane.none").into() };
+        let rows = [("BPM", fmt_bpm(f.bpm)), (t!("editor.ins.length"), places::length_label(f.length)), (t!("editor.pane.genre"), genre), (t!("editor.pane.moods"), moods), (t!("editor.pane.video"), video)];
         for (label, value) in rows {
             info(g, x, y + 8.0, w, label, &value, TEXT);
             y += 24.0;
@@ -94,7 +94,7 @@ impl EditorHub {
         let fw = draw::measure(g, F::UiSemi, &fv, 13.0, 0.02);
         let link = Rect::new(x + w - fw - 22.0, y - 2.0, fw + 22.0, 20.0);
         let over = !sealed && ctx.ui.hover(link);
-        draw::text_t(g, F::Ui, "Folder", x, y + 8.0, 13.0, 0.0, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::Ui, t!("editor.ins.folder"), x, y + 8.0, 13.0, 0.0, TEXT_DIM, Align::Left);
         draw::text_t(
             g,
             F::UiSemi,
@@ -116,7 +116,7 @@ impl EditorHub {
             icons::draw(Icon::Export, vec2(x + w - 6.0, y + 7.0), 12.0, if over { WHITE } else { TEXT_DIM });
             if over {
                 draw_rectangle(link.x, link.y + 19.0, link.w - 18.0, 1.0, alpha(WHITE, 0.6));
-                self.kit.tip(uid("pane_folder"), link, "Show in folder", "");
+                self.kit.tip(uid("pane_folder"), link, t!("editor.ex.reveal"), "");
                 if ctx.ui.pressed && !ctx.ui.consumed {
                     ctx.ui.consumed = true;
                     self.acts.push(Act::Reveal);
@@ -127,7 +127,7 @@ impl EditorHub {
 
         // Charts: one chip per difficulty, then EDIT CHART.
         let g = &ctx.gfx;
-        let mut y = section(g, x, y + 14.0, w, Icon::Chart, "CHARTS", acc);
+        let mut y = section(g, x, y + 14.0, w, Icon::Chart, t!("editor.ins.charts"), acc);
         let gap = 6.0;
         let cw = (w - gap * 3.0) / 4.0;
         for (d, dd) in Difficulty::ALL.iter().enumerate() {
@@ -171,9 +171,9 @@ impl EditorHub {
             }
             draw::text_t(g, F::UiBold, dd.name(), cr.x + 26.0, cr.y + 19.0, 12.0, 0.12, if on { brighten(col, 0.3) } else { col }, Align::Left);
             let (state, sc) = match ch {
-                Chart::Hand => ("Hand-made", TEXT),
-                Chart::Auto => ("Auto", TEXT_DIM),
-                Chart::None => ("No chart", TEXT_FAINT),
+                Chart::Hand => (t!("editor.pane.hand"), TEXT),
+                Chart::Auto => (t!("editor.ins.bank_auto"), TEXT_DIM),
+                Chart::None => (t!("editor.pane.no_chart"), TEXT_FAINT),
             };
             draw::text_t(g, F::Ui, state, cr.x + 10.0, cr.y + 39.0, 12.0, 0.0, sc, Align::Left);
         }
@@ -181,27 +181,35 @@ impl EditorHub {
         let g = &ctx.gfx;
         let dd = Difficulty::from_index(self.diff);
         let line = match (&e.charts[self.diff], &e.authors[self.diff]) {
-            (Some(c), Some(a)) => format!("{} · by {a} · {} balls · level {}", dd.name(), c.notes, c.level),
-            (Some(c), None) => format!("{} · auto-generated · {} balls · level {}", dd.name(), c.notes, c.level),
-            _ => format!("{} · no chart yet: the Studio starts one", dd.name()),
+            (Some(c), Some(a)) => tn!("editor.pane.line_by", c.notes, diff = dd.name(), author = a, level = c.level),
+            (Some(c), None) => tn!("editor.pane.line_auto", c.notes, diff = dd.name(), level = c.level),
+            _ => t!("editor.pane.line_none", diff = dd.name()),
         };
         let line = draw::fit(g, F::Ui, &line, 13.0, 0.0, w);
         draw::text_t(g, F::Ui, &line, x, y + 4.0, 13.0, 0.0, TEXT_DIM, Align::Left);
         y += 20.0;
         let er = Rect::new(x, y, w, 44.0);
-        if sealed {
-            self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_edit", er, "SEALED · CHARTS ARE MADE IN THE TOKI EDITOR", Some(Icon::Lock), false, false);
+        if sealed && super::unseal::allowed(&e) {
+            // Dev machine with the Toki Editor's keys: the package can become a song folder.
+            if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_unseal", er, t!("editor.pane.unseal"), Some(Icon::Unlock), true, true) {
+                self.acts.push(Act::Unseal);
+            }
+            if ctx.ui.hover(er) {
+                self.kit.tip(uid("pane_unseal_tip"), er, t!("editor.pane.unseal_tip"), "");
+            }
+        } else if sealed {
+            self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_edit", er, t!("editor.pane.sealed"), Some(Icon::Lock), false, false);
         } else if let Some((h, _, _)) = &self.loading {
             let k = h.progress();
-            self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_edit", er, &format!("OPENING THE STUDIO… {:.0}%", k * 100.0), None, true, false);
+            self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_edit", er, &t!("editor.pane.opening", pct = format!("{:.0}", k * 100.0)), None, true, false);
             draw_rectangle(er.x + 2.0, er.y + er.h - 4.0, (er.w - 4.0) * k, 2.0, acc);
         } else {
-            let label = format!("EDIT {} CHART", dd.name());
+            let label = t!("editor.pane.edit_chart", diff = dd.name());
             if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_edit", er, &label, Some(Icon::Pen), true, true) {
                 self.acts.push(Act::Open(None));
             }
             if ctx.ui.hover(er) {
-                self.kit.tip(uid("pane_edit_tip"), er, "Open this chart in the Studio (or double-click the song)", "Enter");
+                self.kit.tip(uid("pane_edit_tip"), er, t!("editor.pane.edit_tip"), "Enter");
             }
         }
         self.pane_files(ctx, x, y + 58.0, w, Some(&e));
@@ -219,14 +227,14 @@ impl EditorHub {
         icons::draw(Icon::Folder, vec2(x + cs / 2.0, y + cs / 2.0), 64.0, brighten(acc, 0.2));
         let g = &ctx.gfx;
         let tx = x + cs + 18.0;
-        let t = draw::fit(g, F::HeroB, &place.name().to_uppercase(), 24.0, 0.0, w - cs - 18.0);
+        let t = draw::fit(g, F::HeroB, &crate::i18n::upper(&place.name()), 24.0, 0.0, w - cs - 18.0);
         draw::text_t(g, F::HeroB, &t, tx, y + 18.0, 24.0, 0.0, WHITE, Align::Left);
-        draw::text_t(g, F::UiSemi, &format!("Genre folder · {n} song{}", if n == 1 { "" } else { "s" }), tx, y + 46.0, 15.0, 0.02, TEXT_DIM, Align::Left);
-        if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_open_folder", Rect::new(tx, y + cs - 36.0, w - cs - 18.0, 36.0), "OPEN", Some(Icon::Folder), true, true) {
+        draw::text_t(g, F::UiSemi, &tn!("editor.pane.genre_folder", n), tx, y + 46.0, 15.0, 0.02, TEXT_DIM, Align::Left);
+        if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_open_folder", Rect::new(tx, y + cs - 36.0, w - cs - 18.0, 36.0), t!("editor.pane.open"), Some(Icon::Folder), true, true) {
             self.acts.push(Act::Open(None));
         }
         let g = &ctx.gfx;
-        let mut y = section(g, x, y + cs + 22.0, w, Icon::Layers, "SONGS", acc);
+        let mut y = section(g, x, y + cs + 22.0, w, Icon::Layers, t!("editor.col.songs"), acc);
         let songs: Vec<usize> = self.index.iter().filter(|f| f.in_place(&place)).map(|f| f.lib).collect();
         for i in songs.iter().take(8) {
             let Some(e) = ctx.lib.songs.get(*i).cloned() else { continue };
@@ -237,7 +245,7 @@ impl EditorHub {
             y += 30.0;
         }
         if songs.len() > 8 {
-            draw::text_t(&ctx.gfx, F::Ui, &format!("and {} more", songs.len() - 8), x + 34.0, y + 12.0, 13.0, 0.0, TEXT_DIM, Align::Left);
+            draw::text_t(&ctx.gfx, F::Ui, &t!("editor.pane.more", n = songs.len() - 8), x + 34.0, y + 12.0, 13.0, 0.0, TEXT_DIM, Align::Left);
             y += 26.0;
         }
         y + 12.0
@@ -246,13 +254,13 @@ impl EditorHub {
     /// FILES (import, the songs folder, the background video) and, for a song, TOKIGAME.COM.
     fn pane_files(&mut self, ctx: &mut Ctx, x: f32, y: f32, w: f32, e: Option<&crate::song::SongEntry>) {
         let acc = ctx.stage.accent;
-        let mut y = section(&ctx.gfx, x, y, w, Icon::Folder, "FILES", acc);
+        let mut y = section(&ctx.gfx, x, y, w, Icon::Folder, t!("editor.pane.files"), acc);
         let bh = 34.0;
         let half = (w - 8.0) / 2.0;
-        if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_import", Rect::new(x, y + 2.0, half, bh), "IMPORT AUDIO FILE…", Some(Icon::Plus), false, true) {
+        if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_import", Rect::new(x, y + 2.0, half, bh), t!("editor.ex.import_button"), Some(Icon::Plus), false, true) {
             self.acts.push(Act::Import);
         }
-        if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_songs", Rect::new(x + half + 8.0, y + 2.0, half, bh), "OPEN SONGS FOLDER", Some(Icon::Folder), false, true) {
+        if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_songs", Rect::new(x + half + 8.0, y + 2.0, half, bh), t!("editor.pane.songs_folder"), Some(Icon::Folder), false, true) {
             self.acts.push(Act::SongsFolder);
         }
         y += bh + 10.0;
@@ -260,11 +268,11 @@ impl EditorHub {
         let sealed = e.protected();
         let video = self.facts(self.sel).is_some_and(|f| f.video);
         let vw = if video { w - 118.0 } else { w };
-        let label = if video { "CHANGE BACKGROUND VIDEO…" } else { "SET BACKGROUND VIDEO…" };
+        let label = if video { t!("editor.pane.video_change") } else { t!("editor.pane.video_set") };
         if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_video", Rect::new(x, y, vw, bh), label, Some(Icon::Image), false, !sealed) {
             self.acts.push(Act::Video);
         }
-        if video && self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_vclear", Rect::new(x + vw + 8.0, y, 110.0, bh), "REMOVE", Some(Icon::Trash), false, !sealed) {
+        if video && self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_vclear", Rect::new(x + vw + 8.0, y, 110.0, bh), t!("editor.pane.remove"), Some(Icon::Trash), false, !sealed) {
             self.acts.push(Act::VideoClear);
         }
         y += bh + 22.0;
@@ -279,27 +287,27 @@ impl EditorHub {
         let mut y = section(&ctx.gfx, x, y, w, Icon::Export, "TOKIGAME.COM", acc);
         if saved.is_some() && !busy {
             let confirm = self.online.confirm_id.is_some() && self.online.confirm > 0.0 && self.online.confirm_id == saved;
-            if self.kit.pill(&mut ctx.ui, &ctx.gfx, "pane_unpublish", Rect::new(x + w - 96.0, y - 33.0, 96.0, 22.0), if confirm { "SURE?" } else { "UNPUBLISH" }, confirm) {
+            if self.kit.pill(&mut ctx.ui, &ctx.gfx, "pane_unpublish", Rect::new(x + w - 96.0, y - 33.0, 96.0, 22.0), if confirm { t!("editor.pane.sure") } else { t!("editor.pane.unpublish") }, confirm) {
                 self.online.click_unpublish = true;
             }
         }
         let bh = 34.0;
         let label = if self.online.job.is_some() {
             if self.online.updating {
-                "UPDATING…"
+                t!("editor.pane.updating")
             } else {
-                "PUBLISHING…"
+                t!("editor.pane.publishing")
             }
         } else if saved.is_some() {
-            "UPDATE ONLINE"
+            t!("editor.pane.update_online")
         } else {
-            "PUBLISH MAP"
+            t!("editor.pane.publish")
         };
         let pw = w - 128.0;
         if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_publish", Rect::new(x, y + 2.0, pw, bh), label, Some(Icon::Export), false, !busy && !e.protected()) {
             self.online.click_publish = true;
         }
-        if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_maps", Rect::new(x + pw + 8.0, y + 2.0, 120.0, bh), "MY MAPS", Some(Icon::Layers), false, true) {
+        if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_maps", Rect::new(x + pw + 8.0, y + 2.0, 120.0, bh), t!("editor.pane.my_maps"), Some(Icon::Layers), false, true) {
             self.online.click_maps = true;
         }
         y += bh + 20.0;
@@ -324,7 +332,7 @@ impl EditorHub {
             draw_rectangle(x, y - 4.0, w, 4.0, alpha(WHITE, 0.08));
             draw_rectangle(x, y - 4.0, w * k, 4.0, acc);
             y += 12.0;
-            let line = if s >= t { "Waiting for tokigame.com…".to_string() } else { format!("Uploading {:.1} / {:.1} MB", s as f64 / 1048576.0, t as f64 / 1048576.0) };
+            let line = if s >= t { t!("editor.pane.waiting").to_string() } else { t!("editor.pane.uploading", sent = format!("{:.1}", s as f64 / 1048576.0), total = format!("{:.1}", t as f64 / 1048576.0)) };
             say(g, &line, TEXT_DIM, &mut y);
         } else if let Some(why) = Self::publish_blocker(ctx, e) {
             label(g, why, TEXT_DIM, &mut y);
@@ -332,24 +340,28 @@ impl EditorHub {
             let (st, note) = self.map_state(ctx, id);
             let note = note.trim().to_string();
             match st.as_str() {
-                "pending" => say(g, "In review: only you can play it until a moderator approves it.", AMBER, &mut y),
+                "pending" => say(g, t!("editor.pane.pending"), AMBER, &mut y),
                 "rejected" => {
-                    let head = if note.is_empty() { "Rejected.".to_string() } else { format!("Rejected: {note}") };
-                    say(g, &format!("{head} Fix it and press UPDATE ONLINE to send it back to review."), CORAL, &mut y);
+                    let head = if note.is_empty() { t!("editor.pane.rejected").to_string() } else { t!("editor.pane.rejected_note", note = note) };
+                    say(g, &t!("editor.pane.rejected_fix", head = head), CORAL, &mut y);
                 }
                 "hidden" | "suspended" => {
-                    let label = if st == "hidden" { "Taken down" } else { "Suspended" };
-                    let head = if note.is_empty() { format!("{label}.") } else { format!("{label}: {note}") };
+                    let head = match (st == "hidden", note.is_empty()) {
+                        (true, true) => t!("editor.pane.taken_down").to_string(),
+                        (true, false) => t!("editor.pane.taken_down_note", note = note),
+                        (false, true) => t!("editor.pane.suspended").to_string(),
+                        (false, false) => t!("editor.pane.suspended_note", note = note),
+                    };
                     say(g, &head, CORAL, &mut y);
-                    if self.kit.pill(&mut ctx.ui, &ctx.gfx, "pub_wrong", Rect::new(x, y - 2.0, 190.0, 22.0), "THINK THIS IS WRONG?", false) {
+                    if self.kit.pill(&mut ctx.ui, &ctx.gfx, "pub_wrong", Rect::new(x, y - 2.0, 190.0, 22.0), t!("editor.pane.wrong"), false) {
                         self.online.click_wrong = Some(id.to_string());
                     }
                     y += 26.0;
                 }
-                _ => say(g, "Published. UPDATE ONLINE uploads your changes and keeps its scores.", TEXT_DIM, &mut y),
+                _ => say(g, t!("editor.pane.published"), TEXT_DIM, &mut y),
             }
         } else {
-            say(g, "Share this chart: other players find it under PLAYER MAPS.", TEXT_DIM, &mut y);
+            say(g, t!("editor.pane.share"), TEXT_DIM, &mut y);
         }
         if let Some((m, c, t)) = &self.online.msg {
             label(&ctx.gfx, m, alpha(*c, clamp01(*t / 0.4)), &mut y);
@@ -363,23 +375,23 @@ impl EditorHub {
             draw_rectangle(gr.x, gr.y, gr.w, gr.h, FIELD);
             kit::hair(gr, HAIR);
             let g = &ctx.gfx;
-            let (t, c) = if e.meta.genre.is_empty() { ("No genre", TEXT_FAINT) } else { (e.meta.genre.as_str(), TEXT_DIM) };
+            let (t, c) = if e.meta.genre.is_empty() { (t!("editor.place.no_genre"), TEXT_FAINT) } else { (e.meta.genre.as_str(), TEXT_DIM) };
             let t = draw::fit(g, F::UiSemi, t, 13.0, 0.02, gr.w - 40.0);
             draw::text_t(g, F::UiSemi, &t, gr.x + 9.0, gr.y + gr.h / 2.0 + 1.0, 13.0, 0.02, c, Align::Left);
             icons::draw(Icon::Lock, vec2(gr.x + gr.w - 16.0, gr.y + gr.h / 2.0), 13.0, TEXT_FAINT);
             if ctx.ui.hover(gr) {
-                self.kit.tip(uid("pane_genre_lock"), gr, "Studio songs, player maps and level packages keep their own tags", "");
+                self.kit.tip(uid("pane_genre_lock"), gr, t!("editor.pane.tags_locked"), "");
             }
         } else {
-            self.kit.text(&mut ctx.ui, &ctx.gfx, GENRE_FIELD, gr, "", &mut self.genre, "Genre, e.g. Jersey Club  (Ctrl+G)");
+            self.kit.text(&mut ctx.ui, &ctx.gfx, GENRE_FIELD, gr, "", &mut self.genre, t!("editor.pane.genre_ph"));
         }
-        let mood_label = if e.meta.moods.is_empty() { "MOODS".to_string() } else { format!("MOODS {}/5", e.meta.moods.len()) };
+        let mood_label = if e.meta.moods.is_empty() { t!("editor.pane.moods_button").to_string() } else { t!("editor.pane.moods_n", n = e.meta.moods.len()) };
         if self.kit.button(&mut ctx.ui, &ctx.gfx, "pane_moods", Rect::new(x + gw + 8.0, y, 150.0, bh), &mood_label, Some(Icon::Palette), false, !locked) {
             self.acts.push(Act::Moods);
         }
         if !e.meta.moods.is_empty() {
             let g = &ctx.gfx;
-            let line = draw::fit(g, F::Ui, &e.meta.moods.join(" · "), 12.0, 0.0, w);
+            let line = draw::fit(g, F::Ui, &e.meta.moods.iter().map(|m| super::mood_name(m)).collect::<Vec<_>>().join(" · "), 12.0, 0.0, w);
             draw::text_t(g, F::Ui, &line, x + 1.0, y + bh + 14.0, 12.0, 0.0, TEXT_DIM, Align::Left);
         }
     }

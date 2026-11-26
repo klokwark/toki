@@ -28,6 +28,12 @@ pub fn model() -> Option<&'static [u8]> {
 
 pub const NOT_BUNDLED: &str = "the Whisper model isn't bundled in this build: run scripts/fetch_whisper_model.sh and rebuild";
 pub const NOT_ON_PHONES: &str = "automatic lyric timing isn't available on phones";
+pub const TOO_SHORT: &str = "the song is too short to transcribe";
+// The start of the other errors (": <the reason>" follows); `super::describe` translates them.
+pub const ERR_LOAD: &str = "couldn't load the Whisper model";
+pub const ERR_START: &str = "couldn't start Whisper";
+pub const ERR_FAILED: &str = "Whisper failed";
+pub const ERR_LANGUAGE: &str = "Whisper couldn't tell the language";
 
 /// Shared between the job's worker thread and the UI.
 #[derive(Default)]
@@ -296,7 +302,7 @@ pub fn transcribe(pcm: &[f32], prompt: &(dyn Fn(f64, f64) -> String + Sync), lan
 
     let bytes = model().ok_or(NOT_BUNDLED)?;
     if pcm.len() < RATE as usize {
-        return Err("the song is too short to transcribe".into());
+        return Err(TOO_SHORT.into());
     }
     // whisper.cpp prints a lot to stderr; route it nowhere (our own summary goes to elog!).
     whisper_rs::install_logging_hooks();
@@ -312,14 +318,14 @@ pub fn transcribe(pcm: &[f32], prompt: &(dyn Fn(f64, f64) -> String + Sync), lan
     // Word times come from the cross-attention alignment (DTW), which follows the voice far
     // more closely than the timestamp-token heuristic over a band.
     cparams.dtw_parameters(DtwParameters { mode: DtwMode::ModelPreset { model_preset: DtwModelPreset::Small }, ..Default::default() });
-    let ctx = WhisperContext::new_from_buffer_with_params(bytes, cparams).map_err(|e| format!("couldn't load the Whisper model: {e}"))?;
+    let ctx = WhisperContext::new_from_buffer_with_params(bytes, cparams).map_err(|e| format!("{ERR_LOAD}: {e}"))?;
     if ctl.cancelled() {
         return Err(super::CANCELLED.into());
     }
     let lang = match language {
         Some(l) => l.to_string(),
         None => {
-            let mut state = ctx.create_state().map_err(|e| format!("couldn't start Whisper: {e}"))?;
+            let mut state = ctx.create_state().map_err(|e| format!("{ERR_START}: {e}"))?;
             // Runs alone before the workers start, so it may use the spare cores.
             detect_language(&mut state, pcm, cores.saturating_sub(1).max(1))?
         }
@@ -345,7 +351,7 @@ pub fn transcribe(pcm: &[f32], prompt: &(dyn Fn(f64, f64) -> String + Sync), lan
                 let mut state = match ctx.create_state() {
                     Ok(st) => st,
                     Err(e) => {
-                        *failure.lock().unwrap() = Some(format!("couldn't start Whisper: {e}"));
+                        *failure.lock().unwrap() = Some(format!("{ERR_START}: {e}"));
                         return;
                     }
                 };
@@ -399,7 +405,7 @@ pub fn transcribe(pcm: &[f32], prompt: &(dyn Fn(f64, f64) -> String + Sync), lan
                         return;
                     }
                     if let Err(e) = res {
-                        *failure.lock().unwrap() = Some(format!("Whisper failed: {e}"));
+                        *failure.lock().unwrap() = Some(format!("{ERR_FAILED}: {e}"));
                         return;
                     }
                     let mut raw = Vec::new();
@@ -467,8 +473,8 @@ fn detect_language(state: &mut whisper_rs::WhisperState, pcm: &[f32], threads: u
         start += hop;
     }
     let slice = &pcm[best.0..(best.0 + win).min(pcm.len())];
-    state.pcm_to_mel(slice, threads).map_err(|e| format!("Whisper failed: {e}"))?;
-    let (id, _) = state.lang_detect(0, threads).map_err(|e| format!("Whisper couldn't tell the language: {e}"))?;
+    state.pcm_to_mel(slice, threads).map_err(|e| format!("{ERR_FAILED}: {e}"))?;
+    let (id, _) = state.lang_detect(0, threads).map_err(|e| format!("{ERR_LANGUAGE}: {e}"))?;
     Ok(whisper_rs::get_lang_str(id).unwrap_or("en").to_string())
 }
 

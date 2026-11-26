@@ -30,17 +30,18 @@ pub enum Place {
 }
 
 impl Place {
+    /// The name in the player's language (a genre folder is the genre itself).
     pub fn name(&self) -> String {
         match self {
-            Place::Library => "Library".into(),
-            Place::Studio => "Studio songs".into(),
-            Place::Mine => "My imports".into(),
-            Place::Player => "Player maps".into(),
-            Place::Packages => "Level packages".into(),
-            Place::HandMade => "Hand-made charts".into(),
-            Place::Auto => "Auto-generated".into(),
-            Place::Genres => "Genres".into(),
-            Place::Genre(g) if g.is_empty() => "No genre".into(),
+            Place::Library => t!("editor.place.library").into(),
+            Place::Studio => t!("editor.place.studio").into(),
+            Place::Mine => t!("editor.place.mine").into(),
+            Place::Player => t!("editor.place.player").into(),
+            Place::Packages => t!("editor.place.packages").into(),
+            Place::HandMade => t!("editor.place.hand").into(),
+            Place::Auto => t!("editor.place.auto").into(),
+            Place::Genres => t!("editor.place.genres").into(),
+            Place::Genre(g) if g.is_empty() => t!("editor.place.no_genre").into(),
             Place::Genre(g) => g.clone(),
         }
     }
@@ -111,10 +112,10 @@ pub enum Origin {
 impl Origin {
     pub fn label(self) -> &'static str {
         match self {
-            Origin::Studio => "STUDIO SONG",
-            Origin::Mine => "MY IMPORT",
-            Origin::Player => "PLAYER MAP",
-            Origin::Package => "LEVEL PACKAGE",
+            Origin::Studio => t!("editor.origin.studio"),
+            Origin::Mine => t!("editor.origin.mine"),
+            Origin::Player => t!("editor.origin.player"),
+            Origin::Package => t!("editor.origin.package"),
         }
     }
 }
@@ -175,7 +176,8 @@ impl Facts {
             published: !e.protected() && crate::online::publish::saved_id(&e.dir).is_some(),
             title: m.title.to_lowercase(),
             artist: m.artist.to_lowercase(),
-            hay: format!("{} {} {} {} {}", m.title, m.artist, m.genre, m.moods.join(" "), e.id).to_lowercase(),
+            // Moods match in English and in the player's language.
+            hay: format!("{} {} {} {} {} {}", m.title, m.artist, m.genre, m.moods.join(" "), m.moods.iter().map(|x| super::mood_name(x)).collect::<Vec<_>>().join(" "), e.id).to_lowercase(),
         }
     }
 
@@ -238,12 +240,12 @@ impl Col {
 
     pub fn label(self) -> &'static str {
         match self {
-            Col::Name => "NAME",
-            Col::Artist => "ARTIST",
+            Col::Name => t!("editor.col.name"),
+            Col::Artist => t!("editor.col.artist"),
             Col::Bpm => "BPM",
-            Col::Length => "LENGTH",
-            Col::Charts => "CHARTS",
-            Col::Modified => "MODIFIED",
+            Col::Length => t!("editor.col.length"),
+            Col::Charts => t!("editor.col.charts"),
+            Col::Modified => t!("editor.col.modified"),
         }
     }
 
@@ -279,20 +281,34 @@ pub fn modified_label(secs: u64, now: u64) -> String {
     if secs == 0 {
         return "—".into();
     }
-    const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let months = [
+        t!("editor.date.m1"),
+        t!("editor.date.m2"),
+        t!("editor.date.m3"),
+        t!("editor.date.m4"),
+        t!("editor.date.m5"),
+        t!("editor.date.m6"),
+        t!("editor.date.m7"),
+        t!("editor.date.m8"),
+        t!("editor.date.m9"),
+        t!("editor.date.m10"),
+        t!("editor.date.m11"),
+        t!("editor.date.m12"),
+    ];
     let s = crate::share::local_stamp(secs as i64);
     let n = crate::share::local_stamp(now as i64);
     let y = crate::share::local_stamp(now as i64 - 86400);
     let day = |a: &crate::share::Stamp| (a.y, a.mo, a.d);
-    let month = M[(s.mo.clamp(1, 12) - 1) as usize];
+    let month = months[(s.mo.clamp(1, 12) - 1) as usize];
+    let time = format!("{:02}:{:02}", s.h, s.mi);
     if day(&s) == day(&n) {
-        format!("Today, {:02}:{:02}", s.h, s.mi)
+        t!("editor.date.today", time = time)
     } else if day(&s) == day(&y) {
-        format!("Yesterday, {:02}:{:02}", s.h, s.mi)
+        t!("editor.date.yesterday", time = time)
     } else if s.y == n.y {
-        format!("{} {month}, {:02}:{:02}", s.d, s.h, s.mi)
+        t!("editor.date.this_year", d = s.d, month = month, time = time)
     } else {
-        format!("{} {month} {}", s.d, s.y)
+        t!("editor.date.older", d = s.d, month = month, y = s.y)
     }
 }
 

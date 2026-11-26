@@ -108,7 +108,7 @@ impl Project {
 
     /// Call before every change (one undo step).
     pub fn checkpoint(&mut self) {
-        let label = if self.label.is_empty() { "Edit".to_string() } else { std::mem::take(&mut self.label) };
+        let label = if self.label.is_empty() { t!("editor.hist.edit").to_string() } else { std::mem::take(&mut self.label) };
         // Redo is dropped when the level actually changes (see `redo`), not on a mere click.
         if let Some((l, top)) = self.undo.last_mut() {
             if *top == self.level {
@@ -197,7 +197,7 @@ impl Project {
 
     /// Back to what was last saved (undoable).
     pub fn revert(&mut self) {
-        self.checkpoint_named("Revert");
+        self.checkpoint_named(t!("editor.hist.revert"));
         self.level = self.saved.clone();
     }
 
@@ -217,10 +217,10 @@ impl Project {
         c
     }
 
-    /// Write what changed. Returns what was written (for the status line).
+    /// Write what changed. Returns what was written, in the player's language (for the toast).
     pub fn save(&mut self) -> Result<Vec<String>, String> {
         if self.entry.pkg.is_some() {
-            return Err("a level package can't be saved over: export a new one".into());
+            return Err(t!("editor.save.package").into());
         }
         let dir = self.entry.dir.clone();
         let mut wrote = Vec::new();
@@ -228,28 +228,28 @@ impl Project {
             let i = d.index();
             if self.level.notes[i] != self.saved.notes[i] && (self.level.has[i] || !self.level.notes[i].is_empty()) {
                 self.chart(d).save(&self.entry.chart_path(d))?;
-                wrote.push(d.name().to_lowercase());
+                wrote.push(d.name().to_string());
             }
         }
         if self.level.show.parts != self.saved.show.parts || self.level.show.cues != self.saved.show.cues || self.level.show.flips != self.saved.show.flips {
             let json = serde_json::to_string_pretty(&self.level.show).map_err(|e| e.to_string())?;
             std::fs::write(dir.join("show.json"), json).map_err(|e| format!("show.json: {e}"))?;
-            wrote.push("show".into());
+            wrote.push(t!("editor.save.show").into());
         }
         if self.level.doc != self.saved.doc {
             std::fs::write(dir.join(toki_level::doc::DOC_FILE), self.level.doc.to_json()).map_err(|e| format!("level.json: {e}"))?;
-            wrote.push("level".into());
+            wrote.push(t!("editor.save.level").into());
         }
         if self.level.words != self.saved.words {
             let json = serde_json::to_string_pretty(&self.level.words).map_err(|e| e.to_string())?;
             std::fs::write(dir.join("lyrics.words.json"), json).map_err(|e| format!("lyrics.words.json: {e}"))?;
-            wrote.push("lyrics".into());
+            wrote.push(t!("editor.save.lyrics").into());
         }
         if self.level.bpm != self.saved.bpm || self.level.offset != self.saved.offset {
             self.entry.meta.bpm = self.level.bpm;
             self.entry.meta.offset = self.level.offset;
             self.entry.save_meta()?;
-            wrote.push("timing".into());
+            wrote.push(t!("editor.save.timing").into());
         }
         self.saved = self.level.clone();
         Ok(wrote)

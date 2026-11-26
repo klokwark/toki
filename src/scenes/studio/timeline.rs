@@ -98,13 +98,13 @@ pub fn section_color(s: Section) -> Color {
 
 pub fn section_name(s: Section) -> &'static str {
     match s {
-        Section::Intro => "INTRO",
-        Section::Calm => "CALM",
-        Section::Build => "BUILD",
-        Section::Drop => "DROP",
-        Section::Groove => "GROOVE",
-        Section::Break => "BREAK",
-        Section::Outro => "OUTRO",
+        Section::Intro => t!("editor.section.intro"),
+        Section::Calm => t!("editor.section.calm"),
+        Section::Build => t!("editor.section.build"),
+        Section::Drop => t!("editor.section.drop"),
+        Section::Groove => t!("editor.section.groove"),
+        Section::Break => t!("editor.section.break"),
+        Section::Outro => t!("editor.section.outro"),
     }
 }
 
@@ -158,7 +158,7 @@ impl Studio {
     pub(super) fn fit_selection(&mut self) {
         let sel = self.sel_notes();
         let (Some(&a), Some(&b)) = (sel.first(), sel.last()) else {
-            self.say("Select some balls first", AMBER);
+            self.say(t!("editor.toast.select_balls_first"), AMBER);
             return;
         };
         let (t0, t1) = (self.notes()[a].t, self.notes()[b].end());
@@ -538,7 +538,7 @@ impl Studio {
                 }
             }
             if rows.is_empty() {
-                draw::text_t(&ctx.gfx, F::Ui, "No animation yet. Select the camera or a layer, then press K to key its props at the playhead (or click a prop's diamond in the inspector).", anim.x + 10.0, anim.y + 16.0, 13.0, 0.0, TEXT_FAINT, Align::Left);
+                draw::text_t(&ctx.gfx, F::Ui, t!("editor.tl.no_animation"), anim.x + 10.0, anim.y + 16.0, 13.0, 0.0, TEXT_FAINT, Align::Left);
             }
         }
 
@@ -577,11 +577,11 @@ impl Studio {
             icons::draw(icon, vec2(r.x + 18.0, row.y + row.h / 2.0), 13.0, col);
             draw::text_t(g, F::UiBold, text, r.x + 32.0, row.y + row.h / 2.0 + 1.0, 11.0, 0.2, col, Align::Left);
         };
-        label("SONG", wave, TEXT_DIM, Icon::Wave);
-        label("DRUMS", hits_r, TEXT_DIM, Icon::Metronome);
-        label("SECTIONS", sect, TEXT_DIM, Icon::Section);
+        label(t!("editor.tl.song"), wave, TEXT_DIM, Icon::Wave);
+        label(t!("editor.tl.drums"), hits_r, TEXT_DIM, Icon::Metronome);
+        label(t!("editor.tl.sections"), sect, TEXT_DIM, Icon::Section);
         label(&format!("{}  {}", self.diff.name(), notes.len()), Rect::new(balls.x, balls.y, balls.w, 30.0), self.diff.color(), Icon::Ball);
-        label("LYRICS", words, TEXT_DIM, Icon::Mic);
+        label(t!("editor.tl.lyrics"), words, TEXT_DIM, Icon::Mic);
         draw::text_t(g, F::Mono, &format!("{}", fmt_clock(self.t)), r.x + 14.0, ruler.y + RULER_H / 2.0 + 1.0, 17.0, 0.0, WHITE, Align::Left);
         // Animation row labels.
         if !self.tl.graph {
@@ -607,12 +607,12 @@ impl Studio {
         let mut hx = r.x + 8.0;
         let hy = overview.y;
         for (key, icon, tip, keys, on, id) in [
-            ("tl_fit", Icon::Fit, "Fit the whole song", "\\", false, "fit_song"),
-            ("tl_zout", Icon::ZoomOut, "Zoom out", "-", false, "zoom_out"),
-            ("tl_zin", Icon::ZoomIn, "Zoom in", "=", false, "zoom_in"),
-            ("tl_follow", Icon::Play, "Follow the playhead", "", self.tl.follow, "follow"),
-            ("tl_onsets", Icon::Magnet, "Snap to drum hits", "Alt+G", self.tl.snap_onsets, "snap_onsets"),
-            ("tl_graph", Icon::Graph, "Graph editor", "Shift+E", self.tl.graph, "graph"),
+            ("tl_fit", Icon::Fit, t!("editor.cmd.fit_song"), "\\", false, "fit_song"),
+            ("tl_zout", Icon::ZoomOut, t!("editor.cmd.zoom_out"), "-", false, "zoom_out"),
+            ("tl_zin", Icon::ZoomIn, t!("editor.cmd.zoom_in"), "=", false, "zoom_in"),
+            ("tl_follow", Icon::Play, t!("editor.cmd.follow"), "", self.tl.follow, "follow"),
+            ("tl_onsets", Icon::Magnet, t!("editor.cmd.snap_onsets"), "Alt+G", self.tl.snap_onsets, "snap_onsets"),
+            ("tl_graph", Icon::Graph, t!("editor.cmd.graph"), "Shift+E", self.tl.graph, "graph"),
         ] {
             if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, key, Rect::new(hx, hy, hb, hb), icon, tip, keys, on, true) {
                 self.pending.push(Do::Cmd(id));
@@ -621,8 +621,8 @@ impl Studio {
         }
         // Ghost difficulty picker in the ball track's header.
         let gr = Rect::new(r.x + 12.0, balls.y + balls.h - 30.0, LABEL_W - 24.0, 24.0);
-        let mut gopts = vec!["No ghost".to_string()];
-        gopts.extend(Difficulty::WITH_ULTRA.iter().map(|d| format!("Ghost {}", d.name())));
+        let mut gopts = vec![t!("editor.tl.no_ghost").to_string()];
+        gopts.extend(Difficulty::WITH_ULTRA.iter().map(|d| t!("editor.tl.ghost", diff = d.name())));
         let gnames: Vec<&str> = gopts.iter().map(|s| s.as_str()).collect();
         let mut gi = self.tl.ghost.map(|d| d.index() + 1).unwrap_or(0);
         if self.kit.dropdown(&mut ctx.ui, &ctx.gfx, "tl_ghost", gr, "", &gnames, &mut gi) {
@@ -684,11 +684,11 @@ impl Studio {
             let t = xt(m.x);
             let edge = self.p.level.show.parts.iter().enumerate().skip(1).find(|(_, p)| (tx(p.t) - m.x).abs() < 6.0).map(|(i, _)| i);
             if let Some(i) = edge {
-                self.p.checkpoint_named("Move section edge");
+                self.p.checkpoint_named(t!("editor.hist.section_edge"));
                 self.tl.drag = Some(Drag::SectionEdge { idx: i });
             } else if let Some(i) = self.p.level.show.parts.iter().position(|p| t >= p.t && t < p.end) {
                 if double {
-                    self.p.checkpoint_named("Split section");
+                    self.p.checkpoint_named(t!("editor.hist.split_section"));
                     let at = self.p.snap(t, 1);
                     let part = self.p.level.show.parts[i].clone();
                     if at > part.t + 0.1 && at < part.end - 0.1 {
@@ -703,7 +703,7 @@ impl Studio {
         if rpressed && sect.contains(m) {
             let t = xt(m.x);
             if let Some(i) = self.p.level.show.parts.iter().position(|p| t >= p.t && t < p.end) {
-                self.p.checkpoint_named("Section type");
+                self.p.checkpoint_named(t!("editor.hist.section_type"));
                 let cur = self.p.level.show.parts[i].section;
                 let k = SECTIONS.iter().position(|s| *s == cur).unwrap_or(0);
                 self.p.level.show.parts[i].section = SECTIONS[(k + 1) % SECTIONS.len()];
@@ -726,14 +726,14 @@ impl Studio {
             match self.tool {
                 Tool::Hand => self.tl.drag = Some(Drag::Pan { x0: m.x, t0: self.tl.t0 }),
                 Tool::Erase => {
-                    self.p.checkpoint_named("Erase balls");
+                    self.p.checkpoint_named(t!("editor.hist.erase_balls"));
                     self.tl.drag = Some(Drag::Erase);
                 }
                 Tool::Knife => {
                     let t = self.snap_t(xt(m.x));
                     let slide = notes.iter().position(|n| n.end_t.is_some_and(|e| t > n.t + 0.02 && t < e - 0.02) && (ny(n.slide_x(t)) - m.y).abs() < 16.0);
                     if let Some(i) = slide {
-                        self.p.checkpoint_named("Cut slide");
+                        self.p.checkpoint_named(t!("editor.hist.cut_slide"));
                         let n = self.notes()[i];
                         let xm = n.slide_x(t);
                         let mut b = n;
@@ -743,9 +743,9 @@ impl Studio {
                         self.notes_mut()[i].end_x = Some(xm);
                         self.notes_mut().push(b);
                         self.sort_notes();
-                        self.say("Cut the slide in two", TEXT_DIM);
+                        self.say(t!("editor.toast.cut_slide"), TEXT_DIM);
                     } else {
-                        self.say("Click on a slide to cut it", AMBER);
+                        self.say(t!("editor.toast.click_slide"), AMBER);
                     }
                 }
                 Tool::Pattern => {
@@ -755,7 +755,7 @@ impl Studio {
                 Tool::Stretch => {
                     if let Some((sa, sb)) = span_sel.filter(|(sa, sb)| (tx(*sa) - m.x).abs() < 8.0 || (tx(*sb) - m.x).abs() < 8.0) {
                         let left = (tx(sa) - m.x).abs() < (tx(sb) - m.x).abs();
-                        self.p.checkpoint_named("Stretch");
+                        self.p.checkpoint_named(t!("editor.hist.stretch"));
                         let sel = self.sel_notes();
                         self.tl.drag = Some(Drag::Stretch { left, anchor: if left { sb } else { sa }, span: sb - sa, orig: self.notes().clone(), sel });
                     } else {
@@ -765,7 +765,7 @@ impl Studio {
                 Tool::Speed => {
                     if let Some(i) = hit {
                         self.sel = Sel::Notes(vec![i]);
-                        self.p.checkpoint_named("Ball speed");
+                        self.p.checkpoint_named(t!("editor.hist.ball_speed"));
                         let v0 = self.notes()[i].speed.unwrap_or(1.0);
                         self.tl.drag = Some(Drag::SpeedT { idx: i, y0: m.y, v0 });
                     }
@@ -774,7 +774,7 @@ impl Studio {
                     let t = self.snap_t(xt(m.x));
                     let x = (yx(m.y) * 20.0).round() / 20.0;
                     let kind = KINDS[self.kind];
-                    self.p.checkpoint_named("Place ball");
+                    self.p.checkpoint_named(t!("editor.hist.place_ball"));
                     let mut n = Note::new(t, x, kind);
                     if kind == NoteKind::Slide {
                         n.end_t = Some(t);
@@ -793,7 +793,7 @@ impl Studio {
                 }
                 _ => {
                     if let Some(i) = end_hit.filter(|_| hit.is_none()) {
-                        self.p.checkpoint_named("Slide end");
+                        self.p.checkpoint_named(t!("editor.hist.slide_end"));
                         self.tl.drag = Some(Drag::SlideEnd { idx: i });
                     } else if let Some(i) = hit {
                         let mut v = self.sel_notes();
@@ -812,7 +812,7 @@ impl Studio {
                             self.sel = Sel::Notes(v.clone());
                             self.right_tab = 0;
                             let dup = kit::ctrl();
-                            self.p.checkpoint_named(if dup { "Duplicate balls" } else { "Move balls" });
+                            self.p.checkpoint_named(if dup { t!("editor.hist.duplicate_balls") } else { t!("editor.hist.move_balls") });
                             let orig = v.iter().filter_map(|&j| self.notes().get(j).map(|n| (j, *n))).collect();
                             self.tl.drag = Some(Drag::Notes { start: m, orig, dup });
                         }
@@ -832,7 +832,7 @@ impl Studio {
             if let Some(i) = self.p.level.words.iter().position(|w| t >= w.t && t <= w.e.max(w.t + 0.05)) {
                 self.sel = Sel::Word(i);
                 self.right_tab = 0;
-                self.p.checkpoint_named("Move word");
+                self.p.checkpoint_named(t!("editor.hist.move_word"));
                 let w = &self.p.level.words[i];
                 self.tl.drag = Some(Drag::Word { idx: i, grab: t - w.t, len: w.e - w.t });
             }
@@ -866,11 +866,11 @@ impl Studio {
                         } else if let Some(k) = key {
                             self.sel = Sel::Key { target: kr.target.clone(), prop: prop.clone(), idx: k };
                             self.right_tab = 0;
-                            self.p.checkpoint_named("Move key");
+                            self.p.checkpoint_named(t!("editor.hist.move_key"));
                             let kt = panels::props(&self.p, &kr.target).and_then(|p| p.get(prop)).map(|tr| tr.keys[k].t).unwrap_or(t);
                             self.tl.drag = Some(Drag::Key { target: kr.target.clone(), prop: prop.clone(), idx: k, grab: t - kt });
                         } else if double && m.x > x0 {
-                            self.p.checkpoint_named("Add key");
+                            self.p.checkpoint_named(t!("editor.hist.add_key"));
                             let at = self.snap_t(t);
                             let def = panels::default_value(&self.p, &kr.target, prop);
                             if let Some(props) = panels::props_mut(&mut self.p, &kr.target) {
@@ -945,11 +945,11 @@ impl Studio {
                 }
                 draw_rectangle(tx(pt0), balls.y, tx(t1) - tx(pt0), balls.h, alpha(ctx.stage.accent, 0.08));
                 if !keep && !preview.is_empty() {
-                    self.p.checkpoint_named("Pattern");
+                    self.p.checkpoint_named(t!("editor.tool.pattern"));
                     let n = preview.len();
                     let sel = super::transforms::merge_into(self.notes_mut(), &preview);
                     self.sel = Sel::Notes(sel);
-                    self.say(format!("Placed {n} balls ({})", super::patterns::PATTERNS[self.pattern].0.name()), TEXT_DIM);
+                    self.say(tn!("editor.toast.placed", n, pattern = super::patterns::PATTERNS[self.pattern].0.name()), TEXT_DIM);
                 }
                 Some(Drag::Pattern { t0: pt0, x })
             }
@@ -971,7 +971,7 @@ impl Studio {
                     let v = (v0 * (1.0 + (y0 - m.y) / 150.0)).clamp(crate::chart::SPEED_RANGE.0, crate::chart::SPEED_RANGE.1);
                     let v = (v * 20.0).round() / 20.0;
                     self.notes_mut()[idx].speed = if (v - 1.0).abs() < 1e-3 { None } else { Some(v) };
-                    draw::text_t(&ctx.gfx, F::Mono, &format!("SPEED {v:.2}x"), m.x + 14.0, m.y - 12.0, 13.0, 0.0, WHITE, Align::Left);
+                    draw::text_t(&ctx.gfx, F::Mono, &t!("editor.speed_x", v = format!("{v:.2}")), m.x + 14.0, m.y - 12.0, 13.0, 0.0, WHITE, Align::Left);
                 }
                 Some(Drag::SpeedT { idx, y0, v0 })
             }
@@ -1116,20 +1116,20 @@ impl Studio {
     fn open_ball_menu(&mut self, at: Vec2) {
         use kit::MenuItem;
         let mut items = vec![
-            MenuItem::new(0, "Copy").icon(Icon::Duplicate).keys("Ctrl+C"),
-            MenuItem::new(1, "Duplicate").icon(Icon::Duplicate).keys("Ctrl+D"),
-            MenuItem::new(2, "Mirror").icon(Icon::Mirror).keys("Shift+M"),
-            MenuItem::new(3, "Delete").icon(Icon::Trash).keys("Delete"),
+            MenuItem::new(0, t!("editor.cmd.copy")).icon(Icon::Duplicate).keys("Ctrl+C"),
+            MenuItem::new(1, t!("editor.menu_item.duplicate")).icon(Icon::Duplicate).keys("Ctrl+D"),
+            MenuItem::new(2, t!("editor.cmd.mirror")).icon(Icon::Mirror).keys("Shift+M"),
+            MenuItem::new(3, t!("editor.cmd.delete")).icon(Icon::Trash).keys("Delete"),
         ];
-        for (i, (_, name)) in super::transforms::PATH_PRESETS.iter().enumerate() {
-            let mut it = MenuItem::new(100 + i as u32, format!("Path: {name}")).icon(Icon::Path);
+        for (i, (p, _)) in super::transforms::PATH_PRESETS.iter().enumerate() {
+            let mut it = MenuItem::new(100 + i as u32, t!("editor.menu_item.path", name = p.name())).icon(Icon::Path);
             if i == 0 {
                 it = it.sep();
             }
             items.push(it);
         }
-        for (i, (s, name)) in [(Some(0.75f32), "Speed 0.75x"), (None, "Speed 1x"), (Some(1.25), "Speed 1.25x"), (Some(1.5), "Speed 1.5x"), (Some(2.0), "Speed 2x")].iter().enumerate() {
-            let mut it = MenuItem::new(200 + i as u32, *name).icon(Icon::Speed);
+        for (i, (s, name)) in [(Some(0.75f32), "0.75"), (None, "1"), (Some(1.25), "1.25"), (Some(1.5), "1.5"), (Some(2.0), "2")].iter().enumerate() {
+            let mut it = MenuItem::new(200 + i as u32, t!("editor.menu_item.speed", v = name)).icon(Icon::Speed);
             if i == 0 {
                 it = it.sep();
             }
@@ -1137,7 +1137,7 @@ impl Studio {
             items.push(it);
         }
         for (i, k) in KINDS.iter().enumerate() {
-            let mut it = MenuItem::new(300 + i as u32, format!("Make {}", kind_label(*k).to_lowercase())).keys(&format!("{}", i + 1));
+            let mut it = MenuItem::new(300 + i as u32, t!("editor.menu_item.make", kind = kind_name(*k))).keys(&format!("{}", i + 1));
             if i == 0 {
                 it = it.sep();
             }
@@ -1153,8 +1153,8 @@ impl Studio {
             2 => self.run_cmd(ctx, "mirror"),
             3 => self.run_cmd(ctx, "delete"),
             100..=199 => {
-                if let Some((p, name)) = super::transforms::PATH_PRESETS.get((i - 100) as usize) {
-                    self.p.checkpoint_named(name);
+                if let Some((p, _)) = super::transforms::PATH_PRESETS.get((i - 100) as usize) {
+                    self.p.checkpoint_named(p.name());
                     let sel = self.sel_notes();
                     let new = super::transforms::apply_path(self.notes_mut(), &sel, *p);
                     self.sel = Sel::Notes(new);
@@ -1168,7 +1168,7 @@ impl Studio {
                 let k = (i - 300) as usize;
                 let sel = self.sel_notes();
                 if k < KINDS.len() {
-                    self.p.checkpoint_named("Change ball kind");
+                    self.p.checkpoint_named(t!("editor.hist.ball_kind"));
                     let beat = self.p.beat_len();
                     let new = super::transforms::set_kind_beat(self.notes_mut(), &sel, KINDS[k], beat);
                     self.sel = Sel::Notes(new);
@@ -1180,7 +1180,7 @@ impl Studio {
 
     fn open_key_menu(&mut self, at: Vec2) {
         use kit::MenuItem;
-        let mut items = vec![MenuItem::new(0, "Go to key").icon(Icon::Right), MenuItem::new(1, "Delete key").icon(Icon::Trash).keys("Delete")];
+        let mut items = vec![MenuItem::new(0, t!("editor.menu_item.go_to_key")).icon(Icon::Right), MenuItem::new(1, t!("editor.menu_item.delete_key")).icon(Icon::Trash).keys("Delete")];
         for (i, e) in Ease::NAMED.iter().enumerate() {
             let mut it = MenuItem::new(10 + i as u32, kit::ease_label(*e)).icon(Icon::Ease);
             if i == 0 {
@@ -1204,7 +1204,7 @@ impl Studio {
             1 => self.delete_selection(),
             _ => {
                 if let Some(e) = Ease::NAMED.get((i - 10) as usize) {
-                    self.p.checkpoint_named("Key ease");
+                    self.p.checkpoint_named(t!("editor.hist.key_ease"));
                     if let Some(k) = panels::props_mut(&mut self.p, &target).and_then(|p| p.get_mut(&prop)).and_then(|tr| tr.keys.get_mut(idx)) {
                         k.ease = *e;
                     }
@@ -1241,12 +1241,12 @@ impl Studio {
         let acc = ctx.stage.accent;
         draw_rectangle(area.x, area.y, area.w, area.h, hex(0x16181b));
         let Some((target, prop)) = self.graph_prop() else {
-            draw::text_t(&ctx.gfx, F::Ui, "Graph editor: select a key (or a layer with animated props) to see its curve. Drag keys in time and value.", area.x + 10.0, area.y + 16.0, 13.0, 0.0, TEXT_FAINT, Align::Left);
+            draw::text_t(&ctx.gfx, F::Ui, t!("editor.tl.graph_empty"), area.x + 10.0, area.y + 16.0, 13.0, 0.0, TEXT_FAINT, Align::Left);
             return;
         };
         let Some(tr) = panels::props(&self.p, &target).and_then(|p| p.get(&prop)).cloned() else { return };
         if matches!(tr.base, Value::C(_)) {
-            draw::text_t(&ctx.gfx, F::Ui, "Colours have no curve: edit their keys in the inspector.", area.x + 10.0, area.y + 16.0, 13.0, 0.0, TEXT_FAINT, Align::Left);
+            draw::text_t(&ctx.gfx, F::Ui, t!("editor.tl.graph_colour"), area.x + 10.0, area.y + 16.0, 13.0, 0.0, TEXT_FAINT, Align::Left);
             return;
         }
         let (lo, hi) = Self::graph_range(&tr);
@@ -1285,7 +1285,7 @@ impl Studio {
         draw::text_t(&ctx.gfx, F::UiBold, &format!("{}  ·  {}", target.label(&self.p), panels::prop_label(&prop).to_uppercase()), area.x + area.w - 10.0, area.y + 12.0, 11.0, 0.18, TEXT_DIM, Align::Right);
         if let Some(i) = grab {
             ctx.ui.consumed = true;
-            self.p.checkpoint_named("Move key");
+            self.p.checkpoint_named(t!("editor.hist.move_key"));
             self.sel = Sel::Key { target: target.clone(), prop: prop.clone(), idx: i };
             // The scale is fixed for the whole drag (else the dragged key would rescale it).
             self.tl.drag = Some(Drag::GraphKey { target, prop, idx: i, lo, hi });

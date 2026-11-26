@@ -403,15 +403,25 @@ impl Kit {
         } else {
             mix(TEXT_DIM, TEXT, 0.6 + 0.4 * h)
         };
-        let tw = draw::measure(g, F::UiBold, label, 13.0, 0.14);
         let iw = if icon.is_some() { 22.0 } else { 0.0 };
+        // A label too long for the button (other languages run longer) gets tighter tracking and
+        // smaller type first; only then is it cut.
+        let room = r.w - iw - 12.0;
+        let (mut size, mut track) = (13.0, 0.14);
+        if draw::measure(g, F::UiBold, label, size, track) > room {
+            track = 0.04;
+            while size > 10.5 && draw::measure(g, F::UiBold, label, size, track) > room {
+                size -= 0.5;
+            }
+        }
+        let txt = draw::fit(g, F::UiBold, label, size, track, room);
+        let tw = draw::measure(g, F::UiBold, &txt, size, track);
         let x0 = r.x + (r.w - tw - iw) / 2.0;
         let cy = r.y + r.h / 2.0;
         if let Some(i) = icon {
             icons::draw(i, vec2(x0 + 8.0, cy), 15.0, tc);
         }
-        let txt = draw::fit(g, F::UiBold, label, 13.0, 0.14, r.w - iw - 12.0);
-        draw::text_t(g, F::UiBold, &txt, x0 + iw, cy + 1.0, 13.0, 0.14, tc, Align::Left);
+        draw::text_t(g, F::UiBold, &txt, x0 + iw, cy + 1.0, size, track, tc, Align::Left);
         clicked
     }
 
@@ -451,10 +461,20 @@ impl Kit {
                 ui.sounds.push(Sfx::UiToggle);
             }
             let col = if on { TEXT } else { mix(TEXT_FAINT, TEXT_DIM, 0.5 + 0.5 * h) };
-            let tw = draw::measure(g, F::UiBold, text, T_HEAD, 0.18) + 22.0;
+            // A long label (other languages) gets smaller type, then tighter tracking, to fit.
+            let (mut size, mut track) = (T_HEAD, 0.18);
+            let room = tr.w - 34.0;
+            let fit = |s: f32, k: f32| draw::measure(g, F::UiBold, text, s, k);
+            if fit(size, track) > room {
+                track = 0.06;
+                while size > 9.0 && fit(size, track) > room {
+                    size -= 0.5;
+                }
+            }
+            let tw = fit(size, track) + 22.0;
             let x0 = tr.x + (tr.w - tw) / 2.0;
             icons::draw(*icon, vec2(x0 + 7.0, tr.y + tr.h / 2.0), 14.0, if on { self.accent } else { col });
-            draw::text_t(g, F::UiBold, text, x0 + 22.0, tr.y + tr.h / 2.0 + 1.0, T_HEAD, 0.18, col, Align::Left);
+            draw::text_t(g, F::UiBold, text, x0 + 22.0, tr.y + tr.h / 2.0 + 1.0, size, track, col, Align::Left);
             if on {
                 draw_rectangle(tr.x + 6.0, tr.y + tr.h - 2.0, tr.w - 12.0, 2.0, self.accent);
             }
@@ -582,7 +602,7 @@ impl Kit {
             }
         }
         if over && !typing {
-            self.tip(id, f, "Drag to change · Shift fine · double-click to type · right-click resets", "");
+            self.tip(id, f, t!("editor.kit.number_tip"), "");
         }
         user && (*v - old).abs() > 1e-9
     }
@@ -1153,7 +1173,7 @@ impl Kit {
                     draw::aa_disc(h, 5.0, if matches!(*ease, Ease::Bezier(_)) { WHITE } else { TEXT_FAINT });
                     draw::aa_ring(h, 6.5, 1.0, acc);
                 }
-                draw::text_t(g, F::Ui, "Drag the handles for a custom curve", br.x + br.w / 2.0, br.y + br.h + 10.0, 11.0, 0.0, TEXT_FAINT, Align::Center);
+                draw::text_t(g, F::Ui, t!("editor.kit.bezier_hint"), br.x + br.w / 2.0, br.y + br.h + 10.0, 11.0, 0.0, TEXT_FAINT, Align::Center);
                 self.pop_ease = Some((*id, *ease));
             }
         }
@@ -1205,10 +1225,13 @@ impl Kit {
         let (id, ok, cancel, danger) = (md.id, md.ok.clone(), md.cancel.clone(), md.danger);
         let by = r.y + r.h - 52.0;
         let mut res = None;
-        if self.button(ui, g, "kit_modal_cancel", Rect::new(r.x + r.w - 300.0, by, 130.0, 36.0), &cancel, None, false, true) || is_key_pressed(KeyCode::Escape) {
+        // The buttons grow with their labels (other languages run longer).
+        let bw = |label: &str, min: f32| (draw::measure(g, F::UiBold, label, 13.0, 0.14) + 36.0).max(min);
+        let okr = Rect::new(r.x + r.w - 20.0 - bw(&ok, 140.0), by, bw(&ok, 140.0), 36.0);
+        let cw = bw(&cancel, 130.0);
+        if self.button(ui, g, "kit_modal_cancel", Rect::new(okr.x - 10.0 - cw, by, cw, 36.0), &cancel, None, false, true) || is_key_pressed(KeyCode::Escape) {
             res = Some(false);
         }
-        let okr = Rect::new(r.x + r.w - 160.0, by, 140.0, 36.0);
         if danger {
             draw::chamfer(grow(okr, 1.0), 6.0, alpha(CORAL, 0.35));
         }
@@ -1356,7 +1379,7 @@ pub fn curve(r: Rect, e: Ease, col: Color, th: f32) {
 
 pub fn ease_label(e: Ease) -> String {
     match e {
-        Ease::Bezier(_) => "Custom curve".into(),
+        Ease::Bezier(_) => t!("editor.kit.custom_curve").into(),
         e => {
             let n = e.name();
             let mut s = String::new();

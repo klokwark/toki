@@ -1,7 +1,7 @@
 //! The Studio's frame: menu bar, toolbar (tools, the active tool's options, snap, difficulty,
 //! transport, time), status bar, dock splitters, the command palette and the shortcut overlay.
 
-use super::commands::{fuzzy, MENUS};
+use super::commands::{fuzzy, menu_label, MENUS};
 use super::icons::{self, Icon};
 use super::kit::{self, hair, Num, HAIR, HAIR_HI, PANEL, PANEL_HEAD, PANEL_HI};
 use super::*;
@@ -39,7 +39,8 @@ impl Studio {
             if !self.cmds.iter().any(|c| c.menu == *menu) {
                 continue;
             }
-            let w = draw::measure(g, F::UiSemi, name, 14.0, 0.02) + 22.0;
+            let label = menu_label(*menu);
+            let w = draw::measure(g, F::UiSemi, label, 14.0, 0.02) + 22.0;
             let mr = Rect::new(x, r.y + 2.0, w, r.h - 4.0);
             self.kit.anchor(&format!("mb:{name}"), mr);
             let over = ctx.ui.hover(mr);
@@ -47,7 +48,7 @@ impl Studio {
             if open || over {
                 draw_rectangle(mr.x, mr.y, mr.w, mr.h, if open { alpha(acc, 0.25) } else { PANEL_HI });
             }
-            draw::text_t(g, F::UiSemi, name, mr.x + 11.0, r.y + r.h / 2.0 + 1.0, 14.0, 0.02, if open || over { WHITE } else { TEXT_DIM }, Align::Left);
+            draw::text_t(g, F::UiSemi, label, mr.x + 11.0, r.y + r.h / 2.0 + 1.0, 14.0, 0.02, if open || over { WHITE } else { TEXT_DIM }, Align::Left);
             let clicked = over && ctx.ui.pressed && !ctx.ui.consumed;
             // While a menu is open, hovering another title switches to it.
             let switch = over && self.view.menu_open.is_some() && !open;
@@ -71,7 +72,7 @@ impl Studio {
         let title = draw::fit(g, F::UiSemi, &title, 14.0, 0.02, 520.0);
         let dirty = self.p.dirty();
         let rx = r.x + r.w - 14.0;
-        let state = if dirty { "Unsaved changes" } else { "Saved" };
+        let state = if dirty { t!("editor.chrome.unsaved") } else { t!("editor.chrome.saved") };
         let sw = draw::measure(g, F::Ui, state, 13.0, 0.0);
         draw::text_t(g, F::Ui, state, rx, r.y + r.h / 2.0 + 1.0, 13.0, 0.0, if dirty { AMBER } else { TEXT_FAINT }, Align::Right);
         draw::aa_disc(vec2(rx - sw - 12.0, r.y + r.h / 2.0), 3.5, if dirty { AMBER } else { MINT });
@@ -85,7 +86,7 @@ impl Studio {
             .filter(|(_, c)| c.menu == menu && !c.hidden)
             .enumerate()
             .map(|(k, (i, c))| {
-                let mut it = kit::MenuItem::new(i as u32, c.label).keys(c.key_hint()).enabled((c.enabled)(self));
+                let mut it = kit::MenuItem::new(i as u32, c.text()).keys(c.key_hint()).enabled((c.enabled)(self));
                 if let Some(ic) = c.icon {
                     it = it.icon(ic);
                 }
@@ -110,16 +111,16 @@ impl Studio {
         let cy = r.y + r.h / 2.0;
         let by = cy - b / 2.0;
         let mut x = r.x + 8.0;
-        if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, "tb_back", Rect::new(x, by, b, b), Icon::Left, "Back to the song list", "Esc", false, true) {
+        if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, "tb_back", Rect::new(x, by, b, b), Icon::Left, t!("editor.chrome.back"), "Esc", false, true) {
             self.pending.push(Do::Back);
         }
         x += b + 6.0;
         sep_v(x, r);
         x += 8.0;
         // Tools.
-        for (tool, icon, name, key, _) in TOOLS {
+        for (tool, icon, name, key) in TOOLS {
             let on = self.tool == tool;
-            if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, &format!("tb_tool_{name}"), Rect::new(x, by, b, b), icon, &format!("{name} tool"), key, on, true) {
+            if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, &format!("tb_tool_{name}"), Rect::new(x, by, b, b), icon, tool_text(tool).1, key, on, true) {
                 self.tool = tool;
             }
             x += b + 2.0;
@@ -130,13 +131,16 @@ impl Studio {
 
         // Right cluster (laid out from the right edge).
         let mut rx = r.x + r.w - 10.0;
-        let save_w = 108.0;
+        // SAVE and PLAY-TEST grow with their label (German, French and Russian run longer).
+        let btn_w = |label: &str, min: f32| (draw::measure(&ctx.gfx, F::UiBold, label, 13.0, 0.14) + 50.0).max(min);
+        let save_w = btn_w(t!("editor.chrome.save"), 108.0);
+        let test_w = btn_w(t!("editor.chrome.play_test"), 132.0);
         rx -= save_w;
-        if self.kit.button(&mut ctx.ui, &ctx.gfx, "tb_save", Rect::new(rx, by + 2.0, save_w, b - 4.0), "SAVE", Some(Icon::Save), self.p.dirty(), true) {
+        if self.kit.button(&mut ctx.ui, &ctx.gfx, "tb_save", Rect::new(rx, by + 2.0, save_w, b - 4.0), t!("editor.chrome.save"), Some(Icon::Save), self.p.dirty(), true) {
             self.pending.push(Do::Cmd("save"));
         }
-        rx -= 6.0 + 132.0;
-        if self.kit.button(&mut ctx.ui, &ctx.gfx, "tb_test", Rect::new(rx, by + 2.0, 132.0, b - 4.0), "PLAY-TEST", Some(Icon::Test), false, true) {
+        rx -= 6.0 + test_w;
+        if self.kit.button(&mut ctx.ui, &ctx.gfx, "tb_test", Rect::new(rx, by + 2.0, test_w, b - 4.0), t!("editor.chrome.play_test"), Some(Icon::Test), false, true) {
             self.pending.push(Do::Cmd("test"));
         }
         rx -= 12.0;
@@ -148,7 +152,7 @@ impl Studio {
         hair(tr, HAIR);
         let (bar, beat, _) = self.p.bar_beat(self.t);
         draw::text_t(&ctx.gfx, F::Mono, &fmt_clock(self.t), tr.x + tr.w / 2.0, tr.y + 15.0, 19.0, 0.0, WHITE, Align::Center);
-        draw::text_t(&ctx.gfx, F::Mono, &format!("BAR {bar}  BEAT {beat}"), tr.x + tr.w / 2.0, tr.y + 32.0, 11.0, 0.06, TEXT_DIM, Align::Center);
+        draw::text_t(&ctx.gfx, F::Mono, &t!("editor.chrome.bar_beat", bar = bar, beat = beat), tr.x + tr.w / 2.0, tr.y + 32.0, 11.0, 0.06, TEXT_DIM, Align::Center);
         // Transport.
         let tb = 36.0;
         let ty = cy - tb / 2.0;
@@ -157,13 +161,13 @@ impl Studio {
             s.kit.icon_button(&mut ctx.ui, &ctx.gfx, key, Rect::new(*rx, ty, tb, tb), icon, tip, keys, on, true)
         };
         rx -= 6.0;
-        if put(self, ctx, &mut rx, "tb_hits", Icon::Speaker, "Hit sounds", "Alt+H", self.hitsounds) {
+        if put(self, ctx, &mut rx, "tb_hits", Icon::Speaker, t!("editor.cmd.hitsounds"), "Alt+H", self.hitsounds) {
             self.hitsounds = !self.hitsounds;
         }
-        if put(self, ctx, &mut rx, "tb_metro", Icon::Metronome, "Metronome", "Alt+M", self.metronome) {
+        if put(self, ctx, &mut rx, "tb_metro", Icon::Metronome, t!("editor.cmd.metronome"), "Alt+M", self.metronome) {
             self.metronome = !self.metronome;
         }
-        if put(self, ctx, &mut rx, "tb_loop", Icon::Loop, "Loop playback (drag on the ruler's lower half to set the loop)", "L", self.looping) {
+        if put(self, ctx, &mut rx, "tb_loop", Icon::Loop, t!("editor.chrome.loop_tip"), "L", self.looping) {
             self.looping = !self.looping;
         }
         // Playback speed.
@@ -175,18 +179,18 @@ impl Studio {
             self.pending.push(Do::Cmd(id));
         }
         rx -= 6.0;
-        if put(self, ctx, &mut rx, "tb_end", Icon::Next, "Go to the end", "End", false) {
+        if put(self, ctx, &mut rx, "tb_end", Icon::Next, t!("editor.cmd.to_end"), "End", false) {
             self.pending.push(Do::Cmd("to_end"));
         }
         rx -= 6.0;
         let pr = Rect::new(rx - 46.0, by - 1.0, 46.0, b + 2.0);
         rx -= 46.0;
         let play_icon = if self.playing { Icon::Pause } else { Icon::Play };
-        if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, "tb_play", pr, play_icon, if self.playing { "Pause" } else { "Play" }, "Space", self.playing, true) {
+        if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, "tb_play", pr, play_icon, if self.playing { t!("editor.chrome.pause") } else { t!("editor.chrome.play") }, "Space", self.playing, true) {
             self.pending.push(Do::Cmd("play"));
         }
         rx -= 4.0;
-        if put(self, ctx, &mut rx, "tb_start", Icon::Prev, "Go to the start", "Home", false) {
+        if put(self, ctx, &mut rx, "tb_start", Icon::Prev, t!("editor.cmd.to_start"), "Home", false) {
             self.pending.push(Do::Cmd("to_start"));
         }
         rx -= 10.0;
@@ -204,7 +208,7 @@ impl Studio {
             let dr = Rect::new(rx, by + 4.0, w, b - 8.0);
             if self.diff_chip(ctx, dr, *d, &label) {
                 if !has {
-                    self.p.checkpoint_named("Add ULTRA");
+                    self.p.checkpoint_named(t!("editor.hist.add_ultra"));
                     self.p.level.has[d.index()] = true;
                 }
                 self.diff = *d;
@@ -225,7 +229,7 @@ impl Studio {
             self.snap_on = true;
         }
         rx -= tb + 2.0;
-        if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, "tb_snap_on", Rect::new(rx, ty, tb, tb), Icon::Magnet, "Snap to the beat grid", "Shift+G", self.snap_on, true) {
+        if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, "tb_snap_on", Rect::new(rx, ty, tb, tb), Icon::Magnet, t!("editor.chrome.snap_tip"), "Shift+G", self.snap_on, true) {
             self.snap_on = !self.snap_on;
         }
         rx -= 8.0;
@@ -251,7 +255,7 @@ impl Studio {
         draw::text_t(&ctx.gfx, F::UiBold, label, r.x + r.w / 2.0, r.y + r.h / 2.0, 12.0, 0.14, if on { WHITE } else { TEXT_DIM }, Align::Center);
         if over {
             let n = self.p.level.notes[d.index()].len();
-            self.kit.tip(uid(&format!("diffchip{}", d.index())), r, &format!("{} · {n} balls", d.name()), "");
+            self.kit.tip(uid(&format!("diffchip{}", d.index())), r, &tn!("editor.chrome.diff_balls", n, diff = d.name()), "");
         }
         let clicked = over && ctx.ui.pressed && !ctx.ui.consumed;
         if clicked {
@@ -301,30 +305,31 @@ impl Studio {
                 // Presets for the selected balls.
                 let enabled = !self.sel.notes().is_empty();
                 let mut x = r.x;
-                for (i, (p, name)) in super::transforms::PATH_PRESETS.iter().enumerate() {
-                    let w = draw::measure(g, F::UiBold, name, 11.0, 0.14) + 18.0;
+                for (i, (p, _)) in super::transforms::PATH_PRESETS.iter().enumerate() {
+                    let name = crate::i18n::upper(p.name());
+                    let w = draw::measure(g, F::UiBold, &name, 11.0, 0.14) + 18.0;
                     if x + w > r.x + r.w {
                         break;
                     }
                     let br = Rect::new(x, cy - 13.0, w, 26.0);
-                    if self.kit.pill(&mut ctx.ui, &ctx.gfx, &format!("tb_path{i}"), br, &name.to_uppercase(), false) && enabled {
+                    if self.kit.pill(&mut ctx.ui, &ctx.gfx, &format!("tb_path{i}"), br, &name, false) && enabled {
                         self.apply_path(*p);
                     }
                     if ctx.ui.hover(br) {
-                        self.kit.tip(uid(&format!("tb_pathtip{i}")), br, if enabled { p.hint() } else { "Select balls first" }, "");
+                        self.kit.tip(uid(&format!("tb_pathtip{i}")), br, if enabled { p.hint() } else { t!("editor.chrome.select_balls_first") }, "");
                     }
                     x += w + 4.0;
                 }
             }
             Tool::Pattern => {
-                let names: Vec<&str> = super::patterns::PATTERNS.iter().map(|p| p.1).collect();
+                let names: Vec<&str> = super::patterns::PATTERNS.iter().map(|p| p.0.name()).collect();
                 let mut pi = self.pattern;
                 if self.kit.dropdown(&mut ctx.ui, &ctx.gfx, "tb_pattern", Rect::new(r.x, cy - 14.0, 190.0f32.min(r.w), 28.0), "", &names, &mut pi) {
                     self.pattern = pi;
                 }
                 if r.w > 420.0 {
                     let mut w = self.pattern_width;
-                    if self.kit.number(&mut ctx.ui, &ctx.gfx, "tb_pwidth", Rect::new(r.x + 200.0, cy - 14.0, 200.0, 28.0), "Width", &mut w, Num::new(0.1, 2.0, 1.2).per_px(0.004).decimals(2)) {
+                    if self.kit.number(&mut ctx.ui, &ctx.gfx, "tb_pwidth", Rect::new(r.x + 200.0, cy - 14.0, 200.0, 28.0), t!("editor.chrome.width"), &mut w, Num::new(0.1, 2.0, 1.2).per_px(0.004).decimals(2)) {
                         self.pattern_width = w;
                     }
                 }
@@ -337,19 +342,19 @@ impl Studio {
             Tool::Speed => {
                 let mut v = self.speed_set;
                 let nr = Rect::new(r.x, cy - 14.0, 200.0f32.min(r.w), 28.0);
-                if self.kit.number(&mut ctx.ui, &ctx.gfx, "tb_speed", nr, "Speed", &mut v, Num::new(crate::chart::SPEED_RANGE.0, crate::chart::SPEED_RANGE.1, 1.0).per_px(0.004).decimals(2).unit("x")) {
+                if self.kit.number(&mut ctx.ui, &ctx.gfx, "tb_speed", nr, t!("editor.tool.speed"), &mut v, Num::new(crate::chart::SPEED_RANGE.0, crate::chart::SPEED_RANGE.1, 1.0).per_px(0.004).decimals(2).unit("x")) {
                     self.speed_set = v;
                 }
-                if r.w > 340.0 && self.kit.button(&mut ctx.ui, &ctx.gfx, "tb_speed_apply", Rect::new(r.x + 210.0, cy - 14.0, 120.0, 28.0), "APPLY", Some(Icon::Check), false, !self.sel.notes().is_empty()) {
+                if r.w > 340.0 && self.kit.button(&mut ctx.ui, &ctx.gfx, "tb_speed_apply", Rect::new(r.x + 210.0, cy - 14.0, 120.0, 28.0), t!("editor.chrome.apply"), Some(Icon::Check), false, !self.sel.notes().is_empty()) {
                     let v = self.speed_set;
                     self.set_speed_selected(Some(v));
                 }
-                if r.w > 470.0 && self.kit.button(&mut ctx.ui, &ctx.gfx, "tb_speed_reset", Rect::new(r.x + 338.0, cy - 14.0, 120.0, 28.0), "NORMAL", None, false, !self.sel.notes().is_empty()) {
+                if r.w > 470.0 && self.kit.button(&mut ctx.ui, &ctx.gfx, "tb_speed_reset", Rect::new(r.x + 338.0, cy - 14.0, 120.0, 28.0), t!("editor.chrome.normal"), None, false, !self.sel.notes().is_empty()) {
                     self.set_speed_selected(None);
                 }
             }
             _ => {
-                let hint = TOOLS.iter().find(|t| t.0 == self.tool).map(|t| t.4).unwrap_or("");
+                let hint = tool_text(self.tool).2;
                 let lines = crate::ui::wrap_text(g, F::Ui, hint, 13.0, 0.0, r.w);
                 let n = lines.len().min(2);
                 for (i, l) in lines.iter().take(2).enumerate() {
@@ -365,7 +370,7 @@ impl Studio {
         if sel.is_empty() {
             return;
         }
-        self.p.checkpoint_named("Ball speed");
+        self.p.checkpoint_named(t!("editor.hist.ball_speed"));
         let new = super::transforms::set_speed(self.notes_mut(), &sel, v);
         self.sel = Sel::Notes(new);
     }
@@ -377,36 +382,39 @@ impl Studio {
         draw_rectangle(r.x, r.y, r.w, r.h, hex(0x1a1d20));
         draw_rectangle(r.x, r.y, r.w, 1.0, HAIR);
         let cy = r.y + r.h / 2.0 + 1.0;
-        let (_, icon, name, _, hint) = TOOLS.iter().find(|t| t.0 == self.tool).copied().unwrap_or(TOOLS[0]);
+        let icon = TOOLS.iter().find(|t| t.0 == self.tool).map(|t| t.1).unwrap_or(Icon::Select);
+        let (name, _, hint) = tool_text(self.tool);
         icons::draw(icon, vec2(r.x + 16.0, cy - 1.0), 14.0, ctx.stage.accent);
-        draw::text_t(g, F::UiBold, &name.to_uppercase(), r.x + 30.0, cy, 11.0, 0.18, TEXT, Align::Left);
+        let name = crate::i18n::upper(name);
+        draw::text_t(g, F::UiBold, &name, r.x + 30.0, cy, 11.0, 0.18, TEXT, Align::Left);
+        let hx = (r.x + 30.0 + draw::measure(g, F::UiBold, &name, 11.0, 0.18) + 16.0).max(r.x + 96.0);
         let hint = draw::fit(g, F::Ui, hint, 12.0, 0.0, r.w * 0.45);
-        draw::text_t(g, F::Ui, &hint, r.x + 96.0, cy, 12.0, 0.0, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::Ui, &hint, hx, cy, 12.0, 0.0, TEXT_DIM, Align::Left);
         // Right side: selection, chart, autosave.
         let mut parts: Vec<(String, Color)> = Vec::new();
         let sel = self.sel_notes();
         if !sel.is_empty() {
             let a = self.notes()[sel[0]].t;
             let b = self.notes()[*sel.last().unwrap_or(&sel[0])].end();
-            parts.push((format!("{} selected  {} – {}", sel.len(), fmt_clock(a), fmt_clock(b)), TEXT));
+            parts.push((t!("editor.status.selected", count = sel.len(), from = fmt_clock(a), to = fmt_clock(b)), TEXT));
         }
-        parts.push((format!("{} · {} balls", self.diff.name(), self.notes().len()), self.diff.color()));
+        parts.push((tn!("editor.chrome.diff_balls", self.notes().len(), diff = self.diff.name()), self.diff.color()));
         let (ne, nw) = {
             let is = self.issues();
             (is.iter().filter(|i| i.severity == super::validate::Severity::Error).count(), is.iter().filter(|i| i.severity == super::validate::Severity::Warning).count())
         };
         if ne + nw > 0 {
-            parts.push((format!("{ne} errors · {nw} warnings"), if ne > 0 { CORAL } else { AMBER }));
+            parts.push((format!("{} · {}", tn!("editor.status.errors", ne), tn!("editor.status.warnings", nw)), if ne > 0 { CORAL } else { AMBER }));
         } else {
-            parts.push(("No problems".to_string(), MINT));
+            parts.push((t!("editor.status.no_problems").to_string(), MINT));
         }
         if self.looping && self.loop_out > self.loop_in {
-            parts.push((format!("Loop {} – {}", fmt_clock(self.loop_in), fmt_clock(self.loop_out)), ctx.stage.accent));
+            parts.push((t!("editor.status.loop", from = fmt_clock(self.loop_in), to = fmt_clock(self.loop_out)), ctx.stage.accent));
         }
         let save_state = match (self.p.dirty(), self.view.autosaved) {
-            (false, _) => ("All changes saved".to_string(), TEXT_FAINT),
-            (true, Some(at)) => (format!("Autosaved {}s ago", (get_time() - at) as u32), TEXT_DIM),
-            (true, None) => ("Unsaved changes".to_string(), AMBER),
+            (false, _) => (t!("editor.status.all_saved").to_string(), TEXT_FAINT),
+            (true, Some(at)) => (t!("editor.status.autosaved", s = (get_time() - at) as u32), TEXT_DIM),
+            (true, None) => (t!("editor.chrome.unsaved").to_string(), AMBER),
         };
         parts.push(save_state);
         let mut x = r.x + r.w - 12.0;
@@ -455,7 +463,7 @@ impl Studio {
             query.pop();
             hi = 0;
         }
-        let mut matches: Vec<(i32, usize)> = self.cmds.iter().enumerate().filter_map(|(i, c)| fuzzy(&query, c.label).map(|s| (s, i))).collect();
+        let mut matches: Vec<(i32, usize)> = self.cmds.iter().enumerate().filter_map(|(i, c)| fuzzy(&query, c.text()).max(fuzzy(&query, c.label)).map(|s| (s, i))).collect();
         matches.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         matches.truncate(14);
         if is_key_pressed(KeyCode::Down) && !matches.is_empty() {
@@ -477,7 +485,7 @@ impl Studio {
         hair(sr, acc);
         icons::draw(Icon::Search, vec2(sr.x + 18.0, sr.y + sr.h / 2.0), 16.0, TEXT_DIM);
         if query.is_empty() {
-            draw::text_t(g, F::Ui, "Type a command…", sr.x + 36.0, sr.y + sr.h / 2.0 + 1.0, 15.0, 0.0, TEXT_FAINT, Align::Left);
+            draw::text_t(g, F::Ui, t!("editor.palette.placeholder"), sr.x + 36.0, sr.y + sr.h / 2.0 + 1.0, 15.0, 0.0, TEXT_FAINT, Align::Left);
         } else {
             draw::text_t(g, F::UiSemi, &query, sr.x + 36.0, sr.y + sr.h / 2.0 + 1.0, 15.0, 0.02, WHITE, Align::Left);
         }
@@ -488,7 +496,7 @@ impl Studio {
         let mut run: Option<usize> = None;
         let mut y = sr.y + sr.h + 8.0;
         if matches.is_empty() {
-            draw::text_t(g, F::Ui, "No command matches", r.x + 24.0, y + row / 2.0, 14.0, 0.0, TEXT_FAINT, Align::Left);
+            draw::text_t(g, F::Ui, t!("editor.palette.none"), r.x + 24.0, y + row / 2.0, 14.0, 0.0, TEXT_FAINT, Align::Left);
         }
         for (k, (_, i)) in matches.iter().enumerate() {
             let c = &self.cmds[*i];
@@ -505,8 +513,8 @@ impl Studio {
             if let Some(ic) = c.icon {
                 icons::draw(ic, vec2(ir.x + 18.0, ir.y + row / 2.0), 15.0, if enabled { TEXT } else { TEXT_FAINT });
             }
-            draw::text_t(g, F::UiSemi, c.label, ir.x + 38.0, ir.y + row / 2.0 + 1.0, 14.0, 0.02, if enabled { WHITE } else { TEXT_FAINT }, Align::Left);
-            let mname = MENUS.iter().find(|m| m.0 == c.menu).map(|m| m.1).unwrap_or("");
+            draw::text_t(g, F::UiSemi, c.text(), ir.x + 38.0, ir.y + row / 2.0 + 1.0, 14.0, 0.02, if enabled { WHITE } else { TEXT_FAINT }, Align::Left);
+            let mname = menu_label(c.menu);
             let kw = if c.key_hint().is_empty() { 0.0 } else { kit::keys_text(g, c.key_hint(), ir.x + ir.w - 12.0, ir.y + row / 2.0 + 1.0, if k == hi { TEXT } else { TEXT_FAINT }) + 18.0 };
             draw::text_t(g, F::Ui, mname, ir.x + ir.w - 12.0 - kw, ir.y + row / 2.0 + 1.0, 12.0, 0.0, TEXT_FAINT, Align::Right);
             if over && ctx.ui.pressed && enabled {
@@ -540,14 +548,14 @@ impl Studio {
         draw_rectangle(r.x, r.y, r.w, r.h, PANEL_HEAD);
         hair(r, HAIR_HI);
         icons::draw(Icon::Keyboard, vec2(r.x + 30.0, r.y + 32.0), 20.0, acc);
-        draw::text_t(g, F::UiBold, "KEYBOARD SHORTCUTS", r.x + 52.0, r.y + 33.0, 16.0, 0.2, WHITE, Align::Left);
-        draw::text_t(g, F::Ui, "Esc or F1 closes · Ctrl+K finds any command", r.x + r.w - 24.0, r.y + 33.0, 13.0, 0.0, TEXT_DIM, Align::Right);
+        draw::text_t(g, F::UiBold, t!("editor.help.title"), r.x + 52.0, r.y + 33.0, 16.0, 0.2, WHITE, Align::Left);
+        draw::text_t(g, F::Ui, t!("editor.help.sub"), r.x + r.w - 24.0, r.y + 33.0, 13.0, 0.0, TEXT_DIM, Align::Right);
         let cols = 4;
         let cw = (r.w - 48.0) / cols as f32;
         let mut col = 0;
         let mut y = r.y + 70.0;
         let top = y;
-        for (menu, name) in MENUS {
+        for (menu, _) in MENUS {
             let list: Vec<&Command> = self.cmds.iter().filter(|c| c.menu == menu && !c.keys.is_empty()).collect();
             if list.is_empty() {
                 continue;
@@ -558,11 +566,11 @@ impl Studio {
                 y = top;
             }
             let x = r.x + 24.0 + col as f32 * cw;
-            draw::text_t(g, F::UiBold, &name.to_uppercase(), x, y, 12.0, 0.24, acc, Align::Left);
+            draw::text_t(g, F::UiBold, &crate::i18n::upper(menu_label(menu)), x, y, 12.0, 0.24, acc, Align::Left);
             draw_rectangle(x, y + 10.0, cw - 24.0, 1.0, HAIR);
             y += 26.0;
             for c in list {
-                let label = draw::fit(g, F::Ui, c.label, 13.0, 0.0, cw - 150.0);
+                let label = draw::fit(g, F::Ui, c.text(), 13.0, 0.0, cw - 150.0);
                 draw::text_t(g, F::Ui, &label, x, y, 13.0, 0.0, TEXT, Align::Left);
                 kit::keys_text(g, c.keys, x + cw - 30.0, y, TEXT_DIM);
                 y += 22.0;

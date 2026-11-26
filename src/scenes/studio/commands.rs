@@ -24,11 +24,31 @@ pub enum Menu {
     Help,
 }
 
+/// The menus in order, with their names in English (anchors, QA: `TOKI_SHOT_MENU`); the menu
+/// bar shows `menu_label`.
 pub const MENUS: [(Menu, &str); 10] = [(Menu::File, "File"), (Menu::Edit, "Edit"), (Menu::Balls, "Balls"), (Menu::Shape, "Shape"), (Menu::Chart, "Chart"), (Menu::Animate, "Animate"), (Menu::View, "View"), (Menu::Playback, "Playback"), (Menu::Claude, "Claude"), (Menu::Help, "Help")];
+
+/// A menu's title in the player's language.
+pub fn menu_label(m: Menu) -> &'static str {
+    match m {
+        Menu::File => t!("editor.menu.file"),
+        Menu::Edit => t!("editor.menu.edit"),
+        Menu::Balls => t!("editor.menu.balls"),
+        Menu::Shape => t!("editor.menu.shape"),
+        Menu::Chart => t!("editor.menu.chart"),
+        Menu::Animate => t!("editor.menu.animate"),
+        Menu::View => t!("editor.menu.view"),
+        Menu::Playback => t!("editor.menu.playback"),
+        Menu::Claude => "Claude",
+        Menu::Help => t!("editor.menu.help"),
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct Command {
     pub id: &'static str,
+    /// The English label (Claude's command list); menus, the palette and the shortcut sheet
+    /// show `text()`.
     pub label: &'static str,
     pub menu: Menu,
     /// Shortcut ("Ctrl+Shift+Z"); several separated by " / ". Empty = none.
@@ -67,6 +87,16 @@ impl Command {
     pub const fn check(mut self, f: fn(&Studio) -> bool) -> Command {
         self.checked = Some(f);
         self
+    }
+    /// The label in the player's language: `editor.cmd.<id>` (commands without one, like
+    /// Claude's, show their English label).
+    pub fn text(&self) -> &'static str {
+        let key = ["editor.cmd.", self.id].concat();
+        if crate::i18n::table(crate::i18n::Lang::En).contains_key(key.as_str()) {
+            crate::i18n::tr(&key)
+        } else {
+            self.label
+        }
     }
     /// The first shortcut, for menus and tooltips.
     pub fn key_hint(&self) -> &'static str {
@@ -259,6 +289,20 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), cmds.len(), "duplicate command ids");
+    }
+
+    /// Every command (but Claude's, dev machines only) has its label in the language files,
+    /// and the English text is the label in the code.
+    #[test]
+    fn every_command_is_translated() {
+        let en = crate::i18n::table(crate::i18n::Lang::En);
+        for c in all().iter().filter(|c| c.menu != Menu::Claude) {
+            let key = ["editor.cmd.", c.id].concat();
+            match en.get(key.as_str()) {
+                Some(crate::i18n::Entry::Text(s)) => assert_eq!(*s, c.label, "{key}: English differs from the label in the code"),
+                _ => panic!("{key} isn't in lang/editor/en.json"),
+            }
+        }
     }
 
     #[test]
