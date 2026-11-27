@@ -652,5 +652,7 @@
   "menus.title.quit_toki": "Tokiを終了しますか？",
   "menus.title.quit_bye": "また次のドロップで会いましょう。",
   "menus.title.hi": "こんにちは、@{name}",
-  "menus.title.best": "ベスト"
+  "menus.title.best": "ベスト",
+  "menus.results.accuracy": "精度",
+  "menus.results.performance": "パフォーマンス"
 }

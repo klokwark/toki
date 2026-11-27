@@ -1,4 +1,5 @@
-//! Results: score count-up, judgement tiles, stat chips, grade stamp, timeline.
+//! Results: the grade on a tall plate at the left (stamped in after the count-up), score,
+//! accuracy bar and judgements on the right, a performance graph across the bottom.
 
 use std::sync::Arc;
 
@@ -45,6 +46,12 @@ pub struct Results {
     share: crate::share::Share,
     /// RETRY / NEXT handed over the next scene (this one keeps updating under the transition).
     left: bool,
+    /// The performance graph (`performance_curve`).
+    curve: Vec<f32>,
+    /// Judgement columns that have played their tick.
+    judge_ticks: u8,
+    /// The worldwide rank's sting has played.
+    rank_sfx: bool,
 }
 
 /// Only runs where something was judged are saved or sent (an empty run is not a clear).
@@ -94,7 +101,8 @@ pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
         false,
     );
     r.t = 4.0;
-    for f in qa.split(',') {
+    let qa_runs = qa.clone();
+    for f in qa_runs.split(',') {
         match f.trim() {
             "failed" => {
                 (r.d.failed, r.d.grade, r.d.new_best) = (true, "F".into(), false);
@@ -116,6 +124,7 @@ pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
             _ => {}
         }
     }
+    r.curve = performance_curve(&r.d.timeline);
     Box::new(r)
 }
 
@@ -129,7 +138,8 @@ impl Results {
         ctx.preview(&e);
         let (upload, upload_job) = Self::start_upload(ctx, &d, may_upload);
         let share = crate::share::Share::new(ctx);
-        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0, share, left: false }
+        let curve = performance_curve(&d.timeline);
+        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0, share, left: false, curve, judge_ticks: 0, rank_sfx: false }
     }
 
     /// AUTO and NO FAIL runs are never uploaded (MIRROR is fine); failed runs are, unranked.
@@ -239,6 +249,25 @@ impl Scene for Results {
         }
         let k = ease_out_cubic(clamp01((self.t - 0.45) / 1.5)) as f64;
         self.shown = self.d.score as f64 * k;
+        // The score counting up ticks, rising in pitch as it climbs.
+        if self.t > 0.45 && k < 0.999 && self.t < STAMP_T {
+            ctx.sfx.tick(&ctx.audio, k as f32, ctx.time as f64);
+        }
+        // Each judgement column lands with a click, a step higher each.
+        while self.judge_ticks < 4 && self.t > 0.55 + self.judge_ticks as f32 * 0.12 {
+            let i = self.judge_ticks as f32;
+            ctx.sfx.play_ex(&ctx.audio, Sfx::UiToggle, 0.8, -0.3 + i * 0.2, 1.0 + i * 0.09);
+            self.judge_ticks += 1;
+        }
+        // A worldwide rank coming back from the server.
+        if !self.rank_sfx && self.t > STAMP_T {
+            if let Upload::Done(Outcome::Uploaded(r)) = &self.upload {
+                self.rank_sfx = true;
+                if r.rank.is_some() {
+                    ctx.sfx.play_ex(&ctx.audio, Sfx::UiSting, 0.9, 0.0, 1.25);
+                }
+            }
+        }
         // Recorded whooshes: panels sweeping in, then a heavy one whose peak is the grade stamp.
         if self.sfx_step == 0 {
             self.sfx_step = 1;
@@ -257,7 +286,9 @@ impl Scene for Results {
             if self.d.new_best && !self.d.mods.auto {
                 ctx.sfx.play_ex(&ctx.audio, Sfx::WhooshTrailer, 0.6, 0.4, 1.12);
             }
-            let c = vec2(ctx.gfx.vw * 0.75, 430.0);
+            ctx.play(Sfx::UiSelect);
+            // The centre of the grade plate (see `draw`).
+            let c = vec2(90.0 + 215.0, 196.0 + 450.0 * 0.47);
             let gc = super::grade_color(&self.d.grade);
             ctx.fx.burst(c, 60, gc, 1100.0, 0.8, 5.0);
             ctx.fx.stars(c, 14, WHITE, 900.0);
@@ -327,179 +358,235 @@ impl Scene for Results {
         let g = &ctx.gfx;
         let (vw, vh) = (g.vw, g.vh);
         let acc = self.d.entry.accent();
+        let gc = super::grade_color(&self.d.grade);
         let t = self.t;
-        let slide = |delay: f32| (1.0 - ease_out_expo(clamp01((t - delay) / 0.55))) * -420.0;
+        // Everything eases in from the side it sits on, then settles.
+        let ease = |delay: f32| ease_out_expo(clamp01((t - delay) / 0.6));
         let fade = |delay: f32| clamp01((t - delay) / 0.3);
-        let panel = super::shell::PLATE;
         let x0 = 90.0;
-        let colw = vw * 0.5 - 80.0;
+        let (gx, gy, gw, gh) = (x0, 196.0, 430.0, 450.0);
+        let rx = gx + gw + 70.0;
+        let rw = vw - x0 - rx;
 
-        // ---- header
+        // ---- song strip (top)
         {
-            let x = x0 + slide(0.0);
-            let y = 72.0;
+            let k = ease(0.0);
+            let x = x0 - (1.0 - k) * 300.0;
+            let y = 70.0;
             if let Some(c) = &cover {
-                draw_rectangle(x - 4.0, y - 4.0, 108.0, 108.0, WHITE);
-                draw_texture_ex(c, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(100.0, 100.0)), ..Default::default() });
+                draw_texture_ex(c, x, y, alpha(WHITE, k), DrawTextureParams { dest_size: Some(vec2(76.0, 76.0)), ..Default::default() });
             }
-            let title = draw::fit(g, F::Light, &self.d.entry.meta.title, 56.0, 0.0, colw - 140.0);
-            draw::text_t(g, F::Light, &title, x + 128.0, y + 30.0, 56.0, 0.0, WHITE, Align::Left);
-            draw::text_t(g, F::UiBold, &crate::i18n::upper(&self.d.entry.meta.artist), x + 130.0, y + 68.0, 18.0, 0.18, TEXT_DIM, Align::Left);
             let label = if self.d.tutorial { t!("menus.title.tutorial").to_string() } else { self.d.diff.name().to_string() };
-            let pw = draw::measure(g, F::HeroB, &label, 18.0, 0.04) + 32.0;
-            draw::poly(&super::shell::slant(Rect::new(x + 130.0, y + 84.0, pw, 28.0), 8.0), self.d.diff.color());
-            draw::text_t(g, F::HeroB, &label, x + 130.0 + pw / 2.0 + 4.0, y + 98.0, 18.0, 0.04, BG0, Align::Center);
+            let pw = draw::measure(g, F::HeroB, &label, 16.0, 0.06) + 30.0;
+            draw::poly(&super::shell::slant(Rect::new(x + 98.0, y + 2.0, pw, 26.0), 8.0), alpha(self.d.diff.color(), k));
+            draw::text_t(g, F::HeroB, &label, x + 98.0 + pw / 2.0 + 3.0, y + 15.0, 16.0, 0.06, alpha(BG0, k), Align::Center);
+            let mut mx = x + 98.0 + pw + 14.0;
+            for m in self.mod_labels() {
+                let w = draw::measure(g, F::UiBold, &m, 13.0, 0.2) + 22.0;
+                let pts = super::shell::slant(Rect::new(mx, y + 2.0, w, 26.0), 8.0);
+                draw::outline(&pts, 1.5, alpha(AMBER, 0.8 * k), true);
+                draw::text_t(g, F::UiBold, &m, mx + w / 2.0 + 2.0, y + 15.0, 13.0, 0.2, alpha(AMBER, k), Align::Center);
+                mx += w + 8.0;
+            }
+            let title = draw::fit(g, F::Light, &self.d.entry.meta.title, 40.0, 0.0, vw * 0.55);
+            draw::text_t(g, F::Light, &title, x + 98.0, y + 54.0, 40.0, 0.0, alpha(WHITE, k), Align::Left);
+            let tw = draw::measure(g, F::Light, &title, 40.0, 0.0);
+            draw::text_t(g, F::UiBold, &crate::i18n::upper(&self.d.entry.meta.artist), x + 98.0 + tw + 18.0, y + 58.0, 16.0, 0.2, alpha(TEXT_DIM, k), Align::Left);
         }
 
-        // ---- score block
-        let sy = 236.0;
+        // ---- grade plate (left): the letter, the verdict under it, the online rank below
         {
-            let x = x0 + slide(0.12);
-            let r = Rect::new(x, sy, colw, 190.0);
-            plate(r, 1.0, acc);
-            draw::text_t(g, F::UiBold, t!("menus.results.score"), r.x + 40.0, r.y + 40.0, 18.0, 0.42, TEXT_DIM, Align::Left);
-            let st = format!("{}", self.shown.round() as u64);
-            draw::text_t(g, F::Light, &st, r.x + 40.0, r.y + 110.0, 112.0, 0.0, WHITE, Align::Left);
+            let k = ease(0.08);
+            let r = Rect::new(gx - (1.0 - k) * 520.0, gy, gw, gh);
+            let pts = super::shell::slant(r, 40.0);
+            draw::poly(&pts.map(|p| p + vec2(8.0, 14.0)), alpha(BLACK, 0.3 * k));
+            draw::poly(&pts, alpha(super::shell::PLATE, super::shell::PLATE.a * k));
+            let stamped = clamp01((t - STAMP_T) / 0.28);
+            // The plate floods with the grade's colour from the bottom once it lands.
+            if stamped > 0.0 {
+                let fill = ease_out_cubic(clamp01((t - STAMP_T) / 0.6));
+                let top = r.y + r.h * (1.0 - 0.62 * fill);
+                draw::quad(
+                    [vec2(r.x + 40.0 * (top - r.y) / r.h, top), vec2(r.x + r.w, top), vec2(r.x + r.w - 40.0, r.y + r.h), vec2(r.x, r.y + r.h)].map(|p| p),
+                    [alpha(gc, 0.0), alpha(gc, 0.0), alpha(gc, 0.34 * k), alpha(gc, 0.34 * k)],
+                );
+            }
+            draw::outline(&pts, 1.5, alpha(if stamped > 0.0 { gc } else { WHITE }, (0.12 + 0.5 * stamped) * k), true);
+            // Corner ticks.
+            for (i, c) in [vec2(r.x + 52.0, r.y + 18.0), vec2(r.x + r.w - 30.0, r.y + 18.0)].iter().enumerate() {
+                let sgn = if i == 0 { 1.0 } else { -1.0 };
+                draw_line(c.x, c.y, c.x + 18.0 * sgn, c.y, 2.0, alpha(WHITE, 0.4 * k));
+                draw_line(c.x, c.y, c.x, c.y + 18.0, 2.0, alpha(WHITE, 0.4 * k));
+            }
+            draw::text_t(g, F::UiBold, t!("menus.results.rank"), r.x + 52.0, r.y + 54.0, 14.0, 0.5, alpha(TEXT_DIM, k), Align::Left);
+            let gcen = vec2(r.x + r.w / 2.0, r.y + r.h * 0.47);
+            if stamped > 0.0 {
+                let s = lerp(1.9, 1.0, ease_out_back(stamped));
+                g.additive(true);
+                draw::glow_raw(g, gcen, 260.0, alpha(gc, 0.2 * stamped));
+                g.additive(false);
+                draw::grade(g, &self.d.grade, gcen, 230.0 * s, stamped);
+                // The verdict bar along the plate's foot.
+                let summary = self.summary();
+                let bar = Rect::new(r.x - 10.0, r.y + r.h - 74.0, r.w * ease_out_expo(clamp01((t - STAMP_T - 0.1) / 0.4)), 52.0);
+                draw::poly(&super::shell::slant(bar, 14.0), if self.d.failed { CORAL } else { gc });
+                if bar.w > r.w * 0.6 {
+                    let sz = (24.0 * (r.w - 60.0) / draw::measure(g, F::UiBold, summary, 24.0, 0.3)).min(24.0);
+                    draw::text_t(g, F::UiBold, summary, r.x + r.w / 2.0, bar.y + 26.0, sz, 0.3, BG0, Align::Center);
+                }
+            } else {
+                // Before the stamp: a slow pulse where the letter will land.
+                let p = 0.5 + 0.5 * (t * 9.0).sin();
+                draw::ring(gcen, 90.0 + 10.0 * p, 2.0, alpha(WHITE, 0.15 * k), 64);
+            }
+            self.draw_upload(g, r.x + r.w / 2.0, r.y + r.h + 48.0, fade(STAMP_T));
+        }
+
+        // ---- score (right column)
+        {
+            let k = ease(0.14);
+            let x = rx + (1.0 - k) * 400.0;
+            draw::text_t(g, F::UiBold, t!("menus.results.score"), x, gy + 14.0, 16.0, 0.5, alpha(TEXT_DIM, k), Align::Left);
+            let st = thousands(self.shown.round() as u64);
+            draw::text_t(g, F::Light, &st, x - 6.0, gy + 98.0, 136.0, 0.0, alpha(WHITE, k), Align::Left);
             let prev = self.d.prev_best.as_ref().map(|b| b.score);
-            let line = match prev {
-                Some(p) if self.d.score > p => format!("{}  {}   +{}", t!("menus.select.best"), p, self.d.score - p),
-                Some(p) => format!("{}  {}", t!("menus.select.best"), p),
-                None => t!("menus.results.first_clear").to_string(),
+            let (line, col) = match prev {
+                Some(p) if self.d.score > p => (format!("{}  {}   +{}", t!("menus.select.best"), thousands(p), thousands(self.d.score - p)), MINT),
+                Some(p) => (format!("{}  {}", t!("menus.select.best"), thousands(p)), TEXT_DIM),
+                None => (t!("menus.results.first_clear").to_string(), TEXT_DIM),
             };
-            draw::text_t(g, F::UiBold, &line, r.x + 42.0, r.y + 166.0, 18.0, 0.12, alpha(TEXT, 0.85), Align::Left);
+            draw::text_t(g, F::UiBold, &line, x, gy + 178.0, 17.0, 0.14, alpha(col, k * fade(1.9)), Align::Left);
             let online_best = matches!(&self.upload, Upload::Done(Outcome::Uploaded(r)) if r.new_best);
             if (self.d.new_best || online_best) && !self.d.mods.auto && t > STAMP_T {
-                let k = ease_out_back(clamp01((t - STAMP_T) / 0.3));
-                let tw = (draw::measure(g, F::Hero, t!("menus.results.new_best"), 30.0, 0.02) + 50.0).max(200.0);
-                let tag = Rect::new(r.x + r.w - 30.0 - tw, r.y - 22.0, tw * k, 52.0);
-                draw::poly(&super::shell::slant(tag, 14.0), FUCHSIA);
-                if k > 0.6 {
-                    draw::text_t(g, F::Hero, t!("menus.results.new_best"), tag.x + tag.w / 2.0 + 6.0, tag.y + 26.0, 30.0, 0.02, WHITE, Align::Center);
+                let kk = ease_out_back(clamp01((t - STAMP_T - 0.15) / 0.3));
+                let tw = draw::measure(g, F::Hero, t!("menus.results.new_best"), 26.0, 0.02) + 44.0;
+                let tag = Rect::new(rx + rw - tw, gy - 4.0, tw * kk, 46.0);
+                draw::poly(&super::shell::slant(tag, 12.0), FUCHSIA);
+                if kk > 0.6 {
+                    draw::text_t(g, F::Hero, t!("menus.results.new_best"), tag.x + tag.w / 2.0 + 4.0, tag.y + 23.0, 26.0, 0.02, WHITE, Align::Center);
                 }
             }
         }
 
-        // ---- judgement tiles
-        let ty = sy + 216.0;
-        let rows = [(Judge::Perfect, self.d.counts[0]), (Judge::Great, self.d.counts[1]), (Judge::Good, self.d.counts[2]), (Judge::Miss, self.d.counts[3])];
-        let tw = (colw - 3.0 * 16.0) / 4.0;
-        for (i, (j, n)) in rows.iter().enumerate() {
-            let d = 0.3 + i as f32 * 0.08;
-            let k = fade(d);
-            let x = x0 + i as f32 * (tw + 16.0) + slide(d) * 0.3;
-            let r = Rect::new(x, ty + (1.0 - k) * 30.0, tw, 132.0);
-            let c = match j {
-                Judge::Perfect => hex(0xff8fe6),
-                Judge::Great => hex(0x5ab8ff),
-                Judge::Good => hex(0x7ee36a),
-                Judge::Miss => hex(0xff4d6a),
-            };
-            plate(r, k, c);
-            draw::text_t(g, F::UiBold, j.label(), r.x + r.w / 2.0, r.y + 36.0, 18.0, 0.3, alpha(brighten(c, 0.3), k), Align::Center);
-            let count = ((*n as f32) * ease_out_cubic(clamp01((t - d - 0.2) / 0.8))).round() as u32;
-            draw::text_t(g, F::Light, &count.to_string(), r.x + r.w / 2.0, r.y + 88.0, 58.0, 0.0, alpha(WHITE, k), Align::Center);
-        }
-
-        // ---- stat chips
-        let cy = ty + 160.0;
+        // ---- accuracy: a long bar, the value riding at its end
+        let ay = gy + 236.0;
         {
-            let k = fade(0.7);
-            // Accuracy ring.
-            let rc = vec2(x0 + 70.0, cy + 70.0);
-            let acc_k = self.d.accuracy * ease_out_cubic(clamp01((t - 0.7) / 1.0));
-            draw::arc(rc, 56.0, 12.0, 0.0, std::f32::consts::TAU, alpha(WHITE, 0.08 * k), 64);
-            draw::arc(rc, 56.0, 12.0, -std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * acc_k, alpha(acc, k), 64);
-            draw::text_t(g, F::Light, &format!("{:.1}", acc_k * 100.0), rc.x, rc.y - 4.0, 34.0, 0.0, alpha(WHITE, k), Align::Center);
-            // Inside the ring: shrink a long word rather than cross it.
-            let al = t!("menus.results.acc_pct");
-            let asz = (12.0 * 80.0 / draw::measure(g, F::UiBold, al, 12.0, 0.3)).min(12.0);
-            draw::text_t(g, F::UiBold, al, rc.x, rc.y + 24.0, asz, 0.3, alpha(TEXT_DIM, k), Align::Center);
-            let e = &self.d.extra;
-            let mut chips: Vec<(&str, String)> = vec![(t!("menus.results.max_combo"), self.d.max_combo.to_string()), ("SMASH", self.d.smashes.to_string())];
-            if e.chain_total > 0 {
-                chips.push(("CHAINS", format!("{}/{}", e.chain_hit, e.chain_total)));
+            let k = ease(0.3);
+            let x = rx + (1.0 - k) * 400.0;
+            let a = self.d.accuracy * ease_out_cubic(clamp01((t - 0.6) / 1.2));
+            draw::text_t(g, F::UiBold, t!("menus.results.accuracy"), x, ay, 16.0, 0.5, alpha(TEXT_DIM, k), Align::Left);
+            draw::text_t(g, F::Light, &format!("{:.2}%", a * 100.0), x + rw, ay - 6.0, 44.0, 0.0, alpha(WHITE, k), Align::Right);
+            let bar = Rect::new(x, ay + 28.0, rw, 10.0);
+            draw::poly(&super::shell::slant(bar, 4.0), alpha(WHITE, 0.08 * k));
+            draw::poly(&super::shell::slant(Rect::new(bar.x, bar.y, bar.w * a, bar.h), 4.0), alpha(acc, k));
+            // Where the grades start.
+            for (cut, l) in [(0.8, "B"), (0.9, "A"), (0.95, "S")] {
+                let px = bar.x + bar.w * cut;
+                draw_line(px, bar.y - 6.0, px, bar.y + bar.h + 6.0, 1.5, alpha(WHITE, 0.35 * k));
+                draw::text_t(g, F::UiBold, l, px, bar.y + bar.h + 20.0, 12.0, 0.1, alpha(TEXT_DIM, 0.8 * k), Align::Center);
             }
-            if e.dodge_total > 0 {
-                chips.push((t!("menus.results.dodges"), format!("{}/{}", e.dodge_ok, e.dodge_total)));
-            }
-            if e.slide_total > 0 {
-                chips.push(("SLIDES", format!("{}/{}", e.slide_ok, e.slide_total)));
-            }
-            let mut x = x0 + 160.0;
-            let mut y = cy + 10.0;
-            for (label, val) in chips {
-                let w = 150.0;
-                if x + w > x0 + colw + 4.0 {
-                    x = x0 + 160.0;
-                    y += 70.0;
+        }
+
+        // ---- judgements: one stacked bar, the four counts under it
+        let jy = ay + 104.0;
+        {
+            let k = ease(0.42);
+            let x = rx + (1.0 - k) * 400.0;
+            let total = self.d.counts.iter().sum::<u32>().max(1) as f32;
+            let grow = ease_out_cubic(clamp01((t - 0.7) / 1.0));
+            let mut bx = x;
+            for (i, n) in self.d.counts.iter().enumerate() {
+                let w = rw * (*n as f32 / total) * grow;
+                if w > 0.5 {
+                    draw_rectangle(bx, jy, (w - 3.0).max(1.0), 16.0, alpha(judge_color(i), k));
                 }
-                let r = Rect::new(x, y, w, 58.0);
-                plate(r, k, alpha(WHITE, 0.25));
-                let label = draw::fit(g, F::UiBold, label, 12.0, 0.26, w - 20.0);
-                draw::text_t(g, F::UiBold, &label, r.x + 14.0, r.y + 18.0, 12.0, 0.26, alpha(TEXT_DIM, k), Align::Left);
-                draw::text_t(g, F::Light, &val, r.x + 16.0, r.y + 40.0, 28.0, 0.0, alpha(WHITE, k), Align::Left);
-                x += w + 12.0;
+                bx += w;
+            }
+            let cw = rw / 4.0;
+            let judges = [Judge::Perfect, Judge::Great, Judge::Good, Judge::Miss];
+            for (i, j) in judges.iter().enumerate() {
+                let d = 0.55 + i as f32 * 0.12;
+                let kk = fade(d) * k;
+                let cx = x + cw * i as f32;
+                let c = judge_color(i);
+                draw_rectangle(cx, jy + 36.0, 3.0, 64.0, alpha(c, kk));
+                draw::text_t(g, F::UiBold, j.label(), cx + 16.0, jy + 50.0, 14.0, 0.36, alpha(brighten(c, 0.25), kk), Align::Left);
+                let count = ((self.d.counts[i] as f32) * ease_out_cubic(clamp01((t - d) / 0.9))).round() as u32;
+                draw::text_t(g, F::Light, &count.to_string(), cx + 14.0, jy + 86.0, 48.0, 0.0, alpha(WHITE, kk), Align::Left);
             }
         }
 
-        // ---- grade stamp (right)
-        let gc = super::grade_color(&self.d.grade);
-        let gcen = vec2(vw * 0.75, 430.0);
-        if t > STAMP_T - 0.05 {
-            let k = clamp01((t - STAMP_T) / 0.28);
-            let s = lerp(2.2, 1.0, ease_out_cubic(k));
-            let a = k;
-            // Ribbon above.
-            let summary = if self.d.failed {
-                t!("menus.results.failed")
-            } else if self.d.full_combo && self.d.counts[1] == 0 && self.d.counts[2] == 0 {
-                t!("menus.results.all_perfect")
-            } else if self.d.full_combo {
-                t!("menus.full_combo")
-            } else if self.d.tutorial {
-                t!("menus.results.tutorial_clear")
-            } else {
-                t!("menus.results.track_clear")
-            };
-            let rw = draw::measure(g, F::Hero, summary, 34.0, 0.06) + 70.0;
-            let rr = Rect::new(gcen.x - rw / 2.0, 140.0, rw, 56.0);
-            draw::poly(&super::shell::slant(rr, 16.0), alpha(if self.d.failed { CORAL } else { gc }, a));
-            draw::text_t(g, F::UiBold, summary, gcen.x + 4.0, rr.y + 28.0, 26.0, 0.3, alpha(BG0, a), Align::Center);
-            // Tick ring.
-            for i in 0..60 {
-                let ang = i as f32 / 60.0 * std::f32::consts::TAU + ctx.time * 0.15;
-                let d = vec2(ang.cos(), ang.sin());
-                let (r0, r1) = if i % 5 == 0 { (190.0, 222.0) } else { (200.0, 214.0) };
-                draw_line(gcen.x + d.x * r0, gcen.y + d.y * r0, gcen.x + d.x * r1, gcen.y + d.y * r1, if i % 5 == 0 { 3.0 } else { 1.5 }, alpha(if i % 5 == 0 { WHITE } else { gc }, 0.7 * a));
-            }
-            draw::ring(gcen, 176.0, 3.0, alpha(gc, 0.55 * a), 96);
-            g.additive(true);
-            draw::glow_raw(g, gcen, 300.0, alpha(gc, 0.22 * a));
-            g.additive(false);
-            draw::grade(g, &self.d.grade, vec2(gcen.x - 8.0, gcen.y - 6.0), 250.0 * s * 0.72, a);
-            draw::text_t(g, F::UiBold, t!("menus.results.rank"), gcen.x, gcen.y + 262.0, 18.0, 0.7, alpha(TEXT, a), Align::Center);
-            self.draw_upload(g, gcen.x, gcen.y + 318.0, a);
-        }
-
-        // ---- timeline (full width under the stats)
-        let tl = Rect::new(x0, vh - 250.0, vw - x0 * 2.0, 110.0);
+        // ---- the rest, as one quiet line
+        let ey = jy + 150.0;
         {
             let k = fade(0.9);
-            plate(tl, k, acc);
-            draw::text_t(g, F::UiBold, t!("menus.results.timeline"), tl.x + 20.0, tl.y - 18.0, 14.0, 0.34, alpha(TEXT_DIM, k), Align::Left);
-            let reveal = clamp01((t - 0.9) / 1.1);
-            for (x, j) in &self.d.timeline {
-                if *x > reveal {
-                    continue;
+            let e = &self.d.extra;
+            let mut chips: Vec<(String, String)> = vec![(t!("menus.results.max_combo").into(), self.d.max_combo.to_string()), ("SMASH".into(), self.d.smashes.to_string())];
+            if e.chain_total > 0 {
+                chips.push(("CHAINS".into(), format!("{}/{}", e.chain_hit, e.chain_total)));
+            }
+            if e.dodge_total > 0 {
+                chips.push((t!("menus.results.dodges").into(), format!("{}/{}", e.dodge_ok, e.dodge_total)));
+            }
+            if e.slide_total > 0 {
+                chips.push(("SLIDES".into(), format!("{}/{}", e.slide_ok, e.slide_total)));
+            }
+            let cw = rw / chips.len().max(1) as f32;
+            for (i, (label, val)) in chips.iter().enumerate() {
+                let x = rx + cw * i as f32;
+                if i > 0 {
+                    draw_line(x - 14.0, ey - 4.0, x - 14.0, ey + 40.0, 1.0, alpha(LINE, 0.8 * k));
                 }
-                let (yy, c, h) = match j {
-                    Judge::Perfect => (0.3, hex(0xff8fe6), 26.0),
-                    Judge::Great => (0.5, hex(0x5ab8ff), 22.0),
-                    Judge::Good => (0.68, hex(0x7ee36a), 18.0),
-                    Judge::Miss => (0.86, CORAL, 26.0),
+                let label = draw::fit(g, F::UiBold, label, 12.0, 0.3, cw - 24.0);
+                draw::text_t(g, F::UiBold, &label, x, ey + 4.0, 12.0, 0.3, alpha(TEXT_DIM, k), Align::Left);
+                draw::text_t(g, F::Light, val, x, ey + 30.0, 30.0, 0.0, alpha(WHITE, k), Align::Left);
+            }
+        }
+
+        // ---- performance graph (full width): how well each stretch of the song went
+        {
+            let k = fade(0.95);
+            let r = Rect::new(x0, (vh - 300.0).max(ey + 76.0), vw - x0 * 2.0, 150.0);
+            draw::text_t(g, F::UiBold, t!("menus.results.performance"), r.x, r.y - 16.0, 14.0, 0.4, alpha(TEXT_DIM, k), Align::Left);
+            draw::poly(&super::shell::slant(r, 18.0), alpha(super::shell::PLATE, super::shell::PLATE.a * 0.8 * k));
+            for f in [0.25, 0.5, 0.75] {
+                let y = r.y + r.h * f;
+                draw_line(r.x + 18.0, y, r.x + r.w - 4.0, y, 1.0, alpha(WHITE, 0.05 * k));
+            }
+            let reveal = clamp01((t - 0.95) / 1.15);
+            let n = self.curve.len();
+            if n > 1 {
+                let pad = 24.0;
+                let pt = |i: usize| -> Vec2 {
+                    // Zoom on the range that matters: 40% and below sits on the floor.
+                    let v = clamp01((self.curve[i] - 0.4) / 0.6);
+                    vec2(r.x + pad + (r.w - pad * 2.0) * i as f32 / (STEPS - 1) as f32, r.y + r.h - 12.0 - (r.h - 30.0) * v)
                 };
-                let px = tl.x + 16.0 + x * (tl.w - 32.0);
-                draw_rectangle(px - 1.0, tl.y + tl.h * yy - h / 2.0, 2.5, h, alpha(c, 0.85 * k));
+                let last = (((STEPS - 1) as f32 * reveal) as usize).min(n - 1);
+                for i in 0..last {
+                    let (a, b) = (pt(i), pt(i + 1));
+                    let base = r.y + r.h - 6.0;
+                    draw::quad([a, b, vec2(b.x, base), vec2(a.x, base)], [alpha(acc, 0.32 * k), alpha(acc, 0.32 * k), alpha(acc, 0.0), alpha(acc, 0.0)]);
+                    draw_line(a.x, a.y, b.x, b.y, 3.0, alpha(brighten(acc, 0.3), k));
+                }
+                if last < n - 1 && reveal > 0.0 {
+                    let p = pt(last);
+                    draw_circle(p.x, p.y, 5.0, WHITE);
+                }
+                // Misses: red marks along the foot.
+                for (x, j) in &self.d.timeline {
+                    if matches!(j, Judge::Miss) && *x <= reveal {
+                        let px = r.x + pad + (r.w - pad * 2.0) * x;
+                        draw_rectangle(px - 1.5, r.y + r.h - 22.0, 3.0, 14.0, alpha(CORAL, k));
+                    }
+                }
+                // A failed run stops where the player went down.
+                if self.d.failed {
+                    if let Some((x, _)) = self.d.timeline.last() {
+                        let px = r.x + pad + (r.w - pad * 2.0) * x;
+                        draw_line(px, r.y + 8.0, px, r.y + r.h - 8.0, 2.0, alpha(CORAL, k * fade(2.1)));
+                    }
+                }
             }
         }
 
@@ -507,31 +594,98 @@ impl Scene for Results {
         if ui::next_button(&mut ctx.ui, &ctx.gfx, t!("menus.results.next"), acc) {
             self.next_clicked = true;
         }
-        // RETRY and the share button sit left of NEXT, however long its word is.
-        let next_x = vw - 40.0 - (draw::measure(&ctx.gfx, F::Hero, t!("menus.results.next"), 34.0, 0.02) + 84.0);
-        let retry_x = next_x - 266.0;
-        let sx = if self.d.tutorial { next_x - 326.0 } else { retry_x - 274.0 };
+        let next_x = vw - 44.0 - (draw::measure(&ctx.gfx, F::Hero, t!("menus.results.next"), 30.0, 0.1) + 120.0);
+        let by = vh - 90.0;
+        let retry_x = next_x - 220.0;
+        let sx = if self.d.tutorial { next_x - 330.0 } else { retry_x - 320.0 };
         if !crate::testbuild::ACTIVE {
-            self.share.draw(ctx, Rect::new(sx, vh - 82.0, 250.0, 52.0));
+            self.share.draw(ctx, Rect::new(sx, by, 300.0, 52.0));
         }
-        let g = &ctx.gfx;
         if !self.d.tutorial {
-            let rr = Rect::new(retry_x, vh - 82.0, 190.0, 52.0);
-            let over = rr.contains(ctx.ui.mouse);
-            let pts = super::shell::slant(rr, 16.0);
-            draw::poly(&pts, super::shell::PLATE);
-            draw::outline(&pts, 1.5, alpha(WHITE, if over { 0.8 } else { 0.25 }), true);
-            let col = if over { WHITE } else { TEXT_DIM };
-            draw::keycap(g, rr.x + 26.0, rr.y + 26.0, "R", 14.0, col);
-            let size = (24.0 * (rr.w - 70.0) / draw::measure(g, F::UiBold, t!("menus.retry"), 24.0, 0.14)).min(24.0);
-            draw::text_t(g, F::UiBold, t!("menus.retry"), rr.x + rr.w / 2.0 + 22.0, rr.y + 26.0, size, 0.14, col, Align::Center);
-            if over && ctx.ui.pressed && !ctx.ui.consumed {
+            if ctx.ui.plate_chip(&ctx.gfx, "res_retry", Rect::new(retry_x, by, 196.0, 52.0), t!("menus.retry"), false, acc) {
                 self.retry = true;
-                ctx.ui.consumed = true;
             }
         } else {
-            draw::text_t(g, F::UiSemi, t!("menus.results.tut_keys"), vw / 2.0, vh - 40.0, 16.0, 0.16, TEXT_DIM, Align::Center);
+            draw::text_t(&ctx.gfx, F::UiSemi, t!("menus.results.tut_keys"), vw / 2.0, vh - 40.0, 16.0, 0.16, TEXT_DIM, Align::Center);
         }
+    }
+}
+
+/// PERFECT / GREAT / GOOD / MISS colours.
+fn judge_color(i: usize) -> Color {
+    [hex(0xff8fe6), hex(0x5ab8ff), hex(0x7ee36a), hex(0xff4d6a)][i.min(3)]
+}
+
+/// Steps across the whole song in the performance graph.
+const STEPS: usize = 140;
+
+/// How well each stretch of the song went (0..1 per step), for the performance graph (shorter
+/// than `STEPS` when the run failed part-way).
+fn performance_curve(timeline: &[(f32, Judge)]) -> Vec<f32> {
+    const WIN: f32 = 0.035;
+    let mut out = Vec::with_capacity(STEPS);
+    let mut prev = 1.0;
+    for i in 0..STEPS {
+        let x = i as f32 / (STEPS - 1) as f32;
+        let (mut sum, mut w) = (0.0, 0.0);
+        for (tx, j) in timeline {
+            let d = (tx - x).abs();
+            if d < WIN {
+                let wt = 1.0 - d / WIN;
+                let v = match j {
+                    Judge::Perfect => 1.0,
+                    Judge::Great => 0.75,
+                    Judge::Good => 0.45,
+                    Judge::Miss => 0.0,
+                };
+                sum += v * wt;
+                w += wt;
+            }
+        }
+        let v = if w > 0.0 { sum / w } else { prev };
+        out.push(v);
+        prev = v;
+    }
+    // Past the last note of a failed run there is nothing to draw.
+    if let Some((end, _)) = timeline.last() {
+        let keep = ((end * (STEPS - 1) as f32).ceil() as usize + 1).min(STEPS);
+        out.truncate(keep.max(2));
+    }
+    out
+}
+
+impl Results {
+    /// TRACK CLEAR / FULL COMBO / ALL PERFECT / FAILED / TUTORIAL CLEAR.
+    fn summary(&self) -> &'static str {
+        if self.d.failed {
+            t!("menus.results.failed")
+        } else if self.d.full_combo && self.d.counts[1] == 0 && self.d.counts[2] == 0 {
+            t!("menus.results.all_perfect")
+        } else if self.d.full_combo {
+            t!("menus.full_combo")
+        } else if self.d.tutorial {
+            t!("menus.results.tutorial_clear")
+        } else {
+            t!("menus.results.track_clear")
+        }
+    }
+
+    /// The mods this run had on, as chips next to the difficulty.
+    fn mod_labels(&self) -> Vec<String> {
+        let m = &self.d.mods;
+        let mut v = Vec::new();
+        if m.auto {
+            v.push(t!("menus.mods.auto").to_string());
+        }
+        if m.practice > 0 {
+            v.push(t!("menus.mods.practice_pct", p = m.practice).to_string());
+        } else if m.no_fail {
+            v.push(t!("menus.mods.no_fail").to_string());
+        }
+        if m.mirror {
+            v.push(t!("menus.mods.mirror").to_string());
+        }
+        v
     }
 }
 

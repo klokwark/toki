@@ -661,5 +661,7 @@
   "menus.title.quit_toki": "QUITTER TOKI ?",
   "menus.title.quit_bye": "Rendez-vous au prochain drop.",
   "menus.title.hi": "SALUT, @{name}",
-  "menus.title.best": "RECORD"
+  "menus.title.best": "RECORD",
+  "menus.results.accuracy": "PRÉCISION",
+  "menus.results.performance": "PERFORMANCE"
 }

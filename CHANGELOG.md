@@ -2,6 +2,15 @@
 
 Every version up to 1.0 is codename **Zarya** (заря, "dawn").
 
+## Unreleased
+
+- **New results screen:** the grade on a tall plate at the left (it floods with the grade's
+  colour when it lands), the score, an accuracy bar with the B / A / S marks and one judgement
+  bar on the right, the run's mods next to the difficulty, and a performance graph across the
+  song (misses marked, a failed run stops where it ended).
+- **Results have sound again:** whooshes as it slides in, ticks while the score counts up, a
+  click per judgement, the grade's impact, and a sting when the worldwide rank comes back.
+
 ## 0.4.2 "Zarya"
 
 - **MORE opens a menu on the right** (Settings, Tutorial, Credits, Quit) instead of swapping the

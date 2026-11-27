@@ -679,5 +679,7 @@
   "menus.title.quit_toki": "WYJŚĆ Z TOKI?",
   "menus.title.quit_bye": "Do zobaczenia przy następnym dropie.",
   "menus.title.hi": "CZEŚĆ, @{name}",
-  "menus.title.best": "REKORD"
+  "menus.title.best": "REKORD",
+  "menus.results.accuracy": "CELNOŚĆ",
+  "menus.results.performance": "PRZEBIEG"
 }

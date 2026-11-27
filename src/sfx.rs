@@ -101,6 +101,11 @@ pub fn silenced(s: Sfx) -> bool {
             | Sfx::UiSwipe
             | Sfx::UiSting
             | Sfx::UiNotify
+            // The results screen's recorded whooshes (sweep in, grade stamp, new best).
+            | Sfx::WhooshQuick
+            | Sfx::WhooshLight
+            | Sfx::WhooshImpact
+            | Sfx::WhooshTrailer
     )
 }
 

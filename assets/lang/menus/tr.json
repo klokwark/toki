@@ -661,5 +661,7 @@
   "menus.title.quit_toki": "TOKI'DEN ÇIKILSIN MI?",
   "menus.title.quit_bye": "Bir sonraki drop'ta görüşürüz.",
   "menus.title.hi": "SELAM, @{name}",
-  "menus.title.best": "REKOR"
+  "menus.title.best": "REKOR",
+  "menus.results.accuracy": "İSABET",
+  "menus.results.performance": "PERFORMANS"
 }

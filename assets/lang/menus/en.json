@@ -661,5 +661,7 @@
   "menus.title.quit_toki": "QUIT TOKI?",
   "menus.title.quit_bye": "See you on the next drop.",
   "menus.title.hi": "HI, @{name}",
-  "menus.title.best": "BEST"
+  "menus.title.best": "BEST",
+  "menus.results.accuracy": "ACCURACY",
+  "menus.results.performance": "PERFORMANCE"
 }

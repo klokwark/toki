@@ -679,5 +679,7 @@
   "menus.title.quit_toki": "ВЫЙТИ ИЗ TOKI?",
   "menus.title.quit_bye": "До встречи на следующем дропе.",
   "menus.title.hi": "ПРИВЕТ, @{name}",
-  "menus.title.best": "РЕКОРД"
+  "menus.title.best": "РЕКОРД",
+  "menus.results.accuracy": "ТОЧНОСТЬ",
+  "menus.results.performance": "ПРОГРЕСС"
 }
