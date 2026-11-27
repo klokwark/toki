@@ -102,6 +102,8 @@ pub struct SettingsScene {
     msg: Option<(String, Color, f32)>,
     /// Hit-sound pack preview throttle.
     preview_t: f32,
+    /// AUDIO → OUTPUT's test sound.
+    sound_test: super::onboarding::SoundTest,
     pad_tutorial: bool,
     apply_offset: bool,
     /// Key capture ended this frame (its click must not also press BACK).
@@ -149,6 +151,8 @@ impl SettingsScene {
         // QA: TOKI_SETTINGS_TAB=8 opens at UPDATES; TOKI_SETTINGS_SEARCH=… types a search.
         let jump = std::env::var("TOKI_SETTINGS_TAB").ok().and_then(|v| v.parse::<usize>().ok()).filter(|t| *t < NSEC);
         let query = std::env::var("TOKI_SETTINGS_SEARCH").unwrap_or_default();
+        // AUDIO → OUTPUT lists the sound devices: look them up now (it can take a moment).
+        crate::audio::device_list(false);
         SettingsScene {
             t: 0.0,
             back: false,
@@ -162,6 +166,7 @@ impl SettingsScene {
             capture: None,
             msg: None,
             preview_t: 0.0,
+            sound_test: Default::default(),
             pad_tutorial: false,
             apply_offset: false,
             capture_ended: false,
@@ -529,6 +534,7 @@ impl Scene for SettingsScene {
         }
         self.t += ctx.dt;
         self.preview_t = (self.preview_t - ctx.dt).max(0.0);
+        self.sound_test.tick(ctx);
         if let Some((_, _, t)) = &mut self.msg {
             *t -= ctx.dt;
             if *t <= 0.0 {

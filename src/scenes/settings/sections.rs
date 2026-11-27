@@ -52,6 +52,10 @@ impl SettingsScene {
             changed |= l.slider(ui_, g, "music", &it(Icon::Music, t!("menus.settings.music"), t!("menus.settings.music_desc"), "volume"), &mut s.music_volume, 0.0, 1.0, 0.05, &pct);
             changed |= l.slider(ui_, g, "sfx", &it(Icon::Wave, t!("menus.settings.sfx"), t!("menus.settings.sfx_desc"), "sfx volume"), &mut s.sfx_volume, 0.0, 1.0, 0.05, &pct);
         }
+        // Which speakers or headphones (desktop; phones play on what the system picks).
+        if !phone {
+            changed |= self.audio_output(ctx, l);
+        }
         if crate::sfx::hit_sounds_available() {
             l.sub(t!("menus.settings.sub_hit_sounds"));
             let (ui_, g, s) = (&mut ctx.ui, &ctx.gfx, &mut ctx.settings);
@@ -98,6 +102,53 @@ impl SettingsScene {
                 s.background_audio = bi as u8;
                 changed = true;
             }
+        }
+        changed
+    }
+
+    /// AUDIO → OUTPUT: the device (the same list as the first-run setup) and a test sound. The
+    /// output moves right away; if the device won't open now it's used from the next start.
+    fn audio_output(&mut self, ctx: &mut Ctx, l: &mut List) -> bool {
+        let mut changed = false;
+        l.sub(t!("core.onboarding.audio.settings_sub"));
+        let (list, default) = crate::audio::device_list(false).unwrap_or_default();
+        let cur = ctx.settings.audio_device.clone();
+        let default_label = match &default {
+            Some(d) => format!("{}  ·  {d}", crate::i18n::upper(t!("core.onboarding.audio.default"))),
+            None => crate::i18n::upper(t!("core.onboarding.audio.default")),
+        };
+        let mut names: Vec<String> = vec![default_label];
+        names.extend(list.iter().cloned());
+        // A saved device that isn't plugged in still shows (it comes back when it is).
+        if !cur.is_empty() && !list.contains(&cur) {
+            names.push(cur.clone());
+        }
+        let opts: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+        let mut idx = if cur.is_empty() { 0 } else { names.iter().skip(1).position(|n| *n == cur).map(|i| i + 1).unwrap_or(0) };
+        let (ui_, g) = (&mut ctx.ui, &ctx.gfx);
+        let row = it(Icon::Headphones, t!("core.onboarding.audio.settings_row"), t!("core.onboarding.audio.settings_desc"), "device speakers headphones output sound card");
+        if l.cycle(ui_, g, "audio_device", &row, &opts, &mut idx) {
+            let name = if idx == 0 { String::new() } else { names[idx].clone() };
+            let shown = crate::i18n::upper(if idx == 0 { t!("core.onboarding.audio.default") } else { name.as_str() });
+            ctx.settings.audio_device = name.clone();
+            changed = true;
+            match ctx.audio.set_device(&name) {
+                Ok(()) => {
+                    self.say(t!("core.onboarding.audio.switched", device = &shown), MINT);
+                    self.sound_test.start();
+                }
+                Err(e) => {
+                    elog!("[settings] output {shown}: {e}");
+                    self.say(t!("core.onboarding.audio.restart", device = &shown), AMBER);
+                }
+            }
+            // Plugged in something new? The next look at the list has it.
+            crate::audio::device_list(true);
+        }
+        let (ui_, g) = (&mut ctx.ui, &ctx.gfx);
+        let test = it(Icon::Speaker, t!("core.onboarding.audio.settings_test"), t!("core.onboarding.audio.settings_test_desc"), "left right stereo check");
+        if l.button(ui_, g, "audio_test", &test, t!("core.onboarding.audio.test_btn"), false, true) {
+            self.sound_test.start();
         }
         changed
     }
