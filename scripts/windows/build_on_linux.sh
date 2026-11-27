@@ -3,6 +3,9 @@
 #
 #   scripts/windows/build_on_linux.sh            -> dist/packages/Toki-Setup-<version>.exe
 #                                                   + Toki-<version>-windows-portable.zip
+#   scripts/windows/build_on_linux.sh --web      -> dist/packages/Toki-Web-Setup.exe (~4 MB; downloads
+#                                                   the latest release from tokigame.com on install,
+#                                                   so it never needs rebuilding for a new version)
 #
 # How: `cargo xwin` cross-compiles a real MSVC Toki.exe (Microsoft's CRT + SDK are downloaded
 # by cargo-xwin on first use), and Inno Setup's compiler runs under Wine. Unsigned (see
@@ -25,6 +28,13 @@ export WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
 ISCC='C:\InnoSetup\ISCC.exe'
 
 cd "$REPO"
+mkdir -p "$OUT"
+if [ "${1:-}" = "--web" ]; then
+  echo "==> Inno Setup (Wine): web installer"
+  xvfb-run -a wine "$ISCC" /Qp "/DOutputDir=$(winepath -w "$OUT")" "$(winepath -w "$REPO/installer/windows/toki-web.iss")"
+  ls -l "$OUT/Toki-Web-Setup.exe"
+  exit 0
+fi
 echo "==> cargo xwin build --profile dist --target $TARGET ${TOKI_FEATURES:+--features $TOKI_FEATURES}"
 cargo xwin build --profile dist --target "$TARGET" ${TOKI_FEATURES:+--features "$TOKI_FEATURES"}
 

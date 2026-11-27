@@ -32,6 +32,22 @@ tokigame.com's updater reads `Toki.exe` from the GitHub release. Before attachin
 `Toki-Setup-*.exe` to the release, make sure the server picks the Windows update by the exact
 name `Toki.exe` and not "the first .exe".
 
+## Small web installers (Windows + macOS)
+
+Tiny installers that always install the **latest release**, so they never need rebuilding:
+they ask tokigame.com (`/api/game/updates`, the same public endpoint the game's updater uses)
+for the newest version, download it, check its SHA-256 and set everything up. Only the
+installer is a browser download, so only the installer gets the SmartScreen / Gatekeeper
+warning; the game it fetches itself opens without one.
+
+| | Build | What it does |
+|---|---|---|
+| `Toki-Web-Setup.exe` (~4 MB) | `scripts/windows/build_on_linux.sh --web` (or `iscc installer\windows\toki-web.iss`) | the styled installer below, in web mode: download page with progress, then the same folder, shortcuts, file types and uninstaller. `/BETA=1` takes the beta channel; silent switches work too |
+| `Toki-Installer-macOS.zip` (~0.6 MB) | `installer/macos/build_app.sh` (Linux or Mac) | "Toki Installer.app": confirms, downloads the DMG, checks it, installs Toki.app into /Applications (or ~/Applications), offers to open it. The logic is `installer/macos/install-toki.sh`, which also runs on its own (`TOKI_CHANNEL=beta` for betas) |
+
+The Mac installer isn't signed either: the first open is right-click → Open, or on macOS 15+
+System Settings → Privacy & Security → Open Anyway.
+
 ## The installer
 
 Source: [`installer/windows/toki.iss`](../installer/windows/toki.iss) (Inno Setup). Artwork:

@@ -35,6 +35,10 @@ for (const m of MSIX) {
       const out = path.join(sc.dir || __dirname, sc.name(s));
       require("fs").mkdirSync(path.dirname(out), { recursive: true });
       await page.screenshot({ path: out, omitBackground: sc.transparent, clip: { x: 0, y: 0, width: sc.w, height: sc.h } });
+      // Smaller installer: quantise the big opaque images when pngquant is installed.
+      if (!sc.transparent) {
+        try { require("child_process").execFileSync("pngquant", ["--quality", "80-95", "--speed", "1", "--strip", "--force", "--output", out, out]); } catch (e) { /* not installed: keep the full PNG */ }
+      }
       console.log("wrote", path.relative(process.cwd(), out));
       await page.close();
     }

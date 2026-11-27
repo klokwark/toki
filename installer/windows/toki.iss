@@ -12,6 +12,9 @@
 ;   NoVCRedist   don't check for / install the Microsoft Visual C++ runtime
 ;   Sign         sign Setup + uninstaller with the sign tool named "toki"
 ;                (iscc "/Stoki=signtool sign ... $f"; package.ps1 sets this up)
+;   WebInstall   build the small web installer instead (toki-web.iss sets this): Setup asks
+;                tokigame.com for the latest release, downloads Toki.exe, checks its SHA-256
+;                and installs it. /BETA=1 on Setup's command line takes the beta channel.
 ;
 ; Install: C:\UnpaidInternGames\Toki by default, per user, no admin prompt. The folder stays
 ; writable by the player, so the game's own self-updater (src/update.rs) keeps working.
@@ -34,22 +37,31 @@
 #define AppURL        "https://tokigame.com"
 #define ExeName       "Toki.exe"
 
-#ifndef SourceExe
-  #define SourceExe AddBackslash(SourcePath) + "..\..\target\dist\toki.exe"
+#ifdef WebInstall
+  ; The game's version is only known at install time (code:LatestVersion).
+  #define AppVersion "latest"
+  #define AppVersionNum "1.0.0.0"
+  #ifndef OutputName
+    #define OutputName "Toki-Web-Setup"
+  #endif
+#else
+  #ifndef SourceExe
+    #define SourceExe AddBackslash(SourcePath) + "..\..\target\dist\toki.exe"
+  #endif
+  #if !FileExists(SourceExe)
+    #error SourceExe not found - build the game first (cargo build --profile dist) or pass /DSourceExe=...
+  #endif
+  #ifndef AppVersion
+    #define AppVersion GetFileProductVersionString(SourceExe)
+  #endif
+  ; Numeric a.b.c.d for Setup's own version resource (from the exe, which build.rs stamps).
+  #define AppVersionNum GetVersionNumbersString(SourceExe)
+  #ifndef OutputName
+    #define OutputName "Toki-Setup-" + AppVersion
+  #endif
 #endif
-#if !FileExists(SourceExe)
-  #error SourceExe not found - build the game first (cargo build --profile dist) or pass /DSourceExe=...
-#endif
-#ifndef AppVersion
-  #define AppVersion GetFileProductVersionString(SourceExe)
-#endif
-; Numeric a.b.c.d for Setup's own version resource (from the exe, which build.rs stamps).
-#define AppVersionNum GetVersionNumbersString(SourceExe)
 #ifndef OutputDir
   #define OutputDir AddBackslash(SourcePath) + "..\..\dist\windows"
-#endif
-#ifndef OutputName
-  #define OutputName "Toki-Setup-" + AppVersion
 #endif
 
 [Setup]
@@ -57,8 +69,13 @@
 ; tells this game apart from every other one in Apps & features.
 AppId={{1FA39B9A-C67D-4A0C-9FAE-4E128E14E715}
 AppName={#AppName}
+#ifdef WebInstall
+AppVersion={code:LatestVersion}
+AppVerName={#AppName}
+#else
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
+#endif
 AppPublisher={#Publisher}
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}
@@ -118,6 +135,7 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 SetupWindowTitle=Toki Setup
 WelcomeLabel1=Welcome to Toki
 WelcomeLabel2=A one-paddle rhythm game. Balls launch from the horizon of a concert stage and land on your paddle exactly on the beat.%n%nThis installs [name/ver] on your PC. It takes a few seconds.
+SelectTasksLabel2=Pick what you'd like, then click Install.
 SelectDirLabel3=Toki goes into this folder. You can play from anywhere you like - the game keeps your scores and settings in your user profile, not here.
 FinishedHeadingLabel=Toki is ready
 FinishedLabel=[name/ver] is installed. Catch the beat!
@@ -132,6 +150,12 @@ PlayNow=Play Toki now
 DirNotWritable=Toki can't be installed into%n%n%1%n%nwithout administrator rights. Pick another folder (for example one inside your user folder), or start Setup again with /ALLUSERS.
 VCRedistStatus=Installing the Microsoft Visual C++ runtime...
 VCRedistFailed=Toki is installed, but the Microsoft Visual C++ runtime it needs couldn't be set up (%1).%n%nIf the game doesn't start, install it from https://aka.ms/vc14/vc_redist.x64.exe
+WebWelcome=A one-paddle rhythm game. Balls launch from the horizon of a concert stage and land on your paddle exactly on the beat.%n%nThis downloads the latest Toki (%1, %2 MB) from tokigame.com and installs it on your PC.
+WebFinished=Toki %1 is installed. Catch the beat!
+WebNoServer=Toki Setup couldn't reach tokigame.com to get the latest version (%1).%n%nCheck your internet connection and run Setup again.
+WebDownloadCaption=Downloading Toki
+WebDownloadDesc=Getting Toki %1 from tokigame.com...
+WebDownloadFailed=Toki couldn't be downloaded (%1).%n%nCheck your internet connection and run Setup again.
 DeleteData=Also delete your Toki scores, settings, playlists and downloaded songs?%n%n(%1)%n%nChoose No to keep them for a later install.
 
 [Tasks]
@@ -147,7 +171,12 @@ Type: files; Name: "{app}\Toki.exe.new"
 Name: "{app}"; Permissions: users-modify; Check: IsAdminInstallMode
 
 [Files]
+#ifdef WebInstall
+; Downloaded into {tmp} before the install starts (see [Code]).
+Source: "{tmp}\Toki.exe"; DestDir: "{app}"; DestName: "{#ExeName}"; Flags: external ignoreversion; ExternalSize: 320000000
+#else
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#ExeName}"; Flags: ignoreversion
+#endif
 #ifdef SongsDir
 Source: "{#SongsDir}\*"; DestDir: "{app}\songs"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
@@ -181,6 +210,180 @@ Type: dirifempty; Name: "{app}"
 [Code]
 const
   VCRedistUrl = 'https://aka.ms/vc14/vc_redist.x64.exe';
+  ServerUrl = 'https://tokigame.com';
+
+#ifdef WebInstall
+{ ---------------------------------------------------------------- web install }
+
+var
+  GameVersion, GameUrl, GameSha: String;
+  GameSize: Int64;
+  DownloadPage: TDownloadWizardPage;
+
+{ The value of "Key" in a flat JSON text, searched from position From on: a string (without
+  escapes, which these values don't have) or a number. '' when missing. }
+function JsonValue(const Json, Key: String; From: Integer): String;
+var
+  S: String;
+  P, Q: Integer;
+begin
+  Result := '';
+  S := Copy(Json, From, Length(Json));
+  P := Pos('"' + Key + '"', S);
+  if P = 0 then
+    Exit;
+  S := Copy(S, P + Length(Key) + 2, Length(S));
+  P := Pos(':', S);
+  if P = 0 then
+    Exit;
+  S := Trim(Copy(S, P + 1, Length(S)));
+  if S = '' then
+    Exit;
+  if S[1] = '"' then
+  begin
+    S := Copy(S, 2, Length(S));
+    Q := Pos('"', S);
+    if Q > 0 then
+      Result := Copy(S, 1, Q - 1);
+    StringChangeEx(Result, '\/', '/', True);
+  end else
+  begin
+    Q := 1;
+    while (Q <= Length(S)) and (S[Q] >= '0') and (S[Q] <= '9') do
+      Q := Q + 1;
+    Result := Copy(S, 1, Q - 1);
+  end;
+end;
+
+{ Ask tokigame.com what the latest Toki is: the same public endpoint the game's own updater
+  uses (src/update.rs). The download must be on tokigame.com and carries its SHA-256. }
+function FetchLatest(var Error: String): Boolean;
+var
+  Api: String;
+  Raw: AnsiString;
+  Json: String;
+  D: Integer;
+begin
+  Result := False;
+  Api := ServerUrl + '/api/game/updates?platform=windows&current=0.0.0';
+  if ExpandConstant('{param:BETA|0}') = '1' then
+    Api := Api + '&channel=beta';
+  try
+    DownloadTemporaryFile(Api, 'toki-latest.json', '', nil);
+  except
+    Error := GetExceptionMessage;
+    Exit;
+  end;
+  if not LoadStringFromFile(ExpandConstant('{tmp}\toki-latest.json'), Raw) then
+  begin
+    Error := 'no answer';
+    Exit;
+  end;
+  Json := String(Raw);
+  GameVersion := JsonValue(Json, 'version', 1);
+  D := Pos('"download"', Json);
+  if D = 0 then
+  begin
+    Error := 'no download in the answer';
+    Exit;
+  end;
+  GameUrl := JsonValue(Json, 'url', D);
+  GameSha := Lowercase(JsonValue(Json, 'sha256', D));
+  GameSize := StrToInt64Def(JsonValue(Json, 'size', D), 0);
+  if (GameVersion = '') or (Length(GameSha) <> 64) or (Copy(GameUrl, 1, 1) <> '/') or (Copy(GameUrl, 1, 2) = '//') then
+  begin
+    Error := 'unexpected answer';
+    Exit;
+  end;
+  GameUrl := ServerUrl + GameUrl;
+  Log(Format('Latest Toki: %s, %s (%d bytes, sha256 %s)', [GameVersion, GameUrl, GameSize, GameSha]));
+  Result := True;
+end;
+
+function LatestVersion(Param: String): String;
+begin
+  Result := GameVersion;
+end;
+
+function InitializeSetup: Boolean;
+var
+  Error: String;
+begin
+  Result := FetchLatest(Error);
+  if not Result then
+    SuppressibleMsgBox(FmtMessage(CustomMessage('WebNoServer'), [Error]), mbCriticalError, MB_OK, IDOK);
+end;
+
+function DownloadedGame: String;
+begin
+  Result := ExpandConstant('{tmp}\Toki.exe');
+end;
+
+{ Downloads Toki.exe with the progress page. True when it's there and its SHA-256 matched. }
+function DownloadGameWithPage: Boolean;
+begin
+  Result := FileExists(DownloadedGame);
+  if Result then
+    Exit;
+  DownloadPage.Clear;
+  DownloadPage.Add(GameUrl, 'Toki.exe', GameSha);
+  DownloadPage.Show;
+  try
+    try
+      DownloadPage.Download;
+      Result := True;
+    except
+      if not DownloadPage.AbortedByUser then
+        SuppressibleMsgBox(FmtMessage(CustomMessage('WebDownloadFailed'), [GetExceptionMessage]), mbCriticalError, MB_OK, IDOK);
+      Result := False;
+    end;
+  finally
+    DownloadPage.Hide;
+  end;
+end;
+
+function OnSilentDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
+begin
+  if ProgressMax > 0 then
+    WizardForm.StatusLabel.Caption := FmtMessage(CustomMessage('WebDownloadDesc'), [GameVersion]) +
+      Format(' %d%%', [Integer(Progress * 100 div ProgressMax)]);
+  Result := True;
+end;
+
+{ Silent installs never click Next, so they download here instead. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if FileExists(DownloadedGame) then
+    Exit;
+  try
+    DownloadTemporaryFile(GameUrl, 'Toki.exe', GameSha, @OnSilentDownloadProgress);
+  except
+    Result := FmtMessage(CustomMessage('WebDownloadFailed'), [GetExceptionMessage]);
+  end;
+end;
+
+procedure InitializeWizard;
+begin
+  WizardForm.WelcomeLabel2.Caption := FmtMessage(CustomMessage('WebWelcome'), [GameVersion, IntToStr(Integer(GameSize div 1048576))]);
+  DownloadPage := CreateDownloadPage(CustomMessage('WebDownloadCaption'), FmtMessage(CustomMessage('WebDownloadDesc'), [GameVersion]), nil);
+  DownloadPage.ShowBaseNameInsteadOfUrl := True;
+end;
+#endif
+
+{ ---------------------------------------------------------------- page tweaks }
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  { No Ready page: the last page before installing says Install, not Next. }
+  if CurPageID = wpSelectTasks then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+#ifdef WebInstall
+  { Setup fills the Finish text in when the page opens, so the version goes in here. }
+  if CurPageID = wpFinished then
+    WizardForm.FinishedLabel.Caption := FmtMessage(CustomMessage('WebFinished'), [GameVersion]);
+#endif
+end;
 
 { ---------------------------------------------------------------- install folder }
 
@@ -217,6 +420,13 @@ var
   Dir: String;
 begin
   Result := True;
+#ifdef WebInstall
+  if CurPageID = wpSelectTasks then
+  begin
+    Result := DownloadGameWithPage;
+    Exit;
+  end;
+#endif
   if (CurPageID = wpSelectDir) and not IsAdminInstallMode then
   begin
     Dir := DeepestExistingDir(WizardDirValue);
