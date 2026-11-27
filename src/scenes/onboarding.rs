@@ -96,11 +96,15 @@ const OUT: f32 = 0.34;
 const SUB_IN: f32 = 0.4;
 const SUB_OUT: f32 = 0.18;
 
-/// TEST SOUND (here and in Settings → AUDIO): a chord on the left, then on the right, then the
-/// hit sounds in the middle, so you hear which output plays and that both sides work.
+/// TEST SOUND (here and in Settings → AUDIO): a chord on the left, then on the right, then a
+/// lower one in the middle, so you hear which output plays and that both sides work. Its own
+/// tones, straight to the mixer: the menu's sound effects are switched off until Toki's sound
+/// pack is in (sfx.rs `silenced`), and a test has to be heard.
 #[derive(Default)]
 pub struct SoundTest {
     t: Option<f32>,
+    /// The two chords (high, low), made once.
+    tones: Option<[std::sync::Arc<crate::audio::SoundBuffer>; 2]>,
 }
 
 impl SoundTest {
@@ -123,17 +127,37 @@ impl SoundTest {
         let Some(before) = self.t else { return };
         let now = before + ctx.dt;
         let crossed = |at: f32| (before < at || (at == 0.0 && before == 0.0)) && now >= at;
+        let [high, low] = self.tones.get_or_insert_with(|| {
+            let rate = ctx.audio.out_rate;
+            [std::sync::Arc::new(chord(&[523.25, 659.25, 783.99], 0.5, rate)), std::sync::Arc::new(chord(&[261.63, 392.0, 523.25], 0.9, rate))]
+        });
+        let vol = 0.7;
         if crossed(0.0) {
-            ctx.sfx.play_ex(&ctx.audio, Sfx::UiSting, 0.9, -0.85, 1.0);
+            ctx.audio.play_sfx(high, vol, -0.9, 1.0);
         }
         if crossed(Self::RIGHT) {
-            ctx.sfx.play_ex(&ctx.audio, Sfx::UiSting, 0.9, 0.85, 1.0);
+            ctx.audio.play_sfx(high, vol, 0.9, 1.0);
         }
         if crossed(Self::BOTH) {
-            ctx.sfx.preview_pack(&ctx.audio, ctx.settings.sfx_volume.max(0.35));
+            ctx.audio.play_sfx(low, vol, 0.0, 1.0);
         }
         self.t = (now < Self::END).then_some(now);
     }
+}
+
+/// A soft bell-like chord: `freqs` together, a quick attack and a long fade.
+fn chord(freqs: &[f32], len: f32, rate: u32) -> crate::audio::SoundBuffer {
+    let n = (len * rate as f32) as usize;
+    let mut samples = Vec::with_capacity(n * 2);
+    let tau = std::f32::consts::TAU;
+    for i in 0..n {
+        let t = i as f32 / rate as f32;
+        let env = (1.0 - (-t * 400.0).exp()) * (-t * 5.0).exp() * clamp01((len - t) / 0.05);
+        let v: f32 = freqs.iter().map(|f| (t * f * tau).sin() + 0.25 * (t * f * 2.0 * tau).sin()).sum::<f32>() * env * 0.22;
+        samples.push(v);
+        samples.push(v);
+    }
+    crate::audio::SoundBuffer { samples, rate }
 }
 
 /// What a plate does.

@@ -346,7 +346,7 @@
   "core.onboarding.audio.settings_row": "出力デバイス",
   "core.onboarding.audio.settings_desc": "Tokiの音を鳴らすスピーカーやヘッドホン。",
   "core.onboarding.audio.settings_test": "テスト音",
-  "core.onboarding.audio.settings_test_desc": "左、右の順に和音が鳴り、続いてヒット音が鳴ります。",
+  "core.onboarding.audio.settings_test_desc": "左、右、そして中央の順に和音が鳴ります。",
   "core.onboarding.audio.test_btn": "テスト",
   "core.onboarding.mouse.title": "マウス感度",
   "core.onboarding.mouse.body": "マウスを左右に動かしてみてください。軽くひと振りでパドルが端から端まで届く速さを選びましょう。",

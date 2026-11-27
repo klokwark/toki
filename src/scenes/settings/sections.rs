@@ -111,13 +111,9 @@ impl SettingsScene {
     fn audio_output(&mut self, ctx: &mut Ctx, l: &mut List) -> bool {
         let mut changed = false;
         l.sub(t!("core.onboarding.audio.settings_sub"));
-        let (list, default) = crate::audio::device_list(false).unwrap_or_default();
+        let (list, _) = crate::audio::device_list(false).unwrap_or_default();
         let cur = ctx.settings.audio_device.clone();
-        let default_label = match &default {
-            Some(d) => format!("{}  ·  {d}", crate::i18n::upper(t!("core.onboarding.audio.default"))),
-            None => crate::i18n::upper(t!("core.onboarding.audio.default")),
-        };
-        let mut names: Vec<String> = vec![default_label];
+        let mut names: Vec<String> = vec![crate::i18n::upper(t!("core.onboarding.audio.default"))];
         names.extend(list.iter().cloned());
         // A saved device that isn't plugged in still shows (it comes back when it is).
         if !cur.is_empty() && !list.contains(&cur) {

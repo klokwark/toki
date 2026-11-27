@@ -351,7 +351,7 @@
   "core.onboarding.audio.settings_row": "OUTPUT DEVICE",
   "core.onboarding.audio.settings_desc": "The speakers or headphones Toki plays on.",
   "core.onboarding.audio.settings_test": "TEST SOUND",
-  "core.onboarding.audio.settings_test_desc": "A chord on the left, then on the right, then the hit sounds.",
+  "core.onboarding.audio.settings_test_desc": "A chord on the left, then on the right, then one in the middle.",
   "core.onboarding.audio.test_btn": "TEST",
   "core.onboarding.mouse.title": "Mouse sensitivity",
   "core.onboarding.mouse.body": "Move your mouse from side to side. Pick a speed where one relaxed sweep takes the paddle from edge to edge.",

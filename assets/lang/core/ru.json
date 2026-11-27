@@ -361,7 +361,7 @@
   "core.onboarding.audio.settings_row": "УСТРОЙСТВО ВЫВОДА",
   "core.onboarding.audio.settings_desc": "Колонки или наушники, в которых звучит Toki.",
   "core.onboarding.audio.settings_test": "ПРОВЕРКА ЗВУКА",
-  "core.onboarding.audio.settings_test_desc": "Аккорд слева, потом справа, потом звуки ударов.",
+  "core.onboarding.audio.settings_test_desc": "Аккорд слева, потом справа, потом посередине.",
   "core.onboarding.audio.test_btn": "ПРОВЕРИТЬ",
   "core.onboarding.mouse.title": "Чувствительность мыши",
   "core.onboarding.mouse.body": "Поводи мышью из стороны в сторону. Выбери скорость, при которой одно спокойное движение проводит ракетку от края до края.",

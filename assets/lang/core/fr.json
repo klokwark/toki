@@ -351,7 +351,7 @@
   "core.onboarding.audio.settings_row": "SORTIE AUDIO",
   "core.onboarding.audio.settings_desc": "Les enceintes ou le casque sur lesquels Toki joue.",
   "core.onboarding.audio.settings_test": "TESTER LE SON",
-  "core.onboarding.audio.settings_test_desc": "Un accord à gauche, puis à droite, puis les sons de frappe.",
+  "core.onboarding.audio.settings_test_desc": "Un accord à gauche, puis à droite, puis au milieu.",
   "core.onboarding.audio.test_btn": "TESTER",
   "core.onboarding.mouse.title": "Sensibilité de la souris",
   "core.onboarding.mouse.body": "Bouge la souris de gauche à droite. Choisis une vitesse où un geste détendu amène la raquette d'un bord à l'autre.",

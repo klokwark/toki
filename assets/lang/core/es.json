@@ -351,7 +351,7 @@
   "core.onboarding.audio.settings_row": "DISPOSITIVO DE SALIDA",
   "core.onboarding.audio.settings_desc": "Los altavoces o auriculares por los que suena Toki.",
   "core.onboarding.audio.settings_test": "PROBAR SONIDO",
-  "core.onboarding.audio.settings_test_desc": "Un acorde a la izquierda, luego a la derecha y después los sonidos de golpe.",
+  "core.onboarding.audio.settings_test_desc": "Un acorde a la izquierda, luego a la derecha y después en el centro.",
   "core.onboarding.audio.test_btn": "PROBAR",
   "core.onboarding.mouse.title": "Sensibilidad del ratón",
   "core.onboarding.mouse.body": "Mueve el ratón de lado a lado. Elige una velocidad con la que un gesto relajado lleve la pala de un borde al otro.",

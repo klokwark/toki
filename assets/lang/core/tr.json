@@ -351,7 +351,7 @@
   "core.onboarding.audio.settings_row": "ÇIKIŞ AYGITI",
   "core.onboarding.audio.settings_desc": "Toki'nin çaldığı hoparlör ya da kulaklık.",
   "core.onboarding.audio.settings_test": "SES TESTİ",
-  "core.onboarding.audio.settings_test_desc": "Önce solda, sonra sağda bir akor, ardından vuruş sesleri.",
+  "core.onboarding.audio.settings_test_desc": "Önce solda, sonra sağda, ardından ortada bir akor.",
   "core.onboarding.audio.test_btn": "DENE",
   "core.onboarding.mouse.title": "Fare hassasiyeti",
   "core.onboarding.mouse.body": "Fareyi iki yana gezdir. Rahat bir hareketin raketi bir kenardan öbürüne götürdüğü hızı seç.",

@@ -361,7 +361,7 @@
   "core.onboarding.audio.settings_row": "URZĄDZENIE WYJŚCIOWE",
   "core.onboarding.audio.settings_desc": "Głośniki lub słuchawki, na których gra Toki.",
   "core.onboarding.audio.settings_test": "TEST DŹWIĘKU",
-  "core.onboarding.audio.settings_test_desc": "Akord po lewej, potem po prawej, a potem dźwięki uderzeń.",
+  "core.onboarding.audio.settings_test_desc": "Akord po lewej, potem po prawej, a potem pośrodku.",
   "core.onboarding.audio.test_btn": "TESTUJ",
   "core.onboarding.mouse.title": "Czułość myszy",
   "core.onboarding.mouse.body": "Poruszaj myszką na boki. Wybierz prędkość, przy której jeden swobodny ruch przenosi paletkę od krawędzi do krawędzi.",

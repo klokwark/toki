@@ -351,7 +351,7 @@
   "core.onboarding.audio.settings_row": "AUSGABEGERÄT",
   "core.onboarding.audio.settings_desc": "Die Lautsprecher oder Kopfhörer, über die Toki spielt.",
   "core.onboarding.audio.settings_test": "TESTTON",
-  "core.onboarding.audio.settings_test_desc": "Ein Akkord links, dann rechts, dann die Treffersounds.",
+  "core.onboarding.audio.settings_test_desc": "Ein Akkord links, dann rechts, dann einer in der Mitte.",
   "core.onboarding.audio.test_btn": "TESTEN",
   "core.onboarding.mouse.title": "Mausempfindlichkeit",
   "core.onboarding.mouse.body": "Beweg die Maus hin und her. Wähl ein Tempo, bei dem eine entspannte Bewegung den Schläger von Rand zu Rand bringt.",
