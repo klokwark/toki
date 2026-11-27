@@ -155,6 +155,11 @@ impl Results {
         if !d.entry.player && ctx.online.studio_known(&d.entry.id) == Some(false) {
             return (Upload::LocalSong, None);
         }
+        // Guests don't put scores on the leaderboards (not now, and not later with whoever logs
+        // in next): the run stays on this computer.
+        if matches!(ctx.account.status, crate::online::Status::LoggedOut | crate::online::Status::Idle) {
+            return (Upload::Skipped(Some(t!("core.onboarding.guest_scores"))), None);
+        }
         let entry = ScoreSubmit {
             song: d.entry.id.clone(),
             difficulty: crate::online::hub::diff_key(d.diff).to_string(),
