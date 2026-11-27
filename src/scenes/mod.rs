@@ -24,6 +24,7 @@ pub mod select;
 pub mod settings;
 pub mod shell;
 pub mod studio;
+pub mod style;
 pub mod title;
 pub mod visualizer;
 pub mod world;

@@ -456,6 +456,9 @@ pub struct Game {
 
     phase: Phase,
     pause_sel: usize,
+    /// Time in the pause menu (its plates snap in one after the other), and the entrance ticks.
+    pause_t: f32,
+    pause_ticks: super::style::Ticks,
     /// SETTINGS from the pause menu.
     settings: Option<Box<super::settings::SettingsScene>>,
     popups: Vec<Popup>,
@@ -708,6 +711,20 @@ pub fn debug_game(ctx: &mut Ctx, at: f64) -> Box<dyn Scene> {
             g.settings = Some(Box::new(super::settings::SettingsScene::overlay(ctx)));
         }
     }
+    // QA: TOKI_SHOT_READY=1 shows the start card; TOKI_SHOT_CLEAR=<fc|ap|any> the song's
+    // ending (TRACK CLEAR / FULL COMBO / ALL PERFECT) a moment after it lands.
+    if std::env::var("TOKI_SHOT_READY").is_ok() {
+        g.phase = Phase::Ready(0.0);
+    }
+    if let Ok(v) = std::env::var("TOKI_SHOT_CLEAR") {
+        g.counts = match v.as_str() {
+            "ap" => [300, 0, 0, 0],
+            "fc" => [260, 30, 10, 0],
+            _ => [250, 30, 10, 10],
+        };
+        g.judged = g.notes.len() as u32;
+        g.phase = Phase::Cleared(-0.5);
+    }
     g.cam_intro = 10.0;
     g.hud_in = 1.0;
     if world_only() {
@@ -920,6 +937,8 @@ impl Game {
             timeline: Vec::new(),
             phase: if instant { Phase::Playing } else { Phase::Ready(0.0) },
             pause_sel: 0,
+            pause_t: 0.0,
+            pause_ticks: Default::default(),
             settings: None,
             popups: Vec::new(),
             wall_hits: Vec::new(),
@@ -1515,13 +1534,13 @@ impl Game {
         let fc = !self.tutorial && self.counts[3] == 0 && self.judged >= total;
         let ap = fc && self.counts[1] == 0 && self.counts[2] == 0;
         let title = if self.tutorial {
-            t!("menus.results.tutorial_clear")
+            t!("core.style.clear.tutorial")
         } else if ap {
-            t!("menus.results.all_perfect")
+            t!("core.style.clear.all_perfect")
         } else if fc {
-            t!("menus.full_combo")
+            t!("core.style.clear.full_combo")
         } else {
-            t!("menus.results.track_clear")
+            t!("core.style.clear.track")
         };
         let cx = vw / 2.0;
         let cy = vh * CLEAR_Y;
@@ -1546,45 +1565,45 @@ impl Game {
         if ct < 0.0 {
             return;
         }
-        // ---- the band tears open from the seam
+        // ---- the band tears open from the seam: a flat dark plate leaning on the slant, a
+        // solid colour line along each edge.
         let open = ease_out_expo(clamp01(ct / 0.32));
         let bh = 250.0 * open;
         let skew = 34.0;
         let top = cy - bh * 0.5 + lift;
         let bot = cy + bh * 0.5 + lift;
         let band = [vec2(-40.0, top + skew), vec2(vw + 40.0, top - skew), vec2(vw + 40.0, bot - skew), vec2(-40.0, bot + skew)];
-        draw::quad(band, [alpha(mix(BG0, acc, 0.22), 0.9 * fade), alpha(mix(BG0, acc2, 0.22), 0.9 * fade), alpha(mix(BG0, acc2, 0.12), 0.92 * fade), alpha(mix(BG0, acc, 0.12), 0.92 * fade)]);
-        g.additive(true);
-        // Rays turning slowly behind the title.
-        let rays = 16;
-        for i in 0..rays {
-            let a0 = i as f32 / rays as f32 * std::f32::consts::TAU + ctx.time * 0.12;
-            let a1 = a0 + 0.07;
-            let r = vw * 0.75;
-            let c = alpha(if i % 2 == 0 { acc } else { acc2 }, 0.06 * open * fade);
-            draw::quad([vec2(cx, cy + lift), vec2(cx, cy + lift), vec2(cx + a1.cos() * r, cy + lift + a1.sin() * r), vec2(cx + a0.cos() * r, cy + lift + a0.sin() * r)], [c, c, alpha(c, 0.0), alpha(c, 0.0)]);
+        draw::poly(&band.map(|p| p + vec2(0.0, 14.0)), alpha(BLACK, 0.3 * fade));
+        draw::poly(&band, alpha(super::style::PLATE, 0.94 * fade));
+        let line = |y0: f32, y1: f32, th: f32, col: Color| {
+            draw::poly(&[vec2(-40.0, y0), vec2(vw + 40.0, y1), vec2(vw + 40.0, y1 + th), vec2(-40.0, y0 + th)], col);
+        };
+        line(top + skew - 6.0, top - skew - 6.0, 3.0, alpha(acc, fade * open));
+        line(bot + skew + 4.0, bot - skew + 4.0, 3.0, alpha(acc2, fade * open));
+        // Diamonds open out behind the title, the menus' motif.
+        for (i, r0) in [(0usize, 150.0f32), (1, 260.0)] {
+            let k = ease_out_cubic(clamp01((ct - 0.05 - i as f32 * 0.08) / 0.7));
+            let r = r0 * (0.6 + 0.4 * k) + (ctx.time * 0.8).sin() * 4.0;
+            draw::diamond_line(vec2(cx, cy + lift - 12.0), r, 1.5, alpha(if i == 0 { acc } else { acc2 }, 0.32 * k * fade));
         }
-        // Light spills along the band's edges (soft, no hard lines).
-        for (y0, y1, col) in [(top + skew, top - skew, acc), (bot + skew, bot - skew, acc2)] {
-            draw::glow_ellipse_raw(g, vec2(cx, (y0 + y1) * 0.5), vw * 0.55, 16.0, alpha(col, 0.3 * fade));
-        }
-        g.additive(false);
-        // ---- the title, letter by letter
-        let size = if title.len() > 12 { 112.0 } else { 128.0 };
+        // ---- the title, letter by letter: big and thin
+        let size = if title.chars().count() > 12 { 118.0 } else { 136.0 };
+        let size = size * (vw - 160.0).min(draw::measure(g, F::Light, title, size, 0.0)) / draw::measure(g, F::Light, title, size, 0.0).max(1.0);
         let chars: Vec<String> = title.chars().map(|c| c.to_string()).collect();
-        let widths: Vec<f32> = chars.iter().map(|c| draw::measure(g, F::Hero, c, size, 0.0) + size * 0.02).collect();
+        let widths: Vec<f32> = chars.iter().map(|c| draw::measure(g, F::Light, c, size, 0.0) + size * 0.01).collect();
         let tw: f32 = widths.iter().sum();
         let mut x = cx - tw / 2.0;
-        let ty = cy - 18.0 + lift;
+        let ty = cy - 22.0 + lift;
         for (i, ch) in chars.iter().enumerate() {
             let lt = ct - 0.035 * i as f32;
             let k = ease_out_back(clamp01(lt / 0.3));
             let a = clamp01(lt / 0.1) * fade;
-            let sc = lerp(2.3, 1.0, k);
+            let sc = lerp(1.7, 1.0, k);
             let cxl = x + widths[i] / 2.0;
             let dy = (1.0 - k) * -40.0;
-            let rainbow = if ap { (ctx.time * 0.35 + i as f32 * 0.06) % 1.0 } else { 0.0 };
-            draw::text_fancy(g, F::Hero, ch, cxl, ty + dy, size * sc, 0.0, alpha(WHITE, a), alpha(brighten(acc, 0.45), a), alpha(scale_rgb(acc, 0.25), a), rainbow, Align::Center);
+            // ALL PERFECT: the letters glint gold one after the other.
+            let col = if ap { mix(WHITE, AMBER, 0.5 + 0.5 * (ctx.time * 2.0 - i as f32 * 0.35).sin()) } else { WHITE };
+            draw::text_t(g, F::Light, ch, cxl, ty + dy, size * sc, 0.0, alpha(col, a), Align::Center);
             x += widths[i];
         }
         // A sheen runs across the title.
@@ -1596,7 +1615,7 @@ impl Game {
             let (y0, y1) = (ty - size * 0.5, ty + size * 0.42);
             let lean = (y1 - y0) * 0.35;
             let w = 34.0;
-            let peak = alpha(WHITE, 0.22 * fade * (1.0 - (2.0 * sh - 1.0).abs()));
+            let peak = alpha(WHITE, 0.18 * fade * (1.0 - (2.0 * sh - 1.0).abs()));
             let z = alpha(WHITE, 0.0);
             draw::quad([vec2(sx - w, y0), vec2(sx, y0), vec2(sx - lean, y1), vec2(sx - lean - w, y1)], [z, peak, peak, z]);
             draw::quad([vec2(sx, y0), vec2(sx + w, y0), vec2(sx + w - lean, y1), vec2(sx - lean, y1)], [peak, z, z, peak]);
@@ -1605,18 +1624,22 @@ impl Game {
         // ---- the song line
         let sl = ease_out_cubic(clamp01((ct - 0.32) / 0.35));
         let line = format!("{}  ·  {}  ·  {}", crate::i18n::upper(&self.entry.meta.title), crate::i18n::upper(&self.entry.meta.artist), if self.tutorial { t!("menus.title.tutorial") } else { self.diff.name() });
-        draw::text_t(g, F::UiBold, &line, cx, ty + size * 0.62 + (1.0 - sl) * 16.0, 18.0, 0.28, alpha(TEXT, sl * fade), Align::Center);
-        if fc && !ap {
-            let tag_a = ease_out_back(clamp01((ct - 0.45) / 0.3)) * fade;
-            draw::text_t(g, F::HeroB, t!("menus.game.no_ball_missed"), cx, top + skew - 8.0, 16.0 * tag_a.max(0.01), 0.3, alpha(AMBER, tag_a), Align::Center);
-        } else if ap {
-            let tag_a = ease_out_back(clamp01((ct - 0.45) / 0.3)) * fade;
-            draw::text_t(g, F::HeroB, t!("menus.game.every_ball_perfect"), cx, top + skew - 8.0, 16.0 * tag_a.max(0.01), 0.3, alpha(AMBER, tag_a), Align::Center);
+        super::style::kicker_c(g, &line, cx, ty + size * 0.66 + (1.0 - sl) * 16.0, 16.0, vw - 200.0, mix(super::style::DIM, WHITE, 0.4), sl * fade);
+        if fc || ap {
+            let tag_a = ease_out_cubic(clamp01((ct - 0.45) / 0.3)) * fade;
+            let tag = if ap { t!("menus.game.every_ball_perfect") } else { t!("menus.game.no_ball_missed") };
+            super::style::kicker_c(g, tag, cx, top + skew - 30.0 + (1.0 - tag_a) * 12.0, 15.0, vw - 200.0, AMBER, tag_a);
         }
         // ---- skip hint
         if ct > 0.9 {
-            let a = clamp01((ct - 0.9) / 0.3) * fade * 0.7;
-            draw::text_t(g, F::UiBold, &format!("{}  {}", if crate::prompts::active() { "A" } else { t!("menus.game.key_space") }, t!("menus.game.continue")), vw - 40.0, vh - 40.0, 14.0, 0.22, alpha(TEXT_DIM, a), Align::Right);
+            let a = clamp01((ct - 0.9) / 0.3) * fade * 0.85;
+            let label = t!("menus.game.continue");
+            let lw = draw::measure(g, F::UiBold, label, 14.0, 0.26);
+            let key = if crate::prompts::active() { "A" } else { "SPACE" };
+            let kw = draw::keycap_width(g, key, 14.0);
+            let x = vw - 48.0 - lw - 12.0 - kw;
+            draw::keycap(g, x, vh - 44.0, key, 14.0, alpha(WHITE, a));
+            draw::text_t(g, F::UiBold, label, x + kw + 12.0, vh - 44.0, 14.0, 0.26, alpha(super::style::DIM, a), Align::Left);
         }
     }
 
@@ -2257,10 +2280,98 @@ impl Game {
     fn pause(&mut self, ctx: &mut Ctx) {
         self.phase = Phase::Paused;
         self.pause_sel = 0;
+        self.pause_t = 0.0;
+        self.pause_ticks = Default::default();
         if self.started {
             ctx.audio.pause_music(true);
         }
         ctx.audio.set_lowpass(500.0, 0.2);
+    }
+
+    /// The pause menu on the desktop (0.4.1): the paused level behind a veil, the song and
+    /// where you are in it, PAUSED big and thin, then RESUME / RESTART / SETTINGS / QUIT as
+    /// slanted plates, each snapping in after the one before. `out` (0..1) flies them out
+    /// again (the countdown after RESUME). Returns the plate clicked.
+    fn draw_pause(&mut self, ctx: &mut Ctx, out: f32) -> Option<usize> {
+        use super::style::{self, Btn};
+        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        let acc = self.entry.accent();
+        let t = self.pause_t;
+        // Element i: in one after the other, out one after the other (top first).
+        let k = |i: usize| -> f32 {
+            let o = clamp01(out * 1.6 - i as f32 * 0.08);
+            style::enter(t, i).min(1.0 - ease_in_cubic(o))
+        };
+        let veil = clamp01(t / 0.25) * (1.0 - ease_in_cubic(out));
+        draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.45 * veil));
+        {
+            // The menus' veil: dark where the menu sits, the level showing on the right.
+            let stops = [(0.0f32, 0.9f32), (0.34, 0.78), (0.62, 0.3), (0.9, 0.0)];
+            for w in stops.windows(2) {
+                let ((x0, a0), (x1, a1)) = (w[0], w[1]);
+                draw::quad([vec2(vw * x0, 0.0), vec2(vw * x1, 0.0), vec2(vw * x1, vh), vec2(vw * x0, vh)], [alpha(BG0, a0 * veil), alpha(BG0, a1 * veil), alpha(BG0, a1 * veil), alpha(BG0, a0 * veil)]);
+            }
+        }
+        let g = &ctx.gfx;
+        let o = vec2(150.0, vh / 2.0 - 330.0);
+        // ◆ SONG · DIFFICULTY, then PAUSED.
+        let k0 = k(0);
+        if k0 > 0.0 {
+            let label = format!("{}  ·  {}", crate::i18n::upper(&self.entry.meta.title), if self.tutorial { t!("menus.title.tutorial") } else { self.diff.name() });
+            style::kicker(g, &label, o.x + style::slide(k0, 60.0), o.y, 15.0, 760.0, acc, clamp01(k0 * 2.0));
+        }
+        let k1 = k(1);
+        if k1 > 0.0 {
+            style::title(g, t!("core.style.pause.title"), o.x - 6.0 + style::slide(k1, 80.0), o.y + 78.0, 112.0, 900.0, alpha(WHITE, clamp01(k1 * 2.0)), Align::Left);
+        }
+        // Where the song is: a hairline, the time.
+        let k2 = k(2);
+        if k2 > 0.0 {
+            let a = clamp01(k2 * 2.0);
+            let x = o.x + 4.0 + style::slide(k2, 60.0);
+            let end = self.end_time.max(1.0);
+            let p = clamp01((self.t / end) as f32);
+            style::bar(x, o.y + 158.0, 520.0, p, acc, a);
+            draw::diamond(vec2(x + 520.0 * p, o.y + 159.5), 5.0, alpha(WHITE, a));
+            let time = format!("{}  /  {}", fmt_time(self.t.clamp(0.0, end)), fmt_time(end));
+            draw::text_t(g, F::UiBold, &time, x + 540.0, o.y + 159.0, 13.0, 0.2, alpha(style::DIM, a), Align::Left);
+        }
+        let builder = self.return_to.is_some();
+        let items: [(&str, &str, Color, f32, f32, f32); PAUSE_ITEMS] = [
+            (t!("core.style.pause.resume"), t!("core.style.pause.resume_sub"), acc, 40.0, 620.0, 68.0),
+            (t!("core.style.pause.restart"), t!("core.style.pause.restart_sub"), style::ORANGE, 0.0, 580.0, 52.0),
+            (t!("ui.home.settings"), t!("core.style.pause.settings_sub"), style::SLATE, 20.0, 580.0, 52.0),
+            (
+                if builder { t!("core.style.pause.builder") } else { t!("ui.home.quit") },
+                if builder { t!("core.style.pause.builder_sub") } else { t!("core.style.pause.quit_sub") },
+                CORAL,
+                0.0,
+                580.0,
+                52.0,
+            ),
+        ];
+        let mut y = o.y + 216.0;
+        let mut clicked = None;
+        let live = out <= 0.0 && t > 0.3;
+        for (i, (label, sub, edge, dx, w, size)) in items.iter().enumerate() {
+            let h = if i == 0 { 124.0 } else { 104.0 };
+            let r = Rect::new(o.x + dx, y, *w, h);
+            y += h + 26.0;
+            let ki = k(3 + i);
+            let over = live && r.contains(ctx.ui.mouse);
+            if over && ctx.ui.mouse_moved && self.pause_sel != i {
+                self.pause_sel = i;
+                ctx.hover_sfx(i);
+            }
+            if over && ctx.ui.pressed {
+                clicked = Some(i);
+            }
+            let sel = self.pause_sel == i;
+            let hk = ctx.ui.anim(crate::ui::id(&format!("pause_plate{i}")), sel && out <= 0.0, 16.0);
+            let b = Btn::big(label, *edge, *size).sub(sub).k(ki);
+            style::draw_button(&ctx.gfx, r, &b, hk, hk);
+        }
+        clicked
     }
 
     /// Where the bot aims relative to a note: mostly dead centre, sometimes a little off.
@@ -3047,19 +3158,28 @@ impl Scene for Game {
                     if st.closed {
                         self.settings = None;
                         ctx.apply_settings();
+                        // Back from SETTINGS: the menu snaps in again.
+                        self.pause_t = 0.0;
+                        self.pause_ticks = Default::default();
                     } else if let Some(next) = st.update(ctx) {
                         return Some(next);
                     }
                     return None;
                 }
+                self.pause_t += dt;
+                if !crate::mobile::active() {
+                    let mut ticks = self.pause_ticks;
+                    ticks.run(ctx, self.pause_t, 3 + PAUSE_ITEMS);
+                    self.pause_ticks = ticks;
+                }
                 let n = PAUSE_ITEMS;
                 if is_key_pressed(KeyCode::Down) || is_key_pressed(KeyCode::S) {
                     self.pause_sel = (self.pause_sel + 1) % n;
-                    ctx.play(Sfx::UiScroll);
+                    ctx.hover_sfx(self.pause_sel);
                 }
                 if is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::W) {
                     self.pause_sel = (self.pause_sel + n - 1) % n;
-                    ctx.play(Sfx::UiScroll);
+                    ctx.hover_sfx(self.pause_sel);
                 }
                 let confirm = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space);
                 if is_key_pressed(KeyCode::Escape) || (confirm && self.pause_sel == 0) {
@@ -4443,14 +4563,26 @@ impl Scene for Game {
                     st.draw(ctx);
                     return;
                 }
-                draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.72));
-                // Phones: bigger buttons for thumbs.
+                // Phones: bigger buttons for thumbs (their own layout); the desktop: the 0.4.1
+                // menu (`draw_pause`).
                 let phone = crate::mobile::active();
-                let (ih, step, iw, fs) = if phone { (112.0, 136.0, (vw - 120.0).min(720.0), 52.0) } else { (68.0, 90.0, 520.0, 38.0) };
+                let mut open_settings = false;
+                if !phone {
+                    if let Some(i) = self.draw_pause(ctx, 0.0) {
+                        match i {
+                            0 => self.phase = Phase::Countdown(1.2),
+                            1 => self.want_exit = Some(Exit::Restart),
+                            2 => open_settings = true,
+                            _ => self.want_exit = Some(Exit::Quit),
+                        }
+                        ctx.ui.sounds.push(Sfx::UiSelect);
+                    }
+                } else {
+                draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.72));
+                let (ih, step, iw, fs) = (112.0, 136.0, (vw - 120.0).min(720.0), 52.0);
                 let top = vh / 2.0 - (190.0 + step * 3.0) / 2.0;
                 draw::text_fancy(g, F::Hero, t!("menus.game.paused"), vw / 2.0, top, 110.0, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
                 let items: [&str; PAUSE_ITEMS] = [t!("menus.game.resume"), t!("menus.game.restart"), t!("menus.title.settings"), if self.return_to.is_some() { t!("menus.game.back_to_builder") } else { t!("menus.title.quit") }];
-                let mut open_settings = false;
                 for (i, it) in items.iter().enumerate() {
                     let y = top + 190.0 + i as f32 * step;
                     let r = Rect::new(vw / 2.0 - iw / 2.0, y - ih / 2.0, iw, ih);
@@ -4467,23 +4599,14 @@ impl Scene for Game {
                         }
                         ctx.ui.sounds.push(Sfx::UiSelect);
                     }
-                    let sel = self.pause_sel == i;
-                    if phone {
-                        // Cards: RESUME filled, the rest outlined.
-                        let fill = i == 0;
-                        draw::chamfer(r, 22.0, if fill { acc } else { alpha(BG1, 0.92) });
-                        if !fill {
-                            draw::chamfer_line(r, 22.0, 2.0, alpha(mix(LINE, acc, 0.5), 1.0));
-                        }
-                        draw::text_t(g, F::Hero, it, vw / 2.0, y + 2.0, fs, 0.02, if fill { BG0 } else { TEXT }, Align::Center);
-                        continue;
+                    // Cards: RESUME filled, the rest outlined.
+                    let fill = i == 0;
+                    draw::chamfer(r, 22.0, if fill { acc } else { alpha(BG1, 0.92) });
+                    if !fill {
+                        draw::chamfer_line(r, 22.0, 2.0, alpha(mix(LINE, acc, 0.5), 1.0));
                     }
-                    if sel {
-                        draw::skew_grad(r, 18.0, acc, alpha(acc, 0.1));
-                    } else {
-                        draw::skew_line(r, 18.0, 1.5, alpha(WHITE, 0.25));
-                    }
-                    draw::text_t(g, F::Hero, it, vw / 2.0 + 8.0, y, fs, 0.02, if sel { WHITE } else { TEXT_DIM }, Align::Center);
+                    draw::text_t(g, F::Hero, it, vw / 2.0, y + 2.0, fs, 0.02, if fill { BG0 } else { TEXT }, Align::Center);
+                }
                 }
                 crate::ui::hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("↑ ↓", t!("menus.hint_navigate")), ("ENTER", t!("menus.settings.hint_select")), ("ESC", t!("menus.game.resume"))]);
                 if open_settings {
@@ -4494,7 +4617,24 @@ impl Scene for Game {
                 let n = (l / 0.4).ceil().max(1.0) as i32;
                 let k = 1.0 - (l % 0.4) / 0.4;
                 let s = if k < 0.25 { ease_out_back(k / 0.25) } else { 1.0 };
-                draw::text_fancy(g, F::Hero, &n.to_string(), vw / 2.0, vh / 2.0 - 40.0, 150.0 * s, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
+                if crate::mobile::active() {
+                    draw::text_fancy(g, F::Hero, &n.to_string(), vw / 2.0, vh / 2.0 - 40.0, 150.0 * s, 0.0, WHITE, brighten(acc, 0.4), scale_rgb(acc, 0.3), 0.0, Align::Center);
+                } else {
+                    // The pause menu flies out, then each count snaps in a diamond.
+                    let out = clamp01((1.2 - l) / 0.3);
+                    if out < 1.0 {
+                        self.draw_pause(ctx, out);
+                    }
+                    let g = &ctx.gfx;
+                    let c = vec2(vw / 2.0, vh / 2.0 - 40.0);
+                    let a = clamp01(k / 0.12) * (1.0 - clamp01((k - 0.75) / 0.25) * 0.6);
+                    let spin = (1.0 - ease_out_cubic(clamp01(k / 0.3))) * 0.5;
+                    let pts = |r: f32| -> [Vec2; 4] { [0.0f32, 1.0, 2.0, 3.0].map(|i| c + Vec2::from_angle(spin - std::f32::consts::FRAC_PI_2 + i * std::f32::consts::FRAC_PI_2) * r) };
+                    draw::poly(&pts(120.0 * s), alpha(super::style::PLATE, 0.85 * a));
+                    draw::outline(&pts(120.0 * s), 2.0, alpha(WHITE, 0.7 * a), true);
+                    draw::outline(&pts(134.0 * s + 30.0 * k), 1.5, alpha(acc, (1.0 - k) * a), true);
+                    draw::text_t(g, F::Light, &n.to_string(), c.x, c.y + 4.0, 130.0 * s, 0.0, alpha(WHITE, a), Align::Center);
+                }
             }
             Phase::Failed(ft) => {
                 let a = clamp01(ft / 0.5);
