@@ -4,11 +4,12 @@
   "audio": "audio.mp3",
   "bpm": 150.0,
   "offset": 0.142,
-  "preview_start": 60.0,
+  "preview_start": 49.5,
   "preview_length": 16.0,
-  "duration": 218.5,
+  "duration": 218.54,
   "hue": 0.6,
   "credit": "Nasko - Definite, licensed under CC BY 3.0",
   "source": "https://soundcloud.com/iamnasko/definite",
-  "mode": "definite"
+  "mode": "definite",
+  "loop_start": 64.142
 }

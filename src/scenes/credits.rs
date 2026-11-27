@@ -113,11 +113,17 @@ impl Credits {
             },
         ];
         // Music: a page per eight songs.
-        let songs: Vec<String> = ctx.lib.songs.iter().map(|s| format!("{} — {}", s.meta.artist, s.meta.title)).collect();
-        for chunk in songs.chunks(8) {
+        // Each with its licence line where the song has one (CC BY asks for it).
+        let songs: Vec<(String, String)> = ctx.lib.songs.iter().map(|s| (format!("{} — {}", s.meta.artist, s.meta.title), s.meta.credit.clone())).collect();
+        for chunk in songs.chunks(6) {
             let mut lines = vec![Line::Role(t!("core.credits.music").into()), Line::Gap(14.0)];
-            lines.extend(chunk.iter().map(|s| Line::Text(s.clone())));
-            pages.push(Page { lines, hold: 3.0 + chunk.len() as f32 * 0.35 });
+            for (name, credit) in chunk {
+                lines.push(Line::Text(name.clone()));
+                if !credit.is_empty() {
+                    lines.push(Line::Small(credit.clone()));
+                }
+            }
+            pages.push(Page { lines, hold: 3.0 + chunk.len() as f32 * 0.45 });
         }
         pages.extend([
             Page {

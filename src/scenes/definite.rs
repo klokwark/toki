@@ -525,7 +525,7 @@ impl DefLayer {
             Part::Build | Part::Build2 => 0.6 + 0.3 * k,
             Part::Roll | Part::Roll2 => 0.9 + 0.3 * k + 0.25 * self.hat,
             Part::Hold | Part::Hold2 => 0.02,
-            Part::Drop | Part::Drop2 => 0.85 + 0.45 * self.kick + 0.6 * (1.0 - clamp01((bar - pa) / 1.5)),
+            Part::Drop | Part::Drop2 => 0.72 + 0.3 * self.kick + 0.45 * (1.0 - clamp01((bar - pa) / 1.5)),
             Part::Break => 0.1,
             Part::Wake => 0.25 + 0.3 * k,
             Part::Dip => 0.3,
@@ -1459,7 +1459,7 @@ impl DefLayer {
         let (part, a, _, k) = part_at(bar);
         let tt = self.t as f32;
         let amp = if cine { 1.6 } else { 1.0 };
-        let (mut yaw, mut lift, mut dolly) = match part {
+        let (mut yaw, lift, mut dolly) = match part {
             Part::Intro => ((tt * 0.2).sin() * 0.04, 0.2 * (1.0 - clamp01(bar / 6.0)), 0.3 * (1.0 - ease_out_cubic(clamp01(bar / 6.0)))),
             Part::Theme | Part::Theme2 | Part::Wake => ((tt * 0.3).sin() * 0.05, 0.03 * (tt * 0.4).sin(), 0.0),
             Part::Build | Part::Build2 => ((tt * 0.4).sin() * 0.05, 0.05 * k, -0.06 * k),

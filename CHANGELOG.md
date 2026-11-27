@@ -9,6 +9,14 @@ codename Aioli**, after Jannik's horse.
   colour when it lands), the score, an accuracy bar with the B / A / S marks and one judgement
   bar on the right, the run's mods next to the difficulty, and a performance graph across the
   song (misses marked, a failed run stops where it ended).
+- **New song: Definite by Nasko** (CC BY 3.0), with its own 3D world: a blade of dark metal in a
+  lake of red, a light burst behind it, liquid drops that hang still in the intro, swirl into a
+  vortex on the builds, freeze on the bar before each drop and explode on the drop; hard camera
+  cuts in the drops, bullet time in the breakdown, shards rising out of the lake and lasers in
+  the last drop. Hand-made charts on all five difficulties (levels 3 · 7 · 10 · 12 · 15).
+- **Credits** list each song's licence line.
+- The main menu's backdrop keeps a song's own world (Definite, SplitScreen) instead of the
+  plain level look.
 - **Results have sound again:** whooshes as it slides in, ticks while the score counts up, a
   click per judgement, the grade's impact, and a sting when the worldwide rank comes back.
 

@@ -1793,7 +1793,11 @@ impl Game {
         g.phase = Phase::Playing;
         g.cam_intro = 10.0;
         g.hud_in = 1.0;
-        g.studio_set_doc(entry.load_doc().unwrap_or_else(toki_level::doc::LevelDoc::new));
+        // A hand-made theme (SplitScreen, Definite, …) stays: the menu shows its world. Every
+        // other song gets its level document (or an empty one) like in the Studio.
+        if g.viz.as_ref().is_none_or(|v| v.is_data()) {
+            g.studio_set_doc(entry.load_doc().unwrap_or_else(toki_level::doc::LevelDoc::new));
+        }
         g.studio_seek(ctx, 0.0);
         g
     }
@@ -1818,7 +1822,11 @@ impl Game {
         g.phase = Phase::Playing;
         g.cam_intro = 10.0;
         g.hud_in = 0.0;
-        g.studio_set_doc(entry.load_doc().unwrap_or_else(toki_level::doc::LevelDoc::new));
+        // A hand-made theme (SplitScreen, Definite, …) stays: the menu shows its world. Every
+        // other song gets its level document (or an empty one) like in the Studio.
+        if g.viz.as_ref().is_none_or(|v| v.is_data()) {
+            g.studio_set_doc(entry.load_doc().unwrap_or_else(toki_level::doc::LevelDoc::new));
+        }
         g.studio_seek(ctx, 0.0);
         g
     }
