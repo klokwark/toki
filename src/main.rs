@@ -345,8 +345,12 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("Toki - one-paddle rhythm game\n\n  toki            start the game\n  toki --import   import/analyze new songs in songs/ and generate charts, then exit\n  toki --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)\n  toki --render-balls [dir]   re-render the ball sprites into [dir] (default assets/balls; dev)\n  toki <level.toki>   add a level someone shared to the library\n  toki --play <song folder | level.toki> [--diff 0-4] [--at seconds]   play it straight away (practice: nothing saved)");
+        println!("Toki - one-paddle rhythm game\n\n  toki            start the game\n  toki --import   import/analyze new songs in songs/ and generate charts, then exit\n  toki --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)\n  toki --render-balls [dir]   re-render the ball sprites into [dir] (default assets/balls; dev)\n  toki <level.toki>   add a level someone shared to the library\n  toki --play <song folder | level.toki> [--diff 0-4] [--at seconds]   play it straight away (practice: nothing saved)\n  toki --onboarding   go through the first-run setup again after the intro");
         return;
+    }
+    // The first-run setup (scenes/onboarding.rs) at this start, even when it's done.
+    if args.iter().any(|a| a == "--onboarding") {
+        scenes::onboarding::force();
     }
     // "Open with Toki" / a level passed on the command line (how Windows opens a double-clicked
     // .toki): the game adds it to the library on its first frame, with a message.
@@ -466,6 +470,8 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
         "logos" => Box::new(scenes::boot::LogoSheet),
         "login" => Box::new(scenes::login::Login::new(ctx)),
         "friends" => Box::new(scenes::friends::Friends::new(ctx)),
+        // TOKI_ONB_STEP=1..7 (or login / calibrate / wait) picks what the setup shows.
+        "onboarding" => Box::new(scenes::onboarding::Onboarding::new(ctx)),
         _ => Box::new(scenes::boot::Boot::new(ctx)),
     }
 }
@@ -512,6 +518,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
     }
     let mut recorder = None;
     let menu_rec = std::env::var("TOKI_REC_MENU").is_ok();
+    // TOKI_REC_ONBOARDING=1: the first-run setup playing itself through (its own pointer and
+    // keys, scenes/onboarding.rs `Demo`), into the main menu; the song arguments are unused.
+    let onb_rec = rec.is_some() && std::env::var("TOKI_REC_ONBOARDING").is_ok();
     let mut rec_script: Vec<(f64, KeyCode)> = Vec::new();
     let mut scene = match &rec {
         Some(r) => {
@@ -533,7 +542,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             // TOKI_REC_MENU=1: start in song select on the song (a few steps below the wanted
             // difficulty), step up to it and press PLAY like a player would; the bot plays.
             let studio_rec = std::env::var("TOKI_REC_STUDIO").is_ok();
-            let s: Box<dyn Scene> = if studio_rec {
+            let s: Box<dyn Scene> = if onb_rec {
+                Box::new(scenes::onboarding::Onboarding::demo(&mut ctx))
+            } else if studio_rec {
                 scenes::studio::demo::demo_scene(&mut ctx, &r.song, r.diff)
             } else if menu_rec {
                 ctx.settings.last_song = Some(r.song.clone());
@@ -555,6 +566,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             let fps = ctx.rec_fps;
             let mut rc = Recorder::start(&r.out, cw, ch, fps);
             rc.total = ((ctx.lib.find(&r.song).map(|e| e.meta.duration).unwrap_or(120.0) + if menu_rec { 22.0 } else { 10.0 }) * fps) as u64;
+            if onb_rec {
+                rc.total = (75.0 * fps) as u64;
+            }
             recorder = Some(rc);
             s
         }
@@ -607,19 +621,24 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
                 let total = r.total as f64;
                 println!("[rec] {:6.1}s recorded  {:4.1} fps  ~{:.0}s left", r.frames as f64 / r.fps, fps, ((total - r.frames as f64) / fps).max(0.0));
             }
-            if scene.name() == "results" && r.results_at.is_none() {
+            // The end: the results (a song), or the main menu after the setup.
+            let end = if onb_rec { "title" } else { "results" };
+            if scene.name() == end && r.results_at.is_none() {
                 r.results_at = Some(r.frames);
             }
+            let tail = if onb_rec { 6.0 } else { 7.0 };
             let cap_s: f64 = std::env::var("TOKI_REC_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(480.0);
-            if r.results_at.is_some_and(|f| r.frames as f64 >= f as f64 + r.fps * 7.0) || r.frames as f64 >= cap_s * r.fps {
+            if r.results_at.is_some_and(|f| r.frames as f64 >= f as f64 + r.fps * tail) || r.frames as f64 >= cap_s * r.fps {
                 break;
             }
             rec_frame += 1;
         }
         ctx.begin_frame();
         if ctx.recording {
-            // Nothing hovers in a recording: the pointer is parked off the canvas.
-            ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+            // Nothing hovers in a recording: the pointer is parked off the canvas. (The setup's
+            // recording parks it mid-screen, where the main menu it ends in has nothing to hover
+            // and its parallax stays still; the setup moves its own pointer.)
+            ctx.ui.mouse = if onb_rec { vec2(ctx.gfx.vw / 2.0, ctx.gfx.vh / 2.0) } else { vec2(-1.0e5, -1.0e5) };
             ctx.ui.mouse_moved = false;
         }
         if rec.is_none() {
@@ -808,7 +827,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         testbuild::draw_watermark(&ctx);
         dev::DevConsole::draw(&mut ctx);
         mouse_seen |= ctx.ui.mouse_moved;
-        if mouse_seen && scene.show_cursor() && !ctx.recording && !prompts::active() {
+        // Recordings hide the pointer, but the setup's shows its own moving between the choices.
+        let rec_pointer = onb_rec && scene.name() == "onboarding";
+        if mouse_seen && scene.show_cursor() && (!ctx.recording || rec_pointer) && !prompts::active() {
             ctx.draw_cursor();
         }
 

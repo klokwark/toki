@@ -78,7 +78,30 @@ const COUNT: usize = 43;
 /// The slots, packs and every call stay, so a new pack only has to fill them and this list
 /// shrinks.
 pub fn silenced(s: Sfx) -> bool {
-    !matches!(s, Sfx::UiScroll | Sfx::Metro | Sfx::MetroAccent | Sfx::Place | Sfx::Remove)
+    // 0.4.1: the menus' sounds are back (the supplied click for hover / select / back / toggles,
+    // the light whooshes for screens and panels); the game's own effects wait for the new pack.
+    !matches!(
+        s,
+        Sfx::UiScroll
+            | Sfx::Metro
+            | Sfx::MetroAccent
+            | Sfx::Place
+            | Sfx::Remove
+            | Sfx::UiHover
+            | Sfx::UiSelect
+            | Sfx::UiBack
+            | Sfx::UiToggle
+            | Sfx::UiToggleOff
+            | Sfx::UiTick
+            | Sfx::UiError
+            | Sfx::UiOpen
+            | Sfx::UiClose
+            | Sfx::UiExpand
+            | Sfx::UiCollapse
+            | Sfx::UiSwipe
+            | Sfx::UiSting
+            | Sfx::UiNotify
+    )
 }
 
 /// The HIT SOUNDS settings (on/off, pack) only show while hit sounds can be heard.
@@ -495,9 +518,15 @@ impl SfxBank {
             }
         }
         // Recorded clips (CC0, see assets/sfx/CREDITS.txt): transitions, results.
-        let clips: [(Sfx, &'static [u8], f32); 13] = [
-            // The confirm click (supplied for the 0.4.1 menus; replaces the studio-built one).
+        let clips: [(Sfx, &'static [u8], f32); 18] = [
+            // The supplied click (0.4.1 menus): confirm, and quieter (base_gain) for hover,
+            // back, toggles and ticks; hover / tick pitch it by position.
             (Sfx::UiSelect, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
+            (Sfx::UiHover, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
+            (Sfx::UiBack, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
+            (Sfx::UiToggle, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
+            (Sfx::UiToggleOff, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
+            (Sfx::UiTick, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
             (Sfx::Miss, include_bytes!("../assets/sfx/miss-whiff.mp3"), 0.4),
             (Sfx::Dodge, include_bytes!("../assets/sfx/dodge-swish.mp3"), 0.4),
             (Sfx::Combo, include_bytes!("../assets/sfx/streak-ring.mp3"), 0.7),

@@ -43,7 +43,21 @@ enum Click {
     Terms,
 }
 
+/// How the login screen was left while it runs inside the first-run setup (`Login::onboarding`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Done {
+    LoggedIn,
+    /// PLAY AS GUEST.
+    Guest,
+    /// Esc: back to the setup's account step.
+    Back,
+}
+
 pub struct Login {
+    /// Inside the first-run setup (scenes/onboarding.rs): no menu music, and leaving sets
+    /// `done` instead of opening the main menu.
+    pub onboarding: bool,
+    pub done: Option<Done>,
     t: f32,
     login: String,
     password: String,
@@ -79,7 +93,23 @@ impl Login {
             },
             retry: if e.is_unreachable() { Retry::Ping } else { Retry::None },
         });
-        Login { t: 0.0, login, password: String::new(), pending: None, ping: None, msg, msg_t: 0.0, click: None, shake: 0.0, muted: false, tab_to: None }
+        Login { onboarding: false, done: None, t: 0.0, login, password: String::new(), pending: None, ping: None, msg, msg_t: 0.0, click: None, shake: 0.0, muted: false, tab_to: None }
+    }
+
+    /// The login screen inside the first-run setup: it comes back there when it's left.
+    pub fn for_onboarding(ctx: &mut Ctx) -> Login {
+        let mut l = Login::new(ctx);
+        l.onboarding = true;
+        l
+    }
+
+    /// Leaving: the main menu, or back into the first-run setup.
+    fn leave(&mut self, ctx: &mut Ctx, how: Done) -> Option<Box<dyn Scene>> {
+        if self.onboarding {
+            self.done = Some(how);
+            return None;
+        }
+        Some(Box::new(super::title::Title::new(ctx)))
     }
 
     fn set_muted(&mut self, ctx: &mut Ctx, muted: bool) {
@@ -127,7 +157,13 @@ impl Scene for Login {
         self.t += ctx.dt;
         self.msg_t += ctx.dt;
         self.shake = (self.shake - ctx.dt * 3.0).max(0.0);
-        super::title::ensure_menu_music(ctx);
+        if self.done.is_some() {
+            return None;
+        }
+        // The first-run setup is silent until its end.
+        if !self.onboarding {
+            super::title::ensure_menu_music(ctx);
+        }
 
         // Finished login request?
         if let Some(rx) = &self.pending {
@@ -142,7 +178,7 @@ impl Scene for Login {
                     if self.muted {
                         self.set_muted(ctx, false);
                     }
-                    return Some(Box::new(super::title::Title::new(ctx)));
+                    return self.leave(ctx, Done::LoggedIn);
                 }
                 Ok(Err(e)) => {
                     self.pending = None;
@@ -183,7 +219,10 @@ impl Scene for Login {
 
         // Keyboard: Tab / Shift+Tab switch fields, Enter logs in, Esc plays as a guest.
         if is_key_pressed(KeyCode::Escape) {
-            return Some(Box::new(super::title::Title::new(ctx)));
+            if self.onboarding {
+                ctx.play(Sfx::UiBack);
+            }
+            return self.leave(ctx, Done::Back);
         }
         if is_key_pressed(KeyCode::Tab) && !self.busy() {
             let back = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
@@ -228,7 +267,7 @@ impl Scene for Login {
             Some(Click::Forgot) => self.say(t!("menus.login.reset_soon"), ctx.stage.accent, Retry::None),
             Some(Click::Terms) => online::open_in_browser(api::site_url("/terms")),
             // Logging in is optional: play as a guest.
-            Some(Click::Quit) => return Some(Box::new(super::title::Title::new(ctx))),
+            Some(Click::Quit) => return self.leave(ctx, Done::Guest),
             Some(Click::Retry) => {
                 let retry = self.msg.as_ref().map(|m| m.retry).unwrap_or(Retry::None);
                 match retry {
@@ -404,11 +443,16 @@ impl Scene for Login {
         }
 
         let mute_key = if cfg!(target_os = "macos") { "CMD M" } else { "CTRL M" };
-        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[(mute_key, t!("menus.login.mute_music")), ("TAB", t!("menus.login.next_field")), ("ENTER", t!("menus.log_in")), ("ESC", t!("ui.login.guest"))]);
+        if self.onboarding {
+            // No music in the setup; Esc goes back to its account step.
+            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("TAB", t!("menus.login.next_field")), ("ENTER", t!("menus.log_in")), ("ESC", t!("core.common.back"))]);
+        } else {
+            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[(mute_key, t!("menus.login.mute_music")), ("TAB", t!("menus.login.next_field")), ("ENTER", t!("menus.log_in")), ("ESC", t!("ui.login.guest"))]);
+        }
         draw::text_t(&ctx.gfx, F::Ui, &format!("v{}  ·  {}", api::game_version(), api::CODENAME.to_uppercase()), vw - 40.0, 30.0, 14.0, 0.2, TEXT_FAINT, Align::Right);
 
         // Music on/off (top right): a speaker with waves, or crossed out.
-        {
+        if !self.onboarding {
             let r = Rect::new(vw - 250.0, 56.0, 190.0, 44.0);
             let over = ctx.ui.hover(r);
             if over {

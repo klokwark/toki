@@ -83,7 +83,7 @@ pub struct Title {
     /// Set by the action button / the card during draw, consumed next update.
     next_clicked: bool,
     card_clicked: bool,
-    /// First launch: "play the tutorial?" prompt.
+    /// First launch without the setup (phones): "play the tutorial?" prompt.
     tut: Option<TutPrompt>,
     /// Short message under the list (seconds left).
     flash: Option<(String, f32)>,
@@ -118,7 +118,8 @@ impl Title {
             ctx.settings.first_run = false;
             ctx.settings.save();
         }
-        let tut = (ctx.settings.first_run && !ctx.recording).then(|| TutPrompt { t: 0.0, waiting: false, click: None });
+        // The first-run setup (onboarding.rs) asks this itself; phones, which skip it, still get it here.
+        let tut = (ctx.settings.first_run && !ctx.settings.onboarded && !ctx.recording).then(|| TutPrompt { t: 0.0, waiting: false, click: None });
         let last = ctx.settings.last_song.clone().and_then(|id| ctx.lib.find(&id).cloned()).and_then(|e| {
             let d = ctx.settings.last_difficulty.min(4);
             // Last played ULTRA on a song that has none: EXPERT.

@@ -220,8 +220,13 @@ pub struct Audio {
     status: Arc<Mutex<Status>>,
     epoch: Instant,
     _stream: Option<cpal::Stream>,
+    /// The mixer the stream's callback runs, kept here so the output can move to another
+    /// device without losing what plays.
+    mixer: Option<Arc<Mutex<Mixer>>>,
     pub out_rate: u32,
     pub available: bool,
+    /// The output device in use, by name ("" = the system's default).
+    pub device: String,
     next_id: u64,
     pending_id: u64,
     // Fallback clock when no audio device exists.
@@ -240,16 +245,24 @@ struct FakeClock {
 
 impl Audio {
     pub fn new() -> Audio {
+        Audio::with_device("")
+    }
+
+    /// Open `device` (a name from `output_devices`; "" or a device that's gone = the system's
+    /// default).
+    pub fn with_device(device: &str) -> Audio {
         let epoch = Instant::now();
         let status = Arc::new(Mutex::new(Status { rate: 1.0, ..Default::default() }));
-        match start_stream(epoch, status.clone()) {
-            Ok((stream, tx, rate)) => Audio {
+        match start_stream(epoch, status.clone(), device) {
+            Ok((stream, tx, rate, mixer, used)) => Audio {
                 tx: Some(tx),
                 status,
                 epoch,
                 _stream: Some(stream),
+                mixer: Some(mixer),
                 out_rate: rate,
                 available: true,
+                device: used,
                 next_id: 1,
                 pending_id: 0,
                 fake: FakeClock::default(),
@@ -262,13 +275,65 @@ impl Audio {
                     status,
                     epoch,
                     _stream: None,
+                    mixer: None,
                     out_rate: 44100,
                     available: false,
+                    device: String::new(),
                     next_id: 1,
                     pending_id: 0,
                     fake: FakeClock::default(),
                     offline: None,
                 }
+            }
+        }
+    }
+
+    /// Move the output to `device` ("" = the system's default) right away: the stream on the
+    /// old device stops and one on the new device starts with the same mixer, so the music,
+    /// the volumes and the clock carry on. On an error the old device opens again.
+    pub fn set_device(&mut self, device: &str) -> Result<(), String> {
+        if self.offline.is_some() {
+            self.device = device.to_string();
+            return Ok(());
+        }
+        let Some(mixer) = self.mixer.clone() else {
+            // There was no sound at start: try from scratch (nothing plays yet, so nothing is lost).
+            let mut a = Audio::with_device(device);
+            if !a.available {
+                return Err("no output device".into());
+            }
+            self.tx = a.tx.take();
+            self._stream = a._stream.take();
+            self.mixer = a.mixer.take();
+            self.status = a.status.clone();
+            self.epoch = a.epoch;
+            self.out_rate = a.out_rate;
+            self.device = a.device.clone();
+            self.available = true;
+            return Ok(());
+        };
+        let dev = find_device(device).ok_or_else(|| format!("{device}: not found"))?;
+        // The old stream stops first: two callbacks must never run the mixer at once.
+        self._stream = None;
+        match open_stream(&dev, mixer.clone()) {
+            Ok((stream, rate)) => {
+                self._stream = Some(stream);
+                self.out_rate = rate;
+                self.device = device.to_string();
+                elog!("[audio] output now on {}", if device.is_empty() { "the system default" } else { device });
+                Ok(())
+            }
+            Err(e) => {
+                elog!("[audio] couldn't open {device}: {e}");
+                let back = find_device(&self.device).or_else(|| find_device(""));
+                match back.and_then(|d| open_stream(&d, mixer).ok()) {
+                    Some((stream, rate)) => {
+                        self._stream = Some(stream);
+                        self.out_rate = rate;
+                    }
+                    None => self.available = false,
+                }
+                Err(e)
             }
         }
     }
@@ -998,27 +1063,100 @@ fn soft_clip(x: f32) -> f32 {
     }
 }
 
-fn start_stream(
-    epoch: Instant,
-    status: Arc<Mutex<Status>>,
-) -> Result<(cpal::Stream, Sender<Cmd>, u32), String> {
+/// The output devices by name, without the system's default (ALSA's "default" is that same
+/// thing). Can take a moment (ALSA opens each one): `device_list` runs it off the main thread.
+/// QA: `TOKI_QA_AUDIO_DEVICES="Speakers|Headphones"` lists made-up devices instead.
+pub fn output_devices() -> Vec<String> {
+    if let Ok(v) = std::env::var("TOKI_QA_AUDIO_DEVICES") {
+        return v.split('|').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    }
+    let mut out: Vec<String> = Vec::new();
+    if let Ok(devs) = cpal::default_host().output_devices() {
+        for d in devs {
+            if let Ok(n) = d.name() {
+                if n != "default" && !out.contains(&n) {
+                    out.push(n);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The name of the system's default output device right now.
+pub fn default_device_name() -> Option<String> {
+    if let Ok(v) = std::env::var("TOKI_QA_AUDIO_DEVICES") {
+        return v.split('|').next().map(|s| s.trim().to_string());
+    }
+    cpal::default_host().default_output_device().and_then(|d| d.name().ok()).filter(|n| n != "default")
+}
+
+/// The device called `name` ("" = the default).
+fn find_device(name: &str) -> Option<cpal::Device> {
     let host = cpal::default_host();
-    let device = host.default_output_device().ok_or("no default output device")?;
+    if name.is_empty() {
+        return host.default_output_device();
+    }
+    host.output_devices().ok()?.find(|d| d.name().is_ok_and(|n| n == name))
+}
+
+/// The devices (`output_devices`) and the default's name, listed on a worker thread and kept.
+/// None until the first scan is done; `refresh` starts a new one (plugged-in headphones).
+pub fn device_list(refresh: bool) -> Option<(Vec<String>, Option<String>)> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    type List = (Vec<String>, Option<String>);
+    static LIST: Mutex<Option<List>> = Mutex::new(None);
+    static SCANNING: AtomicBool = AtomicBool::new(false);
+    let have = LIST.lock().map(|l| l.clone()).unwrap_or(None);
+    if (have.is_none() || refresh) && !SCANNING.swap(true, Ordering::SeqCst) {
+        std::thread::spawn(|| {
+            let found = (output_devices(), default_device_name());
+            if let Ok(mut l) = LIST.lock() {
+                *l = Some(found);
+            }
+            SCANNING.store(false, Ordering::SeqCst);
+        });
+    }
+    have
+}
+
+#[allow(clippy::type_complexity)]
+fn start_stream(epoch: Instant, status: Arc<Mutex<Status>>, device: &str) -> Result<(cpal::Stream, Sender<Cmd>, u32, Arc<Mutex<Mixer>>, String), String> {
+    // The chosen device, or the default when it's gone (unplugged headphones).
+    let (dev, used) = match find_device(device) {
+        Some(d) => (d, device.to_string()),
+        None => {
+            if !device.is_empty() {
+                elog!("[audio] {device} isn't there, using the default output");
+            }
+            (cpal::default_host().default_output_device().ok_or("no default output device")?, String::new())
+        }
+    };
+    let rate = dev.default_output_config().map_err(|e| e.to_string())?.config().sample_rate.0;
+    let (tx, rx) = channel();
+    let mixer = Arc::new(Mutex::new(Mixer::new(rx, status, epoch, rate)));
+    let (stream, rate) = open_stream(&dev, mixer.clone())?;
+    Ok((stream, tx, rate, mixer, used))
+}
+
+/// A playing stream on `device` that renders `mixer` (switched to the device's rate first).
+fn open_stream(device: &cpal::Device, mixer: Arc<Mutex<Mixer>>) -> Result<(cpal::Stream, u32), String> {
     let supported = device.default_output_config().map_err(|e| e.to_string())?;
     let format = supported.sample_format();
     let config: cpal::StreamConfig = supported.config();
     let rate = config.sample_rate.0;
-    let (tx, rx) = channel();
-    let mixer = Mixer::new(rx, status, epoch, rate);
+    if let Ok(mut m) = mixer.lock() {
+        m.set_rate(rate);
+    }
     let stream = match format {
-        cpal::SampleFormat::F32 => build::<f32>(&device, &config, mixer),
-        cpal::SampleFormat::I16 => build::<i16>(&device, &config, mixer),
-        cpal::SampleFormat::U16 => build::<u16>(&device, &config, mixer),
-        cpal::SampleFormat::I32 => build::<i32>(&device, &config, mixer),
+        cpal::SampleFormat::F32 => build::<f32>(device, &config, mixer),
+        cpal::SampleFormat::I16 => build::<i16>(device, &config, mixer),
+        cpal::SampleFormat::U16 => build::<u16>(device, &config, mixer),
+        cpal::SampleFormat::I32 => build::<i32>(device, &config, mixer),
         other => return Err(format!("unsupported sample format {other:?}")),
     }?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok((stream, tx, rate))
+    Ok((stream, rate))
 }
 
 impl Mixer {
@@ -1056,6 +1194,21 @@ impl Mixer {
         limiter: BusLimiter::new(rate as f64),
         }
     }
+
+    /// The output moved to a device with another rate: sounds keep their pitch and the
+    /// filter its cutoff.
+    fn set_rate(&mut self, rate: u32) {
+        let (old, new) = (self.out_rate, rate as f64);
+        if old == new {
+            return;
+        }
+        self.out_rate = new;
+        for v in self.sfx.iter_mut() {
+            v.step *= old / new;
+        }
+        self.lp.set_lowpass(self.lp_eff.min(rate as f32 * 0.45), rate as f32, 0.9);
+        self.limiter = BusLimiter::new(new);
+    }
 }
 
 #[cfg(test)]
@@ -1081,7 +1234,7 @@ mod background_tests {
     }
 }
 
-fn build<T>(device: &cpal::Device, config: &cpal::StreamConfig, mut mixer: Mixer) -> Result<cpal::Stream, String>
+fn build<T>(device: &cpal::Device, config: &cpal::StreamConfig, mixer: Arc<Mutex<Mixer>>) -> Result<cpal::Stream, String>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
 {
@@ -1111,7 +1264,12 @@ where
                     elog!("[audio] callback frames {frames} latency {:.1} ms", latency * 1000.0);
                 }
                 scratch.resize(frames * 2, 0.0);
-                mixer.render(&mut scratch, latency);
+                // Only this callback locks the mixer, but for a moment while the output moves
+                // to another device (that block stays silent).
+                match mixer.try_lock() {
+                    Ok(mut m) => m.render(&mut scratch, latency),
+                    Err(_) => scratch.iter_mut().for_each(|s| *s = 0.0),
+                }
                 for (i, frame) in data.chunks_mut(channels.max(1)).enumerate() {
                     let l = scratch[i * 2];
                     let r = scratch[i * 2 + 1];

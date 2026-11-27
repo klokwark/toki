@@ -1782,7 +1782,14 @@ impl Game {
         let diff = Difficulty::Hard;
         let chart = Chart { difficulty: diff, level: 0, auto: false, notes: Vec::new(), captions: Vec::new(), end: None, author: String::new() };
         let mods = Mods { auto: true, ..Default::default() };
+        // Game::new forgets the menu preview (a song takes the music over). The menu's backdrop
+        // must not: with no last song to fall back on (a fresh install) the menu would pick
+        // another one, the world reload for it, forget it again, and so on.
+        let playing = ctx.music.song_id.clone();
         let mut g = Game::new(ctx, Launch { entry: entry.clone(), diff, chart, song, mods, start_at: 0.0, return_to: None, tutorial: false });
+        if ctx.music.song_id.is_none() {
+            ctx.music.song_id = playing;
+        }
         g.studio = true;
         g.menu_bg = true;
         g.phase = Phase::Playing;
