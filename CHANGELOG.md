@@ -2,6 +2,32 @@
 
 Every version up to 1.0 is codename **Zarya** (заря, "dawn").
 
+## 0.4.1 "Zarya"
+
+- **A new look, everywhere:** dark slanted plates with big thin titles, diamonds, and one font
+  for the whole game (Exo 2). Things snap in one after the other, lean out under the mouse and
+  click when you press them, with new menu sounds throughout.
+- **The menus play the level:** behind the main menu the world of the song that's playing runs
+  live, in time with the music, and the view drifts with your mouse. Song select shows the
+  selected song's world as you browse.
+- **New main menu:** PLAY, BUILDER, FRIENDS, MORE (settings, tutorial, credits, quit), the last
+  song one click away, the newest song in the corner, and a new top bar with the menu music,
+  friends, settings and your account.
+- **PLAY opens its own menu:** Official songs, Player songs (fetched fresh, with their covers),
+  and Multiplayer, coming soon™.
+- **Player songs:** pick one to hear it before downloading; PLAY downloads it and starts it.
+  Published songs now go up as encrypted level packages.
+- **First-time setup:** language, account, speakers or headphones (pick the output device,
+  switch without restarting), mouse sensitivity, timing, Discord, tutorial. Every install runs
+  it once with this update.
+- **Play as a guest:** no login needed. Guests download and play everything; leaderboards,
+  friends and publishing need an account. Toki no longer asks macOS for Keychain access.
+- **Eight languages:** English, Deutsch, Русский, Français, Español, Polski, Türkçe, 日本語.
+- **Credits** play as animated pages and stop at the end.
+- **The Mac app is much smaller:** it leaves out lyric detection (Windows keeps it).
+- **Fixed:** the system cursor stayed hidden over the title bar and file dialogs while Toki was
+  focused.
+
 ## 0.4.0 "Zarya"
 
 - **Settings, rebuilt like osu!:** one scrolling list with an icon rail, sections and
