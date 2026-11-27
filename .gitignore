@@ -38,3 +38,6 @@ __pycache__/
 
 # Studio editor state (markers, loop, panel sizes), per user
 songs/*/studio.json
+
+# Level script builds (WebAssembly)
+/level-scripts/target/

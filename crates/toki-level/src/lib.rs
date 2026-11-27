@@ -625,9 +625,11 @@ pub fn packable(name: &str, audio: &str) -> std::result::Result<(), &'static str
     if name == audio {
         return Ok(());
     }
-    const KNOWN: [&str; 14] = [
+    const KNOWN: [&str; 16] = [
         "song.json", "easy.json", "normal.json", "hard.json", "expert.json", "ultra.json", "tutorial.json", "show.json",
         "lyrics.words.json", "cover.png", "cover.jpg", "loop.ogg", "credits.txt", doc::DOC_FILE,
+        // A level script and its signatures (the game runs it only when both Toki keys signed it).
+        "script.wasm", "script.sig",
     ];
     if KNOWN.contains(&name) || lower.ends_with(".lrc") {
         return Ok(());

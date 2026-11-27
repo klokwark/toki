@@ -3,7 +3,13 @@
 Every version up to 1.0 is codename **Zarya** (заря, "dawn"). The release version, **1.0, is
 codename Aioli**, after Jannik's horse.
 
-## Unreleased
+## 0.4.3 "Zarya"
+
+- **Level scripts:** a `.toki` level can carry Rust, compiled to WebAssembly, that draws its
+  decorations (behind the court and in front of it), reading the music and the game. It only
+  runs when both Toki script keys signed it, in a sandbox with no files or network; otherwise
+  the level plays without its decorations. Kit, example and how-to: `level-scripts/`,
+  docs/SCRIPTS.md; `toki --sign-script` signs.
 
 - **New results screen:** the grade on a tall plate at the left (it floods with the grade's
   colour when it lands), the score, an accuracy bar with the B / A / S marks and one judgement

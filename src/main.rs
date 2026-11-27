@@ -41,6 +41,7 @@ mod online;
 mod playtest;
 mod testbuild;
 mod scenes;
+mod script;
 mod settings;
 mod share;
 mod sfx;
@@ -183,6 +184,10 @@ fn main() {
     // `Toki --mcp`: the stdio bridge Claude Desktop / Claude Code start (src/mcp/).
     if args.iter().any(|a| a == "--mcp") {
         mcp::bridge();
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--sign-script") {
+        script::sign_cli(&args[i + 1..]);
         return;
     }
     if let Some(i) = args.iter().position(|a| a == "--pack-levels") {

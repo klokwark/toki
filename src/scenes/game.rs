@@ -509,6 +509,11 @@ pub struct Game {
     touch: crate::mobile::Controls,
     /// Visualizer theme (songs marked "visualizer"): B&W level, visualizer sky, karaoke lyrics.
     viz: Option<super::visualizer::Viz>,
+    /// The level's signed script (docs/SCRIPTS.md): its decorations, drawn behind and in front
+    /// of the court. None without one, or when it isn't signed by both Toki keys.
+    script: Option<crate::script::Script>,
+    /// Last catch (song time) for the script's `hit`.
+    script_hit_t: f64,
     /// Comet colours: glow, core, trail head, trail end (themes may cool the fire down).
     comet: [Color; 4],
     /// The theme's HUD look.
@@ -861,6 +866,7 @@ impl Game {
             ctx.prefetch(&l.entry);
         }
         let mut viz = super::visualizer::Viz::for_song(&l.entry, &ctx.gfx);
+        let script = crate::script::Script::load(&l.entry);
         if let Some(v) = &mut viz {
             // Themes time camera tricks around the balls the player has to catch.
             v.set_note_times(notes.iter().filter(|n| n.n.kind != NoteKind::Eclipse).map(|n| n.n.t).collect());
@@ -976,6 +982,8 @@ impl Game {
             comet: viz.as_ref().and_then(|v| v.comet_cols()).unwrap_or(CLASSIC_COMET),
             skin: viz.as_ref().and_then(|v| v.skin()).unwrap_or_else(classic_skin),
             viz,
+            script,
+            script_hit_t: -100.0,
             lyric_t: l.start_at - 1.0,
             ripples: Vec::new(),
             zoom_k: 0.0,
@@ -1004,6 +1012,38 @@ impl Game {
 
     fn offset_s(&self, ctx: &Ctx) -> f64 {
         ctx.settings.audio_offset_ms as f64 / 1000.0
+    }
+
+    /// What the level's script sees this frame (script.rs).
+    fn script_info(&self, ctx: &Ctx, tj: f64) -> crate::script::Info {
+        let hit_at = |xs: &[(f64, f32)], rate: f32| {
+            let i = xs.partition_point(|k| k.0 <= tj);
+            if i == 0 {
+                0.0
+            } else {
+                let (kt, ks) = xs[i - 1];
+                ks.powf(0.6) * (-((tj - kt) as f32) * rate).exp()
+            }
+        };
+        let mut sp = [0.0f32; crate::analysis::BANDS];
+        self.song.analysis.spectrum_at(tj.max(0.0), &mut sp);
+        let spectrum = sp.to_vec();
+        crate::script::Info {
+            t: tj,
+            dt: ctx.dt,
+            beat: (tj - self.entry.meta.offset) / self.beat_len,
+            bpm: self.entry.meta.bpm as f32,
+            kick: hit_at(&self.show.kicks, 7.0),
+            snare: hit_at(&self.show.snares, 8.0),
+            energy: self.song.analysis.intensity_at(tj.max(0.0)),
+            spectrum,
+            width: ctx.gfx.vw,
+            height: ctx.gfx.vh,
+            combo: self.combo,
+            hit: (-((tj - self.script_hit_t).max(0.0) as f32) * 6.0).exp(),
+            difficulty: self.diff.index() as i32,
+            calm: self.calm,
+        }
     }
 
     fn vis_time(&self, ctx: &Ctx) -> f64 {
@@ -1269,6 +1309,9 @@ impl Game {
         let pos = self.project(ctx, at);
         let tl = ((t - self.start_at) / (self.end_time - self.start_at).max(1.0)) as f32;
         let mut combo_up = false;
+        if matches!(&ev, Ev::Catch(j, _, _) if *j != Judge::Miss) || matches!(&ev, Ev::Chain(true) | Ev::SlideEnd(true)) {
+            self.script_hit_t = t;
+        }
         if let Some(v) = &mut self.viz {
             let strength = match &ev {
                 Ev::Catch(j, smashed, _) if *j != Judge::Miss => {
@@ -3493,6 +3536,13 @@ impl Scene for Game {
             Difficulty::Hard | Difficulty::Expert => 1,
             Difficulty::Ultra => 2,
         };
+        // The level's script: one frame (its update, then both layers recorded).
+        if self.script.is_some() {
+            let info = self.script_info(ctx, tj);
+            if let Some(s) = &mut self.script {
+                s.frame(info);
+            }
+        }
         let cfx = self.viz.as_ref().map(|v| v.court_cam(ctx.recording, turns)).unwrap_or_default();
         set_court_cam((cfx.yaw, cfx.lift, cfx.dolly));
         // Post FX.
@@ -3615,6 +3665,12 @@ impl Scene for Game {
         } else {
             ctx.stage.draw(g, &look);
         }
+        // The script's back layer: over the world, behind the court (upright, like the world).
+        if let Some(s) = &self.script {
+            g.upright_scene();
+            s.draw_back(g);
+            g.resume_scene();
+        }
 
         // ---- Open stage: horizon line where balls launch + the song's light show in the sky.
         self.draw_sky(g, cx, acc, acc2, tj, pulse, beat_pos, sec, prog);
@@ -3715,6 +3771,12 @@ impl Scene for Game {
             draw_line(a.x, a.y, b.x, b.y, 2.0, alpha(WHITE, 0.25 + 0.2 * pulse));
         }
 
+        // The script's front layer: over the court, under the balls and the HUD.
+        if let Some(s) = &self.script {
+            g.upright_scene();
+            s.draw_front(g);
+            g.resume_scene();
+        }
         // Visualizer songs: the lyrics live in the world, flying in down the tunnel.
         if let Some(v) = &self.viz {
             if !v.lyrics_over_dark() {

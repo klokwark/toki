@@ -1,6 +1,6 @@
 [package]
 name = "toki"
-version = "0.4.0"
+version = "0.4.3"
 edition = "2021"
 authors = ["Liliya (klokwark.com)"]
 description = "Toki - a one-paddle rhythm game"
@@ -49,6 +49,12 @@ sys-locale = "0.3"
 ttf-parser = "0.25"
 # Level packages (.toki): one encrypted file per level, playable offline (docs/LEVEL_FORMAT.md).
 toki-level = { path = "crates/toki-level" }
+# Level scripts (docs/SCRIPTS.md): Rust compiled to WebAssembly, run in a sandbox (wasmi is a
+# pure-Rust interpreter: every platform, no JIT), only when signed with both Toki keys
+# (Ed25519, checked with ring; already built for the TLS stack).
+wasmi = { version = "0.40", default-features = false, features = ["std"] }
+ring = "0.17"
+base64 = "0.23"
 
 # Session token storage: macOS Keychain / Windows Credential Manager (falls back to a 0600 file).
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
@@ -69,6 +75,10 @@ discord-rich-presence = "1.1"
 # audio backend (cpal on AAudio) and for opening links.
 [target.'cfg(target_os = "android")'.dependencies]
 ndk-context = "0.1"
+
+[dev-dependencies]
+# Script tests write their little modules as text.
+wat = "1"
 
 [build-dependencies]
 # Windows: icon + version info in Toki.exe (no-op for other targets).
