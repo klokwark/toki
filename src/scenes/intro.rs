@@ -3,7 +3,8 @@
 //! all, silent (the music starts with the loading screen). The warning always plays in full;
 //! after it, SPACE (or ENTER / ESC / a click / the controller's A) skips to the loading screen.
 //!
-//! The library, song download and account check keep loading behind it.
+//! The library, song download and account check keep loading behind it. On the first start
+//! (`Settings::onboarded`) it leads into the setup (onboarding.rs) instead of the boot screen.
 
 use crate::app::{Ctx, Scene};
 use crate::gfx::draw::{self, Align, F};
@@ -81,6 +82,11 @@ impl Scene for Intro {
         let over = self.t >= TOTAL || self.skip_t.is_some_and(|s| self.t - s >= SKIP_FADE);
         if over && !self.done {
             self.done = true;
+            // First start (or after an update to 0.4.1, or `--onboarding`): the setup, while the
+            // songs download behind it; it ends in the main menu. Otherwise the boot screen.
+            if super::onboarding::wanted(ctx) {
+                return Some(Box::new(super::onboarding::Onboarding::new(ctx)));
+            }
             return Some(Box::new(super::boot::Boot::new(ctx)));
         }
         None
