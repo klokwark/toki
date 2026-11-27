@@ -312,7 +312,7 @@
   "core.onboarding.account.title": "ログインまたはゲストでプレイ",
   "core.onboarding.account.body": "tokigame.comのアカウントにスコアとフレンドが保存されます。アカウントはWebサイトで作れます。あとから上のバーでログインすることもできます。",
   "core.onboarding.account.log_in": "ログイン",
-  "core.onboarding.account.log_in_sub": "tokigame.comのアカウントで",
+  "core.onboarding.account.log_in_sub": "TOKIGAME.COMのアカウントで",
   "core.onboarding.account.guest": "ゲストでプレイ",
   "core.onboarding.account.guest_sub": "アカウント不要",
   "core.onboarding.account.works": "ゲストでもできること",

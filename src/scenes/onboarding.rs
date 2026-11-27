@@ -239,6 +239,8 @@ pub struct Onboarding {
     /// Handed the next scene over (the transition keeps updating this one).
     left: bool,
     prefetched: bool,
+    /// QA (`TOKI_ONB_STEP=wait`): the tutorial song counts as still downloading.
+    qa_no_tutorial: bool,
     demo: Option<Demo>,
 }
 
@@ -294,6 +296,7 @@ impl Onboarding {
             Some("wait") => {
                 o.goto(ctx, 6, 1.0);
                 o.tut_wait = true;
+                o.qa_no_tutorial = true;
             }
             Some(n) => {
                 if let Ok(n) = n.parse::<usize>() {
@@ -343,6 +346,7 @@ impl Onboarding {
             dl_done_t: 0.0,
             left: false,
             prefetched: false,
+            qa_no_tutorial: false,
             demo: None,
         }
     }
@@ -556,7 +560,7 @@ impl Onboarding {
             Step::Tutorial => {
                 let tut = ctx.lib.songs.iter().find(|s| s.has_tutorial());
                 let yes_sub = if self.tut_wait {
-                    format!("{:.0}%", ctx.lib.download.fraction() * 100.0)
+                    format!("{:.0}%", corner_download(ctx).fraction() * 100.0)
                 } else {
                     match tut {
                         Some(e) => tn!("core.onboarding.tutorial.length", ((e.meta.duration / 60.0).ceil() as i64).max(1)),
@@ -667,17 +671,18 @@ impl Onboarding {
         }
     }
 
-    fn tutorial_ready(ctx: &Ctx) -> bool {
-        ctx.lib.songs.iter().any(|s| s.has_tutorial())
+    /// The tutorial's song is on disk (QA's `wait` pretends it isn't yet).
+    fn tutorial_ready(&self, ctx: &Ctx) -> bool {
+        !self.qa_no_tutorial && ctx.lib.songs.iter().any(|s| s.has_tutorial())
     }
 
     fn tutorial_yes(&mut self, ctx: &mut Ctx) {
         if self.tut_wait {
             return;
         }
-        if Self::tutorial_ready(ctx) {
+        if self.tutorial_ready(ctx) {
             self.leave(ctx, Next::Finish { tutorial: true }, 1.0);
-        } else if ctx.lib.download.active() {
+        } else if corner_download(ctx).active() {
             ctx.play(Sfx::UiSelect);
             self.tut_wait = true;
         } else {
@@ -884,12 +889,12 @@ impl Scene for Onboarding {
             }
         }
         if step == Step::Tutorial && self.tut_wait {
-            if Self::tutorial_ready(ctx) {
+            if self.tutorial_ready(ctx) {
                 self.tut_wait = false;
                 self.leave(ctx, Next::Finish { tutorial: true }, 1.0);
                 return None;
             }
-            if !ctx.lib.download.active() {
+            if !corner_download(ctx).active() {
                 self.tut_wait = false;
                 self.tut_failed = true;
                 ctx.play(Sfx::UiError);
@@ -1155,7 +1160,7 @@ impl Onboarding {
             Step::Audio => self.audio_msg.as_ref().map(|(m, c)| (m.clone(), *c, None)),
             Step::Timing => self.calibrated.map(|ms| (t!("core.onboarding.timing.done", ms = format!("{ms:+.0}")), GREEN, None)),
             Step::Tutorial if self.tut_wait => {
-                let dl = &ctx.lib.download;
+                let dl = &corner_download(ctx);
                 Some((format!("{}  ·  {}", t!("core.onboarding.tutorial.waiting"), i18n::upper(&dl.bytes_line())), ctx.stage.accent, Some(dl.fraction())))
             }
             Step::Tutorial if self.tut_failed => Some((t!("core.onboarding.tutorial.failed").into(), CORAL, None)),
@@ -1636,7 +1641,7 @@ impl Onboarding {
             draw_mesh(&Mesh { vertices, indices: vec![0, 1, 2, 0, 2, 3], texture: Some(t) });
         } else {
             // Still downloading: how far, around the diamond.
-            let p = ctx.lib.download.fraction();
+            let p = corner_download(ctx).fraction();
             let n = 64;
             for i in 0..n {
                 let f = i as f32 / n as f32;
