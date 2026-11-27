@@ -23,11 +23,11 @@ pub mod font_files {
             include_bytes!(concat!("../../assets/fonts/", $p)).as_slice()
         };
     }
-    pub const HERO: &[u8] = font!("Kanit-BlackItalic.ttf");
-    pub const HERO_B: &[u8] = font!("Kanit-ExtraBoldItalic.ttf");
-    pub const UI: &[u8] = font!("ChakraPetch-Medium.ttf");
-    pub const UI_SEMI: &[u8] = font!("ChakraPetch-SemiBold.ttf");
-    pub const UI_BOLD: &[u8] = font!("ChakraPetch-Bold.ttf");
+    pub const HERO: &[u8] = font!("Unbounded-ExtraBold.ttf");
+    pub const HERO_B: &[u8] = font!("Unbounded-SemiBold.ttf");
+    pub const UI: &[u8] = font!("MPLUSRounded1c-Medium.ttf");
+    pub const UI_SEMI: &[u8] = font!("MPLUSRounded1c-Bold.ttf");
+    pub const UI_BOLD: &[u8] = font!("MPLUSRounded1c-ExtraBold.ttf");
     pub const MONO: &[u8] = font!("ShareTechMono-Regular.ttf");
     pub const ARABIC: &[u8] = font!("display/NotoSansArabic.ttf");
     pub const DISPLAY: [&[u8]; 22] = [

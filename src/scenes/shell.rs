@@ -397,3 +397,32 @@ pub fn circle(c: Vec2, r: f32, col: Color) {
         draw_poly(c.x, c.y, (r * 0.8).clamp(24.0, 96.0) as u8, r, 0.0, col);
     }
 }
+
+/// A filled rounded rectangle.
+pub fn rrect(r: Rect, rad: f32, col: Color) {
+    if col.a <= 0.002 || r.w <= 0.0 || r.h <= 0.0 {
+        return;
+    }
+    let rad = rad.min(r.w / 2.0).min(r.h / 2.0);
+    draw_rectangle(r.x + rad, r.y, r.w - rad * 2.0, r.h, col);
+    draw_rectangle(r.x, r.y + rad, rad, r.h - rad * 2.0, col);
+    draw_rectangle(r.x + r.w - rad, r.y + rad, rad, r.h - rad * 2.0, col);
+    for (cx, cy, a0) in [(r.x + rad, r.y + rad, 180.0f32), (r.x + r.w - rad, r.y + rad, 270.0), (r.x + r.w - rad, r.y + r.h - rad, 0.0), (r.x + rad, r.y + r.h - rad, 90.0)] {
+        // Quarter discs as fans (no overdraw, so translucent fills stay even).
+        let n = 10;
+        let mut v = vec![macroquad::models::Vertex::new(cx, cy, 0.0, 0.0, 0.0, col)];
+        for i in 0..=n {
+            let a = (a0 + 90.0 * i as f32 / n as f32).to_radians();
+            v.push(macroquad::models::Vertex::new(cx + a.cos() * rad, cy + a.sin() * rad, 0.0, 0.0, 0.0, col));
+        }
+        let idx: Vec<u16> = (1..=n as u16).flat_map(|i| [0, i, i + 1]).collect();
+        macroquad::models::draw_mesh(&macroquad::models::Mesh { vertices: v, indices: idx, texture: None });
+    }
+}
+
+/// A soft drop shadow under a rounded card.
+pub fn shadow(r: Rect, rad: f32, a: f32) {
+    for (grow, al) in [(14.0f32, 0.06f32), (8.0, 0.1), (3.0, 0.16)] {
+        rrect(Rect::new(r.x - grow, r.y - grow + 8.0, r.w + grow * 2.0, r.h + grow * 2.0), rad + grow, alpha(BLACK, al * a));
+    }
+}

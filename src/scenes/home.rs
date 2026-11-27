@@ -97,7 +97,7 @@ const ORB_OPEN: f32 = 132.0;
 const TILE_W: f32 = 206.0;
 const TILE_WIDE: f32 = 268.0;
 const TILE_H: f32 = 176.0;
-const GAP: f32 = 8.0;
+const GAP: f32 = 14.0;
 const SKEW: f32 = 22.0;
 /// Seconds without input before the open menu folds back to the orb.
 const IDLE_FOLD: f32 = 25.0;
@@ -351,7 +351,6 @@ impl Home {
             let bh = (TILE_H + 36.0) * bk;
             let y = vh / 2.0 + 10.0 - bh / 2.0;
             draw_rectangle(0.0, y, vw, bh, alpha(BG0, 0.55 * bk));
-            draw::hatch(Rect::new(0.0, y, vw, bh), 14.0, 1.0, alpha(WHITE, 0.025 * bk));
             for yy in [y, y + bh - 1.5] {
                 draw::quad(
                     [vec2(c.x, yy), vec2(vw, yy), vec2(vw, yy + 1.5), vec2(c.x, yy + 1.5)],
@@ -408,25 +407,22 @@ impl Home {
             let r = Rect::new(x, rr.y, rr.w, rr.h);
             let a = self.anim[l][i];
             let tint = it.tint(acc);
-            let base = mix(BG1, tint, 0.16 + 0.1 * a);
-            let top = mix(base, tint, 0.55 * a + 0.12 * a * pulse);
-            draw::skew_grad(r, SKEW, alpha(top, 0.96 * k), alpha(base, 0.9 * k));
-            draw::hatch(r, 12.0, 1.0, alpha(WHITE, (0.03 + 0.05 * a) * k));
-            // A bright edge on the selected tile.
-            if a > 0.01 {
-                draw::poly(&[vec2(r.x + SKEW, r.y), vec2(r.x + r.w + SKEW, r.y), vec2(r.x + r.w + SKEW - 1.0, r.y + 4.0), vec2(r.x + SKEW - 1.0, r.y + 4.0)], alpha(brighten(tint, 0.5), a * k));
-            }
+            // Rounded cards: quiet when idle, the tile's own colour when picked.
+            shell::shadow(r, 20.0, k * (0.6 + 0.4 * a));
+            let fill = mix(mix(BG1, tint, 0.14), tint, 0.9 * a);
+            shell::rrect(r, 20.0, alpha(fill, 0.97 * k));
+            shell::rrect(Rect::new(r.x, r.y, r.w, r.h * 0.5), 20.0, alpha(WHITE, (0.03 + 0.06 * a + 0.05 * a * pulse) * k));
             let cx = r.x + r.w / 2.0;
             let g = &ctx.gfx;
-            let col = alpha(mix(mix(TEXT_DIM, tint, 0.35), WHITE, a), k);
+            let col = alpha(mix(mix(TEXT_DIM, tint, 0.5), WHITE, a), k);
             if *it == Item::Continue {
                 self.draw_continue(ctx, r, a, k);
                 continue;
             }
             let bounce = 1.0 + 0.14 * a + 0.05 * a * pulse;
             icons::draw(it.icon(), vec2(cx, r.y + 70.0 - 6.0 * a), 46.0 * bounce, col);
-            let (label, size) = fit_shrink(g, it.label(), 26.0, r.w - 30.0);
-            draw::text_t(g, F::Hero, &label, cx, r.y + r.h - 44.0, size, 0.02, col, Align::Center);
+            let (label, size) = fit_shrink(g, it.label(), 21.0, r.w - 30.0);
+            draw::text_t(g, F::Hero, &label, cx, r.y + r.h - 42.0, size, 0.02, col, Align::Center);
         }
     }
 
