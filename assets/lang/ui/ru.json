@@ -26,5 +26,37 @@
   "ui.credits.direction": "РЕЖИССУРА И ПРОДЮСИРОВАНИЕ",
   "ui.credits.art": "ГРАФИКА И ИНТЕРФЕЙС",
   "ui.credits.testing": "ТЕСТИРОВАНИЕ",
-  "ui.credits.pages": "СТРАНИЦЫ"
+  "ui.credits.pages": "СТРАНИЦЫ",
+  "ui.home.play": "Играть",
+  "ui.home.builder": "Builder",
+  "ui.home.friends": "Друзья",
+  "ui.home.more": "Ещё",
+  "ui.home.continue": "Продолжить",
+  "ui.home.new_song": "НОВАЯ ПЕСНЯ",
+  "ui.home.settings": "Настройки",
+  "ui.home.tutorial": "Обучение",
+  "ui.home.credits": "Авторы",
+  "ui.home.quit": "Выход",
+  "ui.home.builder_sub": "СОЗДАЙ СВОЁ",
+  "ui.home.more_sub": "НАСТРОЙКИ · АВТОРЫ",
+  "ui.home.new": "NEW",
+  "ui.home.offline": "ОФЛАЙН",
+  "ui.home.log_in": "ВОЙТИ",
+  "ui.bar.pause": "Пауза / играть",
+  "ui.bar.online": "В СЕТИ",
+  "ui.bar.offline": "НЕ В СЕТИ",
+  "ui.bar.not_logged_in": "НЕ В АККАУНТЕ",
+  "ui.bar.main_menu": "Главное меню",
+  "ui.home.songs": {
+    "one": "{n} ПЕСНЯ",
+    "few": "{n} ПЕСНИ",
+    "many": "{n} ПЕСЕН",
+    "other": "{n} ПЕСНИ"
+  },
+  "ui.home.online": {
+    "one": "{n} В СЕТИ",
+    "few": "{n} В СЕТИ",
+    "many": "{n} В СЕТИ",
+    "other": "{n} В СЕТИ"
+  }
 }

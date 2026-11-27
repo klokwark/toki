@@ -26,5 +26,37 @@
   "ui.credits.direction": "REŻYSERIA I PRODUKCJA",
   "ui.credits.art": "GRAFIKA I INTERFEJS",
   "ui.credits.testing": "TESTY",
-  "ui.credits.pages": "STRONY"
+  "ui.credits.pages": "STRONY",
+  "ui.home.play": "Graj",
+  "ui.home.builder": "Builder",
+  "ui.home.friends": "Znajomi",
+  "ui.home.more": "Więcej",
+  "ui.home.continue": "Kontynuuj",
+  "ui.home.new_song": "NOWOŚĆ",
+  "ui.home.settings": "Ustawienia",
+  "ui.home.tutorial": "Samouczek",
+  "ui.home.credits": "Twórcy",
+  "ui.home.quit": "Wyjdź",
+  "ui.home.builder_sub": "STWÓRZ WŁASNE",
+  "ui.home.more_sub": "OPCJE · TWÓRCY",
+  "ui.home.new": "NEW",
+  "ui.home.offline": "OFFLINE",
+  "ui.home.log_in": "ZALOGUJ SIĘ",
+  "ui.bar.pause": "Pauza / odtwarzaj",
+  "ui.bar.online": "ONLINE",
+  "ui.bar.offline": "OFFLINE",
+  "ui.bar.not_logged_in": "NIEZALOGOWANY",
+  "ui.bar.main_menu": "Menu główne",
+  "ui.home.songs": {
+    "one": "{n} UTWÓR",
+    "few": "{n} UTWORY",
+    "many": "{n} UTWORÓW",
+    "other": "{n} UTWORU"
+  },
+  "ui.home.online": {
+    "one": "{n} ONLINE",
+    "few": "{n} ONLINE",
+    "many": "{n} ONLINE",
+    "other": "{n} ONLINE"
+  }
 }

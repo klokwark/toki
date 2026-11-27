@@ -533,6 +533,8 @@ pub struct Game {
     /// plays, and the clock only runs while the Studio plays.
     studio: bool,
     studio_playing: bool,
+    /// The main menu's backdrop (`for_menu`): no balls, no paddle, the clock set from outside.
+    menu_bg: bool,
     /// Studio preview playback speed.
     studio_rate: f64,
     /// Hit sounds to cancel on the next update (a chart hot-reload has no audio at hand).
@@ -972,6 +974,7 @@ impl Game {
             lyrics,
             studio: false,
             studio_playing: false,
+            menu_bg: false,
             studio_rate: 1.0,
             stale_sounds: Vec::new(),
             view: StudioView::default(),
@@ -1770,6 +1773,34 @@ impl Game {
         g.studio_set_doc(entry.load_doc().unwrap_or_else(toki_level::doc::LevelDoc::new));
         g.studio_seek(ctx, 0.0);
         g
+    }
+
+    /// The menus' backdrop: the song's level world (stage, court, lights, the level document)
+    /// with no balls and no paddle, following the menu music (`menu_follow`) and drawn with
+    /// `studio_render`.
+    pub fn for_menu(ctx: &mut Ctx, entry: &SongEntry, song: Arc<LoadedSong>) -> Game {
+        let diff = Difficulty::Hard;
+        let chart = Chart { difficulty: diff, level: 0, auto: false, notes: Vec::new(), captions: Vec::new(), end: None, author: String::new() };
+        let mods = Mods { auto: true, ..Default::default() };
+        let mut g = Game::new(ctx, Launch { entry: entry.clone(), diff, chart, song, mods, start_at: 0.0, return_to: None, tutorial: false });
+        g.studio = true;
+        g.menu_bg = true;
+        g.phase = Phase::Playing;
+        g.cam_intro = 10.0;
+        g.hud_in = 0.0;
+        g.studio_set_doc(entry.load_doc().unwrap_or_else(toki_level::doc::LevelDoc::new));
+        g.studio_seek(ctx, 0.0);
+        g
+    }
+
+    /// Follow the menu music to song time `t` (a jump, like the preview looping, re-seeks).
+    pub fn menu_follow(&mut self, ctx: &mut Ctx, t: f64) {
+        let t = t.clamp(0.0, (self.song.buffer.duration() - 0.05).max(0.0));
+        if (t - self.t).abs() > 0.75 {
+            self.studio_seek(ctx, t);
+        } else {
+            self.t = t;
+        }
     }
 
     /// Jump the playhead to song time `t`: the balls stand where they are at that moment (the bot
@@ -3987,7 +4018,7 @@ impl Scene for Game {
         g.additive(false);
 
         // ---- Paddle (squash/stretch + recoil springs, afterimages).
-        if world_only() {
+        if world_only() || self.menu_bg {
             return;
         }
         let half = self.eff_half(tj);

@@ -1,480 +1,541 @@
-//! The main menu on desktop (phones keep their own layout in title.rs). osu!lazer gave the
-//! flow; the look is Toki's: the orb (the logo's ball-O) pulses alone to the menu music;
-//! click it and it slides aside while a band of tiles slides out of it (PLAY, BUILDER,
-//! SETTINGS, CREDITS, QUIT). PLAY swaps the band for the ways to play (JUMP BACK IN, SONGS,
-//! PLAYLISTS, PLAYER MAPS, TUTORIAL). Esc / BACK fold it back up; left alone it folds up by
-//! itself. The toolbar comes down as soon as the menu opens.
+//! The main menu on desktop (phones keep their own layout in title.rs), 0.4.1: the song's
+//! level world plays behind (scenes/world.rs); on the left, dark slanted plates with big thin
+//! titles (PLAY, BUILDER, FRIENDS, MORE), the song art on their right edge; the CONTINUE
+//! diamond with the last song; the newest song in the corner. MORE swaps the bottom row for
+//! SETTINGS, TUTORIAL, CREDITS, QUIT.
 //!
-//! Keys / controller: Enter / Space open and choose, ← → (↑ ↓) pick, 1-5 jump, Esc back.
+//! Everything snaps in one after the other with a soft tick when the menu opens, leans out on
+//! hover, squashes on a press and flies out before the next screen comes.
+//!
+//! Keys / controller: arrows move, Enter / Space choose, Esc back (MORE → main row → QUIT?).
 
-use super::shell::{self, Bar};
 use crate::app::Ctx;
 use crate::gfx::draw::{self, Align, F};
-use crate::gfx::icons::{self, Icon};
 use crate::input::is_key_pressed;
 use crate::sfx::Sfx;
 use crate::ui::theme::*;
 use crate::util::*;
+use macroquad::models::{draw_mesh, Mesh, Vertex};
 use macroquad::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Item {
     Play,
     Builder,
+    Friends,
+    More,
+    Continue,
+    NewSong,
     Settings,
+    Tutorial,
     Credits,
     Quit,
-    Continue,
-    Songs,
-    Playlists,
-    PlayerMaps,
-    Tutorial,
 }
 
 impl Item {
     fn label(self) -> &'static str {
         match self {
-            Item::Play => t!("menus.title.play"),
-            Item::Builder => t!("menus.title.builder"),
-            Item::Settings => t!("menus.title.settings"),
-            Item::Credits => t!("menus.title.credits"),
-            Item::Quit => t!("menus.title.quit"),
-            Item::Continue => t!("menus.title.jump_back_in"),
-            Item::Songs => t!("ui.menu.songs"),
-            Item::Playlists => t!("menus.select.tab_playlists"),
-            Item::PlayerMaps => t!("menus.select.tab_player_maps"),
-            Item::Tutorial => t!("menus.title.tutorial"),
+            Item::Play => t!("ui.home.play"),
+            Item::Builder => t!("ui.home.builder"),
+            Item::Friends => t!("ui.home.friends"),
+            Item::More => t!("ui.home.more"),
+            Item::Continue => t!("ui.home.continue"),
+            Item::NewSong => t!("ui.home.new_song"),
+            Item::Settings => t!("ui.home.settings"),
+            Item::Tutorial => t!("ui.home.tutorial"),
+            Item::Credits => t!("ui.home.credits"),
+            Item::Quit => t!("ui.home.quit"),
         }
     }
-    fn desc(self) -> &'static str {
+    /// The colour line under the plate (solid: no gradients).
+    fn edge(self, acc: Color) -> Color {
         match self {
-            Item::Play => t!("menus.title.play_desc"),
-            Item::Builder => t!("menus.title.builder_desc"),
-            Item::Settings => t!("menus.title.settings_desc"),
-            Item::Credits => t!("menus.title.credits_desc"),
-            Item::Quit => t!("ui.menu.quit_desc"),
-            Item::Continue => "",
-            Item::Songs => t!("ui.menu.songs_desc"),
-            Item::Playlists => t!("ui.menu.playlists_desc"),
-            Item::PlayerMaps => t!("ui.menu.player_maps_desc"),
-            Item::Tutorial => t!("menus.title.tutorial_desc"),
-        }
-    }
-    fn tint(self, acc: Color) -> Color {
-        match self {
-            Item::Play | Item::Songs => acc,
-            Item::Builder | Item::PlayerMaps => IRIS,
-            Item::Settings | Item::Playlists => CYAN,
-            Item::Credits | Item::Tutorial => AMBER,
+            Item::Play | Item::Continue | Item::NewSong => acc,
+            Item::Builder => hex(0x5b8cff),
+            Item::Friends => hex(0x43c9b8),
+            Item::More | Item::Credits => hex(0xf0a640),
+            Item::Settings => hex(0x8f9bb3),
+            Item::Tutorial => hex(0x43c9b8),
             Item::Quit => CORAL,
-            Item::Continue => MINT,
-        }
-    }
-    fn icon(self) -> Icon {
-        match self {
-            Item::Play => Icon::Play,
-            Item::Builder => Icon::Wave,
-            Item::Settings => Icon::Gear,
-            Item::Credits => Icon::Star,
-            Item::Quit => Icon::Logout,
-            Item::Continue => Icon::Play,
-            Item::Songs => Icon::Music,
-            Item::Playlists => Icon::Layers,
-            Item::PlayerMaps => Icon::User,
-            Item::Tutorial => Icon::Help,
         }
     }
 }
 
-/// What the title screen has to do for the menu (it owns the scene changes).
+/// What the title screen does for the menu (it owns the scene changes).
 pub enum Out {
     Open(Item),
-    Bar(Bar),
 }
 
-const ORB_IDLE: f32 = 240.0;
-const ORB_OPEN: f32 = 132.0;
-const TILE_W: f32 = 206.0;
-const TILE_WIDE: f32 = 268.0;
-const TILE_H: f32 = 176.0;
-const GAP: f32 = 14.0;
-const SKEW: f32 = 22.0;
-/// Seconds without input before the open menu folds back to the orb.
-const IDLE_FOLD: f32 = 25.0;
+/// A plate: its item, its rect relative to the cluster, and the title size.
+struct Plate {
+    item: Item,
+    r: Rect,
+    size: f32,
+}
+
+const SKEW: f32 = 40.0;
+/// Plate fill: a flat, slightly cool near-black.
+const PLATE: Color = Color { r: 0.085, g: 0.08, b: 0.12, a: 0.93 };
 
 pub struct Home {
-    /// -1 the orb alone, 0 the main band, 1 PLAY's band.
-    level: i32,
-    open_k: f32,
-    sub_k: f32,
-    sel: [usize; 2],
-    anim: [[f32; 5]; 2],
-    orb_k: f32,
-    orb_hot: bool,
-    hot: Option<usize>,
-    idle: f32,
-    /// Time on this screen (the hint under the orb fades in after a while).
+    /// Time on this screen (drives the entrance).
     t: f32,
+    /// Leaving: time since the exit started, and what then opens.
+    exit: Option<(f32, Item)>,
+    sel: Item,
+    /// Hover / selection ease per item (index = item as usize).
+    anim: [f32; 10],
+    /// A short squash on the pressed item.
+    press: [f32; 10],
+    more: bool,
+    more_k: f32,
+    /// Entrance ticks already played.
+    ticks: usize,
     has_continue: bool,
+    /// Plates' hit areas from the last draw (absolute).
+    hits: Vec<(Item, Rect)>,
+    hot: Option<Item>,
+}
+
+fn idx(i: Item) -> usize {
+    i as usize
 }
 
 impl Home {
     pub fn new(has_continue: bool) -> Home {
-        Home { level: -1, open_k: 0.0, sub_k: 0.0, sel: [0, 0], anim: [[0.0; 5]; 2], orb_k: 0.0, orb_hot: false, hot: None, idle: 0.0, t: 0.0, has_continue }
+        Home { t: 0.0, exit: None, sel: Item::Play, anim: [0.0; 10], press: [0.0; 10], more: false, more_k: 0.0, ticks: 0, has_continue, hits: Vec::new(), hot: None }
     }
 
-    /// Back from another screen: open where that screen lives (title.rs' old mode numbers).
+    /// Back from another screen (title.rs' old mode numbers pick what's selected).
     pub fn returning(has_continue: bool, mode: usize) -> Home {
         let mut h = Home::new(has_continue);
-        let (level, item) = match mode {
-            0 => (1, Item::Songs),
-            1 => (1, Item::Tutorial),
-            3 => (0, Item::Builder),
-            4 => (0, Item::Settings),
-            5 => (0, Item::Credits),
-            _ => (0, Item::Play),
+        let (sel, more) = match mode {
+            1 => (Item::Tutorial, true),
+            2 => (Item::Friends, false),
+            3 => (Item::Builder, false),
+            4 => (Item::Settings, true),
+            5 => (Item::Credits, true),
+            _ => (Item::Play, false),
         };
-        h.level = level;
-        h.open_k = 1.0;
-        h.sub_k = if level == 1 { 1.0 } else { 0.0 };
-        let l = level as usize;
-        h.sel[l] = h.items(l).iter().position(|i| *i == item).unwrap_or(0);
-        h.anim[l][h.sel[l]] = 1.0;
-        if level == 1 {
-            h.sel[0] = 0;
-        }
+        h.sel = sel;
+        h.more = more;
+        h.more_k = if more { 1.0 } else { 0.0 };
         h
     }
 
-    fn items(&self, level: usize) -> Vec<Item> {
-        if level == 0 {
-            vec![Item::Play, Item::Builder, Item::Settings, Item::Credits, Item::Quit]
-        } else if self.has_continue {
-            vec![Item::Continue, Item::Songs, Item::Playlists, Item::PlayerMaps, Item::Tutorial]
+    /// The cluster's top-left.
+    fn origin(vh: f32) -> Vec2 {
+        vec2(150.0, vh / 2.0 - 272.0)
+    }
+
+    fn plates(&self) -> (Vec<Plate>, Vec<Plate>) {
+        let main = vec![
+            Plate { item: Item::Play, r: Rect::new(60.0, 0.0, 680.0, 156.0), size: 92.0 },
+            Plate { item: Item::Builder, r: Rect::new(0.0, 196.0, 640.0, 132.0), size: 72.0 },
+        ];
+        let row = if self.more_k < 0.5 {
+            vec![
+                Plate { item: Item::Friends, r: Rect::new(40.0, 368.0, 300.0, 112.0), size: 52.0 },
+                Plate { item: Item::More, r: Rect::new(362.0, 368.0, 300.0, 112.0), size: 52.0 },
+            ]
         } else {
-            vec![Item::Songs, Item::Playlists, Item::PlayerMaps, Item::Tutorial]
+            [Item::Settings, Item::Tutorial, Item::Credits, Item::Quit]
+                .iter()
+                .enumerate()
+                .map(|(i, it)| Plate { item: *it, r: Rect::new(40.0 + i as f32 * 196.0, 368.0, 182.0, 112.0), size: 34.0 })
+                .collect()
+        };
+        (main, row)
+    }
+
+    /// The order the arrows walk: the plates top to bottom, then CONTINUE.
+    fn nav(&self) -> Vec<Item> {
+        let mut v = vec![Item::Play, Item::Builder];
+        if self.more {
+            v.extend([Item::Settings, Item::Tutorial, Item::Credits, Item::Quit]);
+        } else {
+            v.extend([Item::Friends, Item::More]);
         }
+        if self.has_continue {
+            v.push(Item::Continue);
+        }
+        v
     }
 
-    pub fn is_open(&self) -> bool {
-        self.level >= 0
-    }
-
-    fn orb_pos(&self, vw: f32, vh: f32) -> (Vec2, f32) {
-        let k = ease_in_out_cubic(clamp01(self.open_k));
-        let r = ORB_IDLE + (ORB_OPEN - ORB_IDLE) * k;
-        let n = |l: usize| self.items(l).len() as f32;
-        let count = n(0) + (n(1) - n(0)) * self.sub_k;
-        let band_w = (count - 1.0) * (TILE_W + GAP) + TILE_WIDE;
-        let open_x = ((vw - band_w - ORB_OPEN * 2.0 - 40.0) / 2.0 + ORB_OPEN).max(ORB_OPEN + 60.0);
-        let x = vw / 2.0 + (open_x - vw / 2.0) * k;
-        (vec2(x, vh / 2.0 + 10.0), r)
-    }
-
-    /// Each tile's final rect in `level`'s band (the selected one is wider).
-    fn tile_rects(&self, level: usize, vw: f32, vh: f32) -> Vec<Rect> {
-        let n = self.items(level).len();
-        let (c, _) = self.orb_pos(vw, vh);
-        let mut x = c.x + ORB_OPEN + 40.0;
-        let y = vh / 2.0 + 10.0 - TILE_H / 2.0;
-        (0..n)
-            .map(|i| {
-                let w = TILE_W + (TILE_WIDE - TILE_W) * self.anim[level][i];
-                let r = Rect::new(x, y, w, TILE_H);
-                x += w + GAP;
-                r
-            })
-            .collect()
-    }
-
-    fn set_level(&mut self, ctx: &mut Ctx, level: i32) {
-        if level == self.level {
+    fn set_more(&mut self, ctx: &mut Ctx, on: bool) {
+        if on == self.more {
             return;
         }
-        if level > self.level {
-            ctx.play(if self.level < 0 { Sfx::UiSting } else { Sfx::UiExpand });
-        } else {
-            ctx.play(Sfx::UiCollapse);
-        }
-        if level == 1 && self.level == 0 {
-            // SONGS first (JUMP BACK IN sits just left of it).
-            self.sel[1] = usize::from(self.has_continue);
-        }
-        self.level = level;
-        self.idle = 0.0;
+        self.more = on;
+        ctx.play(if on { Sfx::UiExpand } else { Sfx::UiCollapse });
+        self.sel = if on { Item::Settings } else { Item::More };
     }
 
-    pub fn update(&mut self, ctx: &mut Ctx, bar: Option<Bar>) -> Option<Out> {
+    /// The menu's entrance: how far element `i` (in order of appearance) is in.
+    fn enter(&self, i: usize) -> f32 {
+        let k = clamp01((self.t - 0.06 - i as f32 * 0.055) / 0.42);
+        let out = self.exit.map(|(e, _)| clamp01((e - i as f32 * 0.025) / 0.2)).unwrap_or(0.0);
+        if out > 0.0 {
+            return 1.0 - ease_in_cubic(out);
+        }
+        k
+    }
+
+    pub fn update(&mut self, ctx: &mut Ctx) -> Option<Out> {
         let dt = ctx.dt;
         self.t += dt;
-        self.idle += dt;
-        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
-        self.open_k = damp(self.open_k, if self.level >= 0 { 1.0 } else { 0.0 }, 7.0, dt);
-        self.sub_k = damp(self.sub_k, if self.level == 1 { 1.0 } else { 0.0 }, 8.0, dt);
-        for l in 0..2 {
-            for i in 0..5 {
-                let on = i == self.sel[l] && self.level == l as i32;
-                self.anim[l][i] = damp(self.anim[l][i], if on { 1.0 } else { 0.0 }, 14.0, dt);
+        // Entrance ticks: a soft rising tick as each element lands.
+        while self.ticks < 7 && self.t >= 0.06 + self.ticks as f32 * 0.055 + 0.2 {
+            ctx.hover_sfx(self.ticks);
+            self.ticks += 1;
+        }
+        if let Some((e, it)) = &mut self.exit {
+            *e += dt;
+            if *e > 0.26 {
+                let it = *it;
+                self.exit = None;
+                return Some(Out::Open(it));
             }
+            return None;
         }
-        if ctx.ui.mouse_moved || ctx.ui.pressed {
-            self.idle = 0.0;
-        }
-        if let Some(b) = bar {
-            self.idle = 0.0;
-            if b == Bar::Home {
-                self.set_level(ctx, -1);
-                return None;
-            }
-            return Some(Out::Bar(b));
-        }
-        if self.level >= 0 && self.idle > IDLE_FOLD {
-            self.set_level(ctx, -1);
+        self.more_k = damp(self.more_k, if self.more { 1.0 } else { 0.0 }, 14.0, dt);
+        for i in 0..10 {
+            let on = self.sel as usize == i;
+            self.anim[i] = damp(self.anim[i], if on { 1.0 } else { 0.0 }, 18.0, dt);
+            self.press[i] = (self.press[i] - dt * 5.0).max(0.0);
         }
 
         // ---- keys
-        let enter = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::KpEnter);
+        let nav = self.nav();
+        let at = nav.iter().position(|i| *i == self.sel).unwrap_or(0);
+        let before = self.sel;
+        let down = is_key_pressed(KeyCode::Down) || is_key_pressed(KeyCode::S);
+        let up = is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::W);
+        let right = is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D);
+        let left = is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A);
+        if down {
+            self.sel = nav[(at + 1).min(nav.len() - 1)];
+        }
+        if up {
+            self.sel = nav[at.saturating_sub(1)];
+        }
+        if right {
+            self.sel = match self.sel {
+                Item::Friends => Item::More,
+                Item::Settings => Item::Tutorial,
+                Item::Tutorial => Item::Credits,
+                Item::Credits => Item::Quit,
+                s if self.has_continue => {
+                    let _ = s;
+                    Item::Continue
+                }
+                s => s,
+            };
+        }
+        if left {
+            self.sel = match self.sel {
+                Item::Continue => Item::Play,
+                Item::More => Item::Friends,
+                Item::Quit => Item::Credits,
+                Item::Credits => Item::Tutorial,
+                Item::Tutorial => Item::Settings,
+                s => s,
+            };
+        }
+        if self.sel != before {
+            ctx.hover_sfx(self.nav().iter().position(|i| *i == self.sel).unwrap_or(0));
+        }
         if is_key_pressed(KeyCode::Escape) {
-            self.idle = 0.0;
-            if self.level >= 0 {
+            if self.more {
                 ctx.play(Sfx::UiBack);
-                self.set_level(ctx, self.level - 1);
+                self.set_more(ctx, false);
                 return None;
             }
             return Some(Out::Open(Item::Quit));
         }
-        if self.level < 0 {
-            if enter || is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
-                self.set_level(ctx, 0);
-            }
-        } else {
-            let l = self.level as usize;
-            let n = self.items(l).len();
-            let before = self.sel[l];
-            let next = is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) || is_key_pressed(KeyCode::Down) || is_key_pressed(KeyCode::S);
-            let prev = is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) || is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::W);
-            if next {
-                self.sel[l] = (self.sel[l] + 1).min(n - 1);
-            }
-            if prev {
-                self.sel[l] = self.sel[l].saturating_sub(1);
-            }
-            for (i, k) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5].iter().enumerate() {
-                if i < n && is_key_pressed(*k) {
-                    self.sel[l] = i;
-                }
-            }
-            if self.sel[l] != before {
-                self.idle = 0.0;
-                ctx.hover_sfx(self.sel[l]);
-            }
-            if enter {
-                self.idle = 0.0;
-                return self.choose(ctx, self.items(l)[self.sel[l]]);
-            }
+        if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::KpEnter) {
+            return self.choose(ctx, self.sel);
         }
 
-        // ---- mouse: the orb
-        let (c, r) = self.orb_pos(vw, vh);
-        let over_orb = ctx.ui.mouse.distance(c) < r * 1.05 && !ctx.ui.consumed;
-        if over_orb && !self.orb_hot && ctx.ui.mouse_moved {
-            ctx.hover_sfx(0);
-        }
-        self.orb_hot = over_orb;
-        self.orb_k = damp(self.orb_k, if over_orb { 1.0 } else { 0.0 }, 12.0, dt);
-        if over_orb && ctx.ui.pressed {
-            ctx.ui.consumed = true;
-            match self.level {
-                -1 => self.set_level(ctx, 0),
-                0 => self.set_level(ctx, 1),
-                _ => {
-                    let it = self.items(1)[self.sel[1]];
-                    return self.choose(ctx, it);
-                }
+        // ---- mouse (hit areas from the last draw)
+        let hot = if self.t > 0.4 { self.hits.iter().rev().find(|(_, r)| r.contains(ctx.ui.mouse)).map(|(i, _)| *i) } else { None };
+        if hot != self.hot {
+            if let (Some(h), true) = (hot, ctx.ui.mouse_moved) {
+                self.sel = h;
+                ctx.hover_sfx(self.nav().iter().position(|i| *i == h).unwrap_or(0));
             }
-            return None;
+            self.hot = hot;
         }
-        // Idle: a click anywhere opens.
-        if self.level < 0 && ctx.ui.pressed && !ctx.ui.consumed && ctx.ui.mouse.y > shell::BAR_H {
-            ctx.ui.consumed = true;
-            self.set_level(ctx, 0);
-            return None;
-        }
-
-        // ---- mouse: tiles
-        self.hot = None;
-        if self.level >= 0 && self.open_k > 0.8 {
-            let l = self.level as usize;
-            let rects = self.tile_rects(l, vw, vh);
-            if let Some(i) = rects.iter().position(|r| r.contains(ctx.ui.mouse)) {
-                self.hot = Some(i);
-                if ctx.ui.mouse_moved && self.sel[l] != i {
-                    self.sel[l] = i;
-                    ctx.hover_sfx(i);
-                }
-                if ctx.ui.pressed && !ctx.ui.consumed {
-                    ctx.ui.consumed = true;
-                    self.sel[l] = i;
-                    return self.choose(ctx, self.items(l)[i]);
-                }
+        if let Some(h) = hot {
+            if ctx.ui.pressed && !ctx.ui.consumed {
+                ctx.ui.consumed = true;
+                self.sel = h;
+                return self.choose(ctx, h);
             }
         }
         None
     }
 
     fn choose(&mut self, ctx: &mut Ctx, it: Item) -> Option<Out> {
+        self.press[idx(it)] = 1.0;
         match it {
-            Item::Play => {
-                self.set_level(ctx, 1);
+            Item::More => {
+                ctx.play(Sfx::UiSelect);
+                self.set_more(ctx, true);
                 None
             }
-            Item::Quit => {
-                ctx.play(Sfx::UiBack);
+            // The quit question and the tutorial take over this screen; no exit animation.
+            Item::Quit | Item::Tutorial => {
+                ctx.play(Sfx::UiSelect);
                 Some(Out::Open(it))
             }
             _ => {
                 ctx.play(Sfx::UiSelect);
-                Some(Out::Open(it))
+                ctx.play(Sfx::UiSwipe);
+                self.exit = Some((0.0, it));
+                None
             }
         }
     }
 
-    pub fn draw(&mut self, ctx: &mut Ctx) {
+    pub fn draw(&mut self, ctx: &mut Ctx, new_songs: usize, newest: Option<&crate::song::SongEntry>) {
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         let acc = ctx.stage.accent;
-        let beat = ctx.beat();
-        let (c, r) = self.orb_pos(vw, vh);
-
-        // ---- the band behind the tiles
-        let bk = ease_out_cubic(clamp01(self.open_k));
-        if bk > 0.01 {
-            let bh = (TILE_H + 36.0) * bk;
-            let y = vh / 2.0 + 10.0 - bh / 2.0;
-            draw_rectangle(0.0, y, vw, bh, alpha(BG0, 0.55 * bk));
-            for yy in [y, y + bh - 1.5] {
-                draw::quad(
-                    [vec2(c.x, yy), vec2(vw, yy), vec2(vw, yy + 1.5), vec2(c.x, yy + 1.5)],
-                    [alpha(acc, 0.8 * bk), alpha(acc, 0.0), alpha(acc, 0.0), alpha(acc, 0.8 * bk)],
-                );
+        let par = super::shell::parallax(ctx, 0.35);
+        let o = Self::origin(vh) + par;
+        self.hits.clear();
+        let (main, row) = self.plates();
+        let cover = ctx.music.song_id.clone().and_then(|id| ctx.lib.find(&id).cloned()).and_then(|e| ctx.cover(&e));
+        let builder_art = ctx.lib.songs.iter().rev().find(|e| e.player || !e.id.is_empty()).cloned().and_then(|e| ctx.cover(&e));
+        let mut order = 0usize;
+        for p in &main {
+            let k = self.enter(order);
+            order += 1;
+            let art = match p.item {
+                Item::Play => cover.clone(),
+                Item::Builder => builder_art.clone(),
+                _ => None,
+            };
+            let sub = match p.item {
+                Item::Play => tn!("ui.home.songs", ctx.lib.songs.len()),
+                _ => t!("ui.home.builder_sub").to_string(),
+            };
+            self.draw_plate(ctx, p, o, k, art.as_ref(), &sub, 0.0);
+        }
+        // The bottom row: FRIENDS / MORE, or MORE's four, swapping with a drop.
+        let swap = (self.more_k - 0.5).abs() * 2.0;
+        for (i, p) in row.iter().enumerate() {
+            let k = self.enter(order + i.min(1)) * ease_out_back(clamp01(swap * 1.2 - i as f32 * 0.08));
+            let sub = match p.item {
+                Item::Friends => friends_sub(ctx),
+                Item::More => t!("ui.home.more_sub").to_string(),
+                _ => String::new(),
+            };
+            self.draw_plate(ctx, p, o, k, None, &sub, (1.0 - swap) * 30.0);
+        }
+        order += 2;
+        // NEW on PLAY.
+        if new_songs > 0 {
+            let k = ease_out_back(self.enter(order));
+            let c = o + vec2(60.0 + 680.0 - 16.0, -2.0);
+            if k > 0.0 {
+                draw::diamond(c + vec2(3.0, 5.0), 46.0 * k, alpha(BLACK, 0.3 * k));
+                draw::diamond(c, 46.0 * k, alpha(WHITE, 0.85 * k));
+                draw::diamond(c, 42.0 * k, alpha(hex(0x2a9d93), k));
+                draw::text_t(&ctx.gfx, F::UiBold, t!("ui.home.new"), c.x, c.y, 15.0 * k, 0.08, alpha(WHITE, k), Align::Center);
             }
         }
-
-        // ---- tiles: level 0 folds into the orb while PLAY's band unfolds out of it
-        for l in 0..2usize {
-            let v = self.open_k * if l == 0 { 1.0 - self.sub_k } else { self.sub_k };
-            if v > 0.01 {
-                self.draw_band(ctx, l, v, c.x, beat.pulse);
-            }
+        order += 1;
+        if self.has_continue {
+            self.draw_continue(ctx, o + vec2(965.0, 285.0), self.enter(order));
         }
-
-        // ---- the orb on top
-        shell::orb(ctx, c, r, self.orb_k, 1.0);
-
-        // ---- under the orb: the hint when alone, the selected tile's line when open
+        order += 1;
+        if let Some(e) = newest {
+            self.draw_newest(ctx, e, vw, vh, self.enter(order));
+        }
         let g = &ctx.gfx;
-        let idle_k = clamp01((1.0 - self.open_k) * 1.5) * clamp01((self.t - 2.5) / 1.2);
-        if idle_k > 0.01 {
-            let a = idle_k * (0.55 + 0.25 * (ctx.time * 2.0).sin().abs());
-            draw::text_t(g, F::UiBold, t!("ui.menu.hint"), c.x, (c.y + r * 1.62 + 34.0).min(vh - 110.0), 15.0, 0.45, alpha(TEXT_DIM, a), Align::Center);
-        }
-        if self.level >= 0 {
-            let l = self.level as usize;
-            let it = self.items(l)[self.sel[l].min(self.items(l).len() - 1)];
-            let rects = self.tile_rects(l, vw, vh);
-            if let Some(rr) = rects.get(self.sel[l]) {
-                let d = it.desc();
-                let a = self.anim[l][self.sel[l]] * clamp01(self.open_k * 2.0 - 1.0);
-                if !d.is_empty() && a > 0.01 {
-                    let x = (rr.x + rr.w / 2.0 - 12.0).clamp(c.x + ORB_OPEN, vw - 60.0);
-                    draw::text_t(g, F::UiSemi, d, x, rr.y + rr.h + 52.0, 17.0, 0.02, alpha(TEXT, 0.85 * a), Align::Center);
-                }
-            }
-        }
+        let ver = format!("v{} · {}", crate::update::current_version(), crate::online::api::CODENAME.to_uppercase());
+        draw::text_t(g, F::UiSemi, &ver, 44.0, vh - 40.0, 14.0, 0.28, alpha(TEXT_DIM, 0.6), Align::Left);
+        let _ = acc;
     }
 
-    fn draw_band(&self, ctx: &mut Ctx, l: usize, v: f32, from_x: f32, pulse: f32) {
-        let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+    #[allow(clippy::too_many_arguments)]
+    fn draw_plate(&mut self, ctx: &mut Ctx, p: &Plate, o: Vec2, k: f32, art: Option<&Texture2D>, sub: &str, drop: f32) {
+        if k <= 0.01 {
+            return;
+        }
         let acc = ctx.stage.accent;
-        let items = self.items(l);
-        let rects = self.tile_rects(l, vw, vh);
-        for (i, (it, rr)) in items.iter().zip(rects.iter()).enumerate() {
-            let k = ease_out_cubic(clamp01(v * 1.5 - i as f32 * 0.1));
-            if k <= 0.01 {
-                continue;
-            }
-            // Slide out of the orb.
-            let x = from_x + (rr.x - from_x) * k;
-            let r = Rect::new(x, rr.y, rr.w, rr.h);
-            let a = self.anim[l][i];
-            let tint = it.tint(acc);
-            // Rounded cards: quiet when idle, the tile's own colour when picked.
-            shell::shadow(r, 20.0, k * (0.6 + 0.4 * a));
-            let fill = mix(mix(BG1, tint, 0.14), tint, 0.9 * a);
-            shell::rrect(r, 20.0, alpha(fill, 0.97 * k));
-            shell::rrect(Rect::new(r.x, r.y, r.w, r.h * 0.5), 20.0, alpha(WHITE, (0.03 + 0.06 * a + 0.05 * a * pulse) * k));
-            let cx = r.x + r.w / 2.0;
-            let g = &ctx.gfx;
-            let col = alpha(mix(mix(TEXT_DIM, tint, 0.5), WHITE, a), k);
-            if *it == Item::Continue {
-                self.draw_continue(ctx, r, a, k);
-                continue;
-            }
-            let bounce = 1.0 + 0.14 * a + 0.05 * a * pulse;
-            icons::draw(it.icon(), vec2(cx, r.y + 70.0 - 6.0 * a), 46.0 * bounce, col);
-            let (label, size) = fit_shrink(g, it.label(), 21.0, r.w - 30.0);
-            draw::text_t(g, F::Hero, &label, cx, r.y + r.h - 42.0, size, 0.02, col, Align::Center);
+        let a = self.anim[idx(p.item)];
+        let press = self.press[idx(p.item)];
+        let e = ease_out_back(k);
+        // In from the left; leans right on hover; a quick squash on a press.
+        let sc = 1.0 - 0.035 * (press * std::f32::consts::PI).sin();
+        let x = o.x + p.r.x - (1.0 - e) * 90.0 + 16.0 * ease_out_cubic(a);
+        let y = o.y + p.r.y + drop;
+        let (w, h) = (p.r.w * sc, p.r.h * sc);
+        let (x, y) = (x + (p.r.w - w) / 2.0, y + (p.r.h - h) / 2.0);
+        let al = clamp01(k * 2.0);
+        self.hits.push((p.item, Rect::new(x, y, w, h)));
+        let pts = [vec2(x + SKEW, y), vec2(x + w, y), vec2(x + w - SKEW, y + h), vec2(x, y + h)];
+        // Shadow, body, art, outline.
+        draw::poly(&pts.map(|q| q + vec2(6.0, 14.0)), alpha(BLACK, 0.3 * al));
+        draw::poly(&pts, alpha(mix(PLATE, mix(PLATE, acc, 0.14), a), PLATE.a * al));
+        if let Some(t) = art {
+            plate_art(t, x, y, w, h, al * (0.85 + 0.15 * a));
+        }
+        // Top sheen.
+        draw::poly(&[pts[0], pts[1], vec2(x + w - SKEW * 0.15, y + h * 0.15), vec2(x + SKEW * 0.85, y + h * 0.15)], alpha(WHITE, (0.03 + 0.04 * a) * al));
+        if a > 0.01 {
+            draw::outline(&pts, 2.0, alpha(WHITE, 0.6 * a * al), true);
+            // The selection diamond on the left.
+            let c = vec2(x - 26.0, y + h / 2.0);
+            ctx.gfx.additive(true);
+            draw::glow_raw(&ctx.gfx, c, 30.0, alpha(WHITE, 0.4 * a * al));
+            ctx.gfx.additive(false);
+            draw::diamond(c, 8.0 * a, alpha(WHITE, al));
+        }
+        // The colour line underneath.
+        let ec = p.item.edge(acc);
+        draw::poly(&[vec2(x + 14.0, y + h + 6.0), vec2(x + w - SKEW - 10.0, y + h + 6.0), vec2(x + w - SKEW - 12.0, y + h + 11.0), vec2(x + 12.0, y + h + 11.0)], alpha(ec, (0.75 + 0.25 * a) * al));
+        // Title and the line under it.
+        let g = &ctx.gfx;
+        let tx = x + SKEW * 0.6 + p.size * 0.25 + 20.0;
+        let title_y = if sub.is_empty() { y + h * 0.5 } else { y + h * 0.42 };
+        let max_w = w * if art.is_some() { 0.6 } else { 0.86 } - (tx - x);
+        let size = fit_size(g, F::Light, p.item.label(), p.size, max_w);
+        draw::text_t(g, F::Light, p.item.label(), tx, title_y, size, 0.0, alpha(WHITE, al), Align::Left);
+        if !sub.is_empty() {
+            let sy = y + h - 24.0;
+            draw::diamond(vec2(tx + 5.0, sy), 4.0, alpha(WHITE, 0.6 * al));
+            let tr = if p.size < 60.0 { 0.16 } else { 0.26 };
+            let s = draw::fit(g, F::UiBold, sub, 14.0, tr, w - (tx - x) - SKEW - 34.0);
+            draw::text_t(g, F::UiBold, &s, tx + 18.0, sy, 14.0, tr, alpha(WHITE, 0.62 * al), Align::Left);
         }
     }
 
-    /// JUMP BACK IN: the last song's cover with its title.
-    fn draw_continue(&self, ctx: &mut Ctx, r: Rect, a: f32, k: f32) {
+    /// CONTINUE: the last song's cover in a big diamond.
+    fn draw_continue(&mut self, ctx: &mut Ctx, c: Vec2, k: f32) {
+        if k <= 0.01 {
+            return;
+        }
         let Some(id) = ctx.settings.last_song.clone() else {
             return;
         };
         let e = ctx.lib.find(&id).cloned();
         let cover = e.as_ref().and_then(|e| ctx.cover(e));
-        let g = &ctx.gfx;
-        let cx = r.x + r.w / 2.0;
-        let cs = 76.0 + 10.0 * a;
+        let a = self.anim[idx(Item::Continue)];
+        let press = self.press[idx(Item::Continue)];
+        let r = 190.0 * ease_out_back(k) * (1.0 + 0.04 * a - 0.04 * (press * std::f32::consts::PI).sin());
+        let al = clamp01(k * 2.0);
+        self.hits.push((Item::Continue, Rect::new(c.x - r * 0.7, c.y - r * 0.7, r * 1.4, r * 1.4)));
+        let spin = (1.0 - ease_out_cubic(k)) * 0.6;
+        let pts = |rr: f32| -> [Vec2; 4] { [0.0f32, 1.0, 2.0, 3.0].map(|i| c + Vec2::from_angle(spin - std::f32::consts::FRAC_PI_2 + i * std::f32::consts::FRAC_PI_2) * rr) };
+        draw::poly(&pts(r + 6.0).map(|q| q + vec2(8.0, 18.0)), alpha(BLACK, 0.35 * al));
+        draw::poly(&pts(r + 5.0), alpha(WHITE, 0.92 * al));
+        draw::poly(&pts(r), alpha(PLATE, al));
         if let Some(t) = cover {
-            draw_rectangle(cx - cs / 2.0 - 3.0, r.y + 18.0 - 3.0, cs + 6.0, cs + 6.0, alpha(WHITE, 0.8 * k));
-            draw_texture_ex(&t, cx - cs / 2.0, r.y + 18.0, alpha(WHITE, k), DrawTextureParams { dest_size: Some(vec2(cs, cs)), ..Default::default() });
-            icons::draw(Icon::Play, vec2(cx, r.y + 18.0 + cs / 2.0), 30.0 * (0.8 + 0.4 * a), alpha(WHITE, k * (0.4 + 0.6 * a)));
+            // The cover fills the diamond (UVs from the square the diamond's corners sit on).
+            let q = pts(r);
+            let uv = [vec2(0.5, 0.0), vec2(1.0, 0.5), vec2(0.5, 1.0), vec2(0.0, 0.5)];
+            let col = alpha(Color::new(0.82, 0.82, 0.86, 1.0), al);
+            let dark = alpha(Color::new(0.35, 0.33, 0.4, 1.0), al);
+            let cols = [col, col, dark, col];
+            let vertices: Vec<Vertex> = (0..4).map(|i| Vertex::new(q[i].x, q[i].y, 0.0, uv[i].x, uv[i].y, cols[i])).collect();
+            draw_mesh(&Mesh { vertices, indices: vec![0, 1, 2, 0, 2, 3], texture: Some(t) });
         }
-        let col = alpha(mix(TEXT, WHITE, a), k);
-        let (label, size) = fit_shrink(g, Item::Continue.label(), 22.0, r.w - 30.0);
-        draw::text_t(g, F::Hero, &label, cx, r.y + r.h - 50.0, size, 0.02, col, Align::Center);
+        if a > 0.01 {
+            draw::outline(&pts(r + 5.0), 3.0, alpha(ctx.stage.accent, a * al), true);
+        }
+        let g = &ctx.gfx;
+        let size = fit_size(g, F::Light, Item::Continue.label(), 46.0, r * 1.15);
+        draw::text_stroke(g, F::Light, Item::Continue.label(), c.x, c.y + 26.0, size, 0.0, alpha(WHITE, al), alpha(BLACK, 0.45 * al), 2.0, Align::Center);
         if let Some(e) = e {
-            let t = draw::fit(g, F::UiSemi, &e.meta.title, 14.0, 0.02, r.w - 30.0);
-            draw::text_t(g, F::UiSemi, &t, cx, r.y + r.h - 24.0, 14.0, 0.02, alpha(TEXT_DIM, k), Align::Center);
+            let d = crate::chart::Difficulty::from_index(ctx.settings.last_difficulty.min(4));
+            let line = crate::i18n::upper(&format!("{} · {}", e.meta.title, d.name()));
+            let s = draw::fit(g, F::UiBold, &line, 13.0, 0.24, r * 1.0);
+            draw::text_t(g, F::UiBold, &s, c.x, c.y + 66.0, 13.0, 0.24, alpha(WHITE, 0.8 * al), Align::Center);
         }
     }
 
-    /// Keys for the hint bar.
-    pub fn hints(&self) -> Vec<(&'static str, &'static str)> {
-        if self.level < 0 {
-            vec![("ENTER", t!("ui.menu.open")), ("ESC", t!("menus.title.quit"))]
-        } else {
-            vec![("← →", t!("ui.menu.pick")), ("ENTER", t!("ui.menu.choose")), ("ESC", t!("ui.back"))]
+    /// The newest song in the bottom-right corner, with a vertical NEW SONG tab.
+    fn draw_newest(&mut self, ctx: &mut Ctx, e: &crate::song::SongEntry, vw: f32, vh: f32, k: f32) {
+        if k <= 0.01 {
+            return;
         }
+        let cover = ctx.cover(e);
+        let a = self.anim[idx(Item::NewSong)];
+        let ek = ease_out_back(k);
+        let tab_w = 54.0;
+        let x_off = (1.0 - ek) * 300.0;
+        let tab = Rect::new(vw - tab_w + x_off, vh - 270.0, tab_w, 270.0);
+        draw_rectangle(tab.x, tab.y, tab.w, tab.h, alpha(PLATE, PLATE.a * clamp01(k * 2.0)));
+        draw_rectangle(tab.x, tab.y, 3.0, tab.h, alpha(ctx.stage.accent, clamp01(k * 2.0)));
+        let g = &ctx.gfx;
+        draw::text_rot(g, F::UiBold, Item::NewSong.label(), tab.x + tab.w / 2.0, tab.y + tab.h / 2.0, 18.0, -std::f32::consts::FRAC_PI_2, alpha(WHITE, clamp01(k * 2.0)));
+        let s = 196.0 * (1.0 + 0.03 * a);
+        let r = Rect::new(tab.x - 22.0 - s, vh - 36.0 - s - 6.0 * a, s, s);
+        self.hits.push((Item::NewSong, r));
+        draw_rectangle(r.x + 6.0, r.y + 14.0, r.w, r.h, alpha(BLACK, 0.3 * k));
+        draw_rectangle(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0, alpha(if a > 0.5 { ctx.stage.accent } else { WHITE }, clamp01(k * 2.0)));
+        if let Some(t) = cover {
+            draw_texture_ex(&t, r.x, r.y, alpha(WHITE, clamp01(k * 2.0)), DrawTextureParams { dest_size: Some(vec2(r.w, r.h)), ..Default::default() });
+        }
+        let title = draw::fit(g, F::UiBold, &crate::i18n::upper(&e.meta.title), 15.0, 0.12, s + 40.0);
+        draw::text_t(g, F::UiBold, &title, r.x + r.w, r.y - 18.0, 15.0, 0.12, alpha(TEXT, 0.85 * clamp01(k * 2.0)), Align::Right);
     }
 
-    /// The toolbar and BACK show once the menu is open.
     pub fn chrome(&self) -> f32 {
-        clamp01(self.open_k * 1.3 - 0.2)
+        let out = self.exit.map(|(e, _)| clamp01(e / 0.2)).unwrap_or(0.0);
+        clamp01(self.t / 0.35) * (1.0 - out)
+    }
+
+    pub fn leaving(&self) -> bool {
+        self.exit.is_some()
     }
 
     pub fn back(&mut self, ctx: &mut Ctx) {
-        self.set_level(ctx, self.level - 1);
+        self.set_more(ctx, false);
     }
 }
 
-/// The label at `size`, shrunk (down to 55 %) before it's cut short to fit `max_w`.
-fn fit_shrink(g: &crate::gfx::Gfx, s: &str, size: f32, max_w: f32) -> (String, f32) {
-    let w = draw::measure(g, F::Hero, s, size, 0.02);
-    if w <= max_w {
-        return (s.to_string(), size);
+fn friends_sub(ctx: &Ctx) -> String {
+    use crate::online::Status;
+    match ctx.account.status {
+        Status::Online => {
+            let n = ctx.online.social.friends.as_ref().map(|f| f.friends.iter().filter(|f| f.online).count()).unwrap_or(0);
+            tn!("ui.home.online", n)
+        }
+        Status::Offline => t!("ui.home.offline").to_string(),
+        _ => t!("ui.home.log_in").to_string(),
     }
-    let size = (size * max_w / w).max(size * 0.55);
-    (draw::fit(g, F::Hero, s, size, 0.02, max_w), size)
+}
+
+/// The largest size up to `size` at which `s` fits `max_w`.
+fn fit_size(g: &crate::gfx::Gfx, f: F, s: &str, size: f32, max_w: f32) -> f32 {
+    let w = draw::measure(g, f, s, size, 0.0);
+    if w <= max_w {
+        size
+    } else {
+        (size * max_w / w).max(size * 0.5)
+    }
+}
+
+/// The song art on a plate's right edge: the lower part of the cover, fading in from the left,
+/// following the plate's slant.
+fn plate_art(t: &Texture2D, x: f32, y: f32, w: f32, h: f32, a: f32) {
+    let x0 = x + w * 0.56;
+    let x1 = x + w;
+    // UVs: a strip from the cover's lower middle, matching the area's aspect.
+    let aspect = (x1 - x0) / h;
+    // The cover's middle band (generated covers carry their title along the bottom).
+    let vh = (1.0 / aspect).min(1.0) * 0.8;
+    let (v0, v1) = (0.42 - vh / 2.0, 0.42 + vh / 2.0);
+    let (u0, u1) = (0.05, 0.95);
+    let clear = Color::new(1.0, 1.0, 1.0, 0.0);
+    let full = Color::new(1.0, 1.0, 1.0, a);
+    let pts = [vec2(x0 + SKEW * 0.5, y), vec2(x1, y), vec2(x1 - SKEW, y + h), vec2(x0 - SKEW * 0.5, y + h)];
+    let uvs = [vec2(u0, v0), vec2(u1, v0), vec2(u1, v1), vec2(u0, v1)];
+    let cols = [clear, full, full, clear];
+    let vertices: Vec<Vertex> = (0..4).map(|i| Vertex::new(pts[i].x, pts[i].y, 0.0, uvs[i].x, uvs[i].y, cols[i])).collect();
+    draw_mesh(&Mesh { vertices, indices: vec![0, 1, 2, 0, 2, 3], texture: Some(t.clone()) });
 }

@@ -26,5 +26,33 @@
   "ui.credits.direction": "YÖNETİM VE YAPIM",
   "ui.credits.art": "GÖRSEL TASARIM VE ARAYÜZ",
   "ui.credits.testing": "TEST",
-  "ui.credits.pages": "SAYFALAR"
+  "ui.credits.pages": "SAYFALAR",
+  "ui.home.play": "Oyna",
+  "ui.home.builder": "Builder",
+  "ui.home.friends": "Arkadaşlar",
+  "ui.home.more": "Daha fazla",
+  "ui.home.continue": "Devam",
+  "ui.home.new_song": "YENİ ŞARKI",
+  "ui.home.settings": "Ayarlar",
+  "ui.home.tutorial": "Eğitim",
+  "ui.home.credits": "Emeği Geçenler",
+  "ui.home.quit": "Çıkış",
+  "ui.home.builder_sub": "KENDİNİNKİNİ YAP",
+  "ui.home.more_sub": "AYARLAR · EKİP",
+  "ui.home.new": "YENİ",
+  "ui.home.offline": "ÇEVRİMDIŞI",
+  "ui.home.log_in": "GİRİŞ YAP",
+  "ui.bar.pause": "Duraklat / oynat",
+  "ui.bar.online": "ÇEVRİMİÇİ",
+  "ui.bar.offline": "ÇEVRİMDIŞI",
+  "ui.bar.not_logged_in": "GİRİŞ YAPILMADI",
+  "ui.bar.main_menu": "Ana menü",
+  "ui.home.songs": {
+    "one": "{n} ŞARKI",
+    "other": "{n} ŞARKI"
+  },
+  "ui.home.online": {
+    "one": "{n} ÇEVRİMİÇİ",
+    "other": "{n} ÇEVRİMİÇİ"
+  }
 }

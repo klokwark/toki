@@ -131,6 +131,8 @@ pub struct Ctx {
     pub transition: Transition,
     /// The menus' shared frame (scenes/shell.rs).
     pub shell: crate::scenes::shell::Shell,
+    /// The menus' live level backdrop (scenes/world.rs).
+    pub menu_world: Option<crate::scenes::world::MenuWorld>,
     pub fps_avg: f32,
     pub frame: u64,
     /// Video export: fixed 60 fps steps, offline audio.
@@ -196,6 +198,7 @@ impl Ctx {
             quit: false,
             transition: Transition { t: 0.0, active: false, pending: None, swapped: false, color: IRIS, quiet: false, slide: 0.0 },
             shell: Default::default(),
+            menu_world: None,
             fps_avg: 60.0,
             frame: 0,
             recording: false,

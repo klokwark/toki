@@ -15,8 +15,8 @@ use crate::util::*;
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
-/// Toolbar height (virtual units).
-pub const BAR_H: f32 = 60.0;
+/// Below the top bar (virtual units).
+pub const BAR_H: f32 = 100.0;
 
 #[derive(Default)]
 pub struct Shell {
@@ -27,6 +27,8 @@ pub struct Shell {
     bar_anim: [f32; 8],
     /// BACK tab hover.
     back_k: f32,
+    /// The menu music is paused from the top bar.
+    pub music_paused: bool,
     back_hot: bool,
 }
 
@@ -85,103 +87,88 @@ pub fn decor(ctx: &Ctx, amount: f32) {
     g.additive(false);
 }
 
-// ------------------------------------------------------------------ the orb
-
-/// The main menu's centrepiece: the logo's ball-O ring around a white ball, both pulsing to
-/// the beat, inside a slowly turning ring of spectrum spokes. `hover` 0..1, `a` opacity.
-pub fn orb(ctx: &Ctx, c: Vec2, r: f32, hover: f32, a: f32) {
-    if a <= 0.0 || r <= 1.0 {
-        return;
-    }
-    let g = &ctx.gfx;
-    let beat = ctx.beat();
-    let acc = ctx.stage.accent;
-    let r = r * (1.0 + beat.pulse * 0.04 + hover * 0.06);
-    let sp = &ctx.music.spectrum;
-    g.additive(true);
-    draw::glow_raw(g, c, r * 2.6, alpha(acc, (0.2 + 0.2 * beat.pulse + 0.1 * hover) * a));
-    // Spectrum spokes: the low half of the spectrum mirrored around the circle, so the bass
-    // sits left and right and the whole ring stays symmetrical.
-    let spokes = 120;
-    let rot = ctx.time * 0.1;
-    let half = BANDS * 3 / 4;
-    for i in 0..spokes {
-        let k = i % (half * 2);
-        let b = if k < half { k } else { half * 2 - 1 - k };
-        let v = sp[b].clamp(0.0, 1.0).powf(0.8);
-        let ang = rot + i as f32 / spokes as f32 * TAU;
-        let d = vec2(ang.cos(), ang.sin());
-        let r0 = r * 1.06;
-        let len = r * (0.03 + v * 0.42);
-        let (p0, p1) = (c + d * r0, c + d * (r0 + len));
-        draw_line(p0.x, p0.y, p1.x, p1.y, (r * 0.03).max(2.0), alpha(mix(acc, WHITE, 0.3 + 0.4 * v), (0.25 + 0.6 * v) * a));
-    }
-    g.additive(false);
-    // A dark disc so the ring reads over anything behind it.
-    circle(c, r * 0.99, alpha(BG0, 0.8 * a));
-    crate::logo::orb_ring(g, c, r, ctx.time * 0.2, a);
-    // The ball: a white core that kicks with the beat.
-    let br = r * 0.34 * (1.0 + beat.pulse * 0.14);
-    g.additive(true);
-    draw::glow_raw(g, c, br * 3.2, alpha(WHITE, (0.18 + 0.25 * beat.pulse) * a));
-    g.additive(false);
-    circle(c, br, alpha(WHITE, a));
-    circle(c + vec2(-br * 0.22, -br * 0.24), br * 0.42, alpha(mix(WHITE, acc, 0.12), 0.35 * a));
-}
-
-// ------------------------------------------------------------------ toolbar
+// ------------------------------------------------------------------ top bar
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Bar {
     Home,
-    Settings,
     Prev,
+    PlayPause,
     Next,
     Friends,
+    Settings,
     Account,
 }
 
-/// The top toolbar: HOME and SETTINGS on the left, the song that's playing (with previous /
-/// next), FRIENDS and you on the right. `vis` 0..1 slides it in from the top.
-pub fn toolbar(ctx: &mut Ctx, vis: f32) -> Option<Bar> {
+/// Bar height and its distance from the top edge.
+pub const BAR_Y: f32 = 22.0;
+pub const BAR_ISLAND_H: f32 = 68.0;
+
+/// A floating glass island: dark, two corners cut.
+fn island(r: Rect, a: f32) {
+    let c = 16.0;
+    let pts = [vec2(r.x + c, r.y), vec2(r.x + r.w, r.y), vec2(r.x + r.w, r.y + r.h - c), vec2(r.x + r.w - c, r.y + r.h), vec2(r.x, r.y + r.h), vec2(r.x, r.y + c)];
+    draw::poly(&pts.map(|p| p + vec2(0.0, 10.0)), alpha(BLACK, 0.22 * a));
+    draw::poly(&pts, alpha(Color::new(0.06, 0.055, 0.09, 1.0), 0.84 * a));
+    draw::outline(&pts, 1.0, alpha(WHITE, 0.09 * a), true);
+}
+
+/// The top bar: three floating islands, each dropping in on its own (`vis` 0..1). Left: the
+/// logo and where you are (`section`); middle: the menu music (cover, title, artist,
+/// progress, previous / pause / next); right: friends, settings and you.
+pub fn topbar(ctx: &mut Ctx, vis: f32, section: &str) -> Option<Bar> {
     if vis <= 0.0 {
         ctx.shell.bar_hot = None;
         return None;
     }
-    let (vw, acc) = (ctx.gfx.vw, ctx.stage.accent);
-    let y0 = -BAR_H * (1.0 - ease_out_cubic(vis));
-    let bar = Rect::new(0.0, y0, vw, BAR_H);
-    draw_rectangle(bar.x, bar.y, bar.w, bar.h, alpha(BG0, 0.86));
-    draw::quad(
-        [vec2(0.0, y0 + BAR_H), vec2(vw, y0 + BAR_H), vec2(vw, y0 + BAR_H + 14.0), vec2(0.0, y0 + BAR_H + 14.0)],
-        [alpha(BG0, 0.5), alpha(BG0, 0.5), alpha(BG0, 0.0), alpha(BG0, 0.0)],
-    );
-    draw::quad(
-        [vec2(0.0, y0 + BAR_H - 1.5), vec2(vw * 0.5, y0 + BAR_H - 1.5), vec2(vw * 0.5, y0 + BAR_H), vec2(0.0, y0 + BAR_H)],
-        [alpha(acc, 0.9), alpha(acc, 0.0), alpha(acc, 0.0), alpha(acc, 0.9)],
-    );
+    let vw = ctx.gfx.vw;
+    let acc = ctx.stage.accent;
+    let drop = |i: usize| -> (f32, f32) {
+        let k = clamp01(vis * 1.6 - i as f32 * 0.25);
+        (-(1.0 - ease_out_back(k)) * 110.0, clamp01(k * 2.0))
+    };
+    let h = BAR_ISLAND_H;
+    let mut items: Vec<(Bar, Rect)> = Vec::new();
 
-    // ---- items: (kind, rect)
-    let s = BAR_H;
-    let mut items: Vec<(Bar, Rect)> = vec![(Bar::Home, Rect::new(0.0, y0, s, s)), (Bar::Settings, Rect::new(s, y0, s, s))];
-    // Now playing, after the two buttons.
-    let np_x = s * 2.0 + 18.0;
+    // ---- left: logo + section
+    let (dy0, a0) = drop(0);
+    let g = &ctx.gfx;
+    let sec = crate::i18n::upper(section);
+    let sw = draw::measure(g, F::UiBold, &sec, 14.0, 0.3);
+    let left = Rect::new(40.0, BAR_Y + dy0, 26.0 + 34.0 + 16.0 + 92.0 + 26.0 + sw + 30.0, h);
+    island(left, a0);
+    items.push((Bar::Home, Rect::new(left.x, left.y, 160.0, h)));
+
+    // ---- middle: the music
+    let (dy1, a1) = drop(1);
+    let mid = Rect::new(vw / 2.0 - 290.0, BAR_Y + dy1, 580.0, h);
+    island(mid, a1);
     let has_song = ctx.music.song_id.is_some();
-    let np_w = if has_song { now_playing_width(ctx) } else { 0.0 };
+    let ctl_y = mid.y + h / 2.0;
+    let ctl_x = mid.x + mid.w - 152.0;
     if has_song {
-        items.push((Bar::Prev, Rect::new(np_x + np_w + 8.0, y0 + 10.0, 40.0, 40.0)));
-        items.push((Bar::Next, Rect::new(np_x + np_w + 50.0, y0 + 10.0, 40.0, 40.0)));
+        items.push((Bar::Prev, Rect::new(ctl_x, ctl_y - 21.0, 42.0, 42.0)));
+        items.push((Bar::PlayPause, Rect::new(ctl_x + 48.0, ctl_y - 21.0, 42.0, 42.0)));
+        items.push((Bar::Next, Rect::new(ctl_x + 96.0, ctl_y - 21.0, 42.0, 42.0)));
     }
-    // Right side: you, then friends to your left.
-    let acc_w = account_width(ctx);
-    let ax = vw - acc_w;
-    items.push((Bar::Account, Rect::new(ax, y0, acc_w, s)));
-    let fw = friends_width(ctx);
-    items.push((Bar::Friends, Rect::new(ax - fw, y0, fw, s)));
+
+    // ---- right: friends, settings, you
+    let (dy2, a2) = drop(2);
+    let (name, status) = account_name(ctx);
+    let g = &ctx.gfx;
+    let n = draw::fit(g, F::UiBold, &name, 18.0, 0.06, 200.0);
+    let nw = draw::measure(g, F::UiBold, &n, 18.0, 0.06).max(draw::measure(g, F::UiBold, status.0, 12.0, 0.2));
+    let rw = 18.0 + 44.0 * 2.0 + 22.0 + nw + 14.0 + 56.0 + 12.0;
+    let right = Rect::new(vw - 40.0 - rw, BAR_Y + dy2, rw, h);
+    island(right, a2);
+    let cy = right.y + h / 2.0;
+    items.push((Bar::Friends, Rect::new(right.x + 14.0, cy - 22.0, 44.0, 44.0)));
+    items.push((Bar::Settings, Rect::new(right.x + 60.0, cy - 22.0, 44.0, 44.0)));
+    items.push((Bar::Account, Rect::new(right.x + 114.0, right.y, right.w - 114.0, h)));
 
     // ---- hover / click
     let m = ctx.ui.mouse;
-    let hot = if vis > 0.9 { items.iter().position(|(_, r)| r.contains(m)) } else { None };
+    let hot = if vis > 0.95 { items.iter().position(|(_, r)| r.contains(m)) } else { None };
     if hot != ctx.shell.bar_hot {
         if let (Some(i), true) = (hot, ctx.ui.mouse_moved) {
             ctx.hover_sfx(i);
@@ -189,7 +176,7 @@ pub fn toolbar(ctx: &mut Ctx, vis: f32) -> Option<Bar> {
         ctx.shell.bar_hot = hot;
     }
     for (i, a) in ctx.shell.bar_anim.iter_mut().enumerate() {
-        *a = damp(*a, if hot == Some(i) { 1.0 } else { 0.0 }, 16.0, ctx.dt);
+        *a = damp(*a, if hot == Some(i) { 1.0 } else { 0.0 }, 18.0, ctx.dt);
     }
     let mut out = None;
     if let Some(i) = hot {
@@ -199,143 +186,143 @@ pub fn toolbar(ctx: &mut Ctx, vis: f32) -> Option<Bar> {
             out = Some(items[i].0);
         }
     }
+    let anims = ctx.shell.bar_anim;
+    let hk = |kind: Bar| -> f32 { items.iter().position(|(b, _)| *b == kind).map(|i| anims[i.min(7)]).unwrap_or(0.0) };
 
-    // ---- draw
-    for (i, (kind, r)) in items.iter().enumerate() {
-        let k = ctx.shell.bar_anim[i];
-        if k > 0.01 && !matches!(kind, Bar::Prev | Bar::Next) {
-            draw_rectangle(r.x, r.y, r.w, r.h, alpha(acc, 0.14 * k));
-            draw_rectangle(r.x, r.y + r.h - 3.0, r.w, 3.0, alpha(acc, k));
-        }
-        let col = mix(TEXT_DIM, WHITE, k);
-        let c = vec2(r.x + r.w / 2.0, r.y + r.h / 2.0);
-        match kind {
-            Bar::Home => {
-                crate::logo::orb_ring(&ctx.gfx, c, 15.0 + 1.5 * k, ctx.time * 0.2, 0.9 + 0.1 * k);
-                circle(c, 5.0, WHITE);
-            }
-            Bar::Settings => icons::draw(Icon::Gear, c, 24.0, col),
-            Bar::Prev | Bar::Next => {
-                if k > 0.01 {
-                    circle(c, 18.0, alpha(acc, 0.2 * k));
-                }
-                icons::draw(if *kind == Bar::Prev { Icon::Prev } else { Icon::Next }, c, 18.0, col);
-            }
-            Bar::Friends => draw_friends(ctx, *r, col),
-            Bar::Account => draw_account(ctx, *r, col),
-        }
-    }
+    // ---- draw: left
+    let g = &ctx.gfx;
+    let lc = vec2(left.x + 26.0 + 17.0, left.y + h / 2.0);
+    let hh = hk(Bar::Home);
+    crate::logo::orb_ring(g, lc, 17.0 * (1.0 + 0.08 * hh), ctx.time * 0.2, a0);
+    circle(lc, 6.5, alpha(WHITE, a0));
+    draw::text_t(g, F::UiBold, "TOKI", lc.x + 30.0, lc.y, 25.0, 0.34, alpha(mix(TEXT, WHITE, hh), a0), Align::Left);
+    let sx = lc.x + 30.0 + 92.0 + 8.0;
+    draw_line(sx, lc.y - 15.0, sx, lc.y + 15.0, 1.0, alpha(WHITE, 0.14 * a0));
+    draw::text_t(g, F::UiBold, &sec, sx + 18.0, lc.y, 14.0, 0.3, alpha(TEXT_DIM, a0), Align::Left);
+
+    // ---- draw: middle
     if has_song {
-        draw_now_playing(ctx, np_x, y0 + BAR_H / 2.0, np_w);
+        let id = ctx.music.song_id.clone().unwrap_or_default();
+        let cover = ctx.lib.find(&id).cloned().and_then(|e| ctx.cover(&e));
+        let g = &ctx.gfx;
+        let dc = vec2(mid.x + 14.0 + 24.0, mid.y + h / 2.0);
+        draw::diamond(dc, 27.0, alpha(WHITE, 0.85 * a1));
+        if let Some(t) = cover {
+            diamond_tex(&t, dc, 25.0, a1);
+        }
+        let tx = dc.x + 40.0;
+        let max_w = ctl_x - tx - 16.0;
+        let t = draw::fit(g, F::UiBold, &crate::i18n::upper(&ctx.music.title), 18.0, 0.08, max_w);
+        draw::text_t(g, F::UiBold, &t, tx, mid.y + 25.0, 18.0, 0.08, alpha(TEXT, a1), Align::Left);
+        let ar = draw::fit(g, F::Ui, &ctx.music.artist, 15.0, 0.02, max_w);
+        draw::text_t(g, F::Ui, &ar, tx, mid.y + 46.0, 15.0, 0.02, alpha(TEXT_DIM, a1), Align::Left);
+        // Progress through the loop, on the beat grid of the menu music.
+        let beat = ctx.beat();
+        let p = ((beat.pos / 32.0).rem_euclid(1.0)) as f32;
+        let (px0, px1, py) = (tx, ctl_x - 18.0, mid.y + h - 9.0);
+        draw_rectangle(px0, py, px1 - px0, 3.0, alpha(WHITE, 0.1 * a1));
+        draw_rectangle(px0, py, (px1 - px0) * p, 3.0, alpha(acc, a1));
+        let paused = ctx.shell.music_paused;
+        for (kind, icon) in [(Bar::Prev, Icon::Prev), (Bar::PlayPause, if paused { Icon::Play } else { Icon::Pause }), (Bar::Next, Icon::Next)] {
+            let Some((_, r)) = items.iter().find(|(b, _)| *b == kind) else { continue };
+            let k = hk(kind);
+            let c = vec2(r.x + r.w / 2.0, r.y + r.h / 2.0);
+            if kind == Bar::PlayPause {
+                rrect(*r, 10.0, alpha(mix(acc, WHITE, 0.15 * k), a1));
+                icons::draw(icon, c, 20.0, alpha(BG0, a1));
+            } else {
+                if k > 0.01 {
+                    rrect(*r, 10.0, alpha(WHITE, 0.08 * k * a1));
+                }
+                icons::draw(icon, c, 20.0, alpha(mix(TEXT_DIM, WHITE, k), a1));
+            }
+        }
     }
-    // Tooltip under the hovered item.
+
+    // ---- draw: right
+    let g = &ctx.gfx;
+    for (kind, icon) in [(Bar::Friends, Icon::User), (Bar::Settings, Icon::Gear)] {
+        let Some((_, r)) = items.iter().find(|(b, _)| *b == kind) else { continue };
+        let k = hk(kind);
+        if k > 0.01 {
+            rrect(*r, 10.0, alpha(WHITE, 0.08 * k * a2));
+        }
+        let c = vec2(r.x + r.w / 2.0, r.y + r.h / 2.0);
+        icons::draw(icon, c, 24.0, alpha(mix(TEXT_DIM, WHITE, k), a2));
+        if kind == Bar::Friends {
+            if let Some(n) = friends_online(ctx).filter(|n| *n > 0) {
+                let bc = c + vec2(13.0, -12.0);
+                rrect(Rect::new(bc.x - 10.0, bc.y - 10.0, 20.0, 20.0), 10.0, alpha(hex(0x2a9d93), a2));
+                draw::text_t(g, F::UiBold, &n.to_string(), bc.x, bc.y, 12.0, 0.0, alpha(WHITE, a2), Align::Center);
+            }
+        }
+    }
+    let sep = right.x + 112.0;
+    draw_line(sep, cy - 17.0, sep, cy + 17.0, 1.0, alpha(WHITE, 0.14 * a2));
+    let ka = hk(Bar::Account);
+    let ax = right.x + right.w - 12.0 - 28.0;
+    let nx = ax - 40.0;
+    draw::text_t(g, F::UiBold, &n, nx, cy - 9.0, 18.0, 0.06, alpha(mix(TEXT, WHITE, ka), a2), Align::Right);
+    draw::text_t(g, F::UiBold, status.0, nx, cy + 13.0, 12.0, 0.2, alpha(status.1, a2), Align::Right);
+    // The avatar: a diamond with your initial, rimmed in the song's colour.
+    let av = vec2(ax, cy);
+    draw::diamond(av, 27.0 + 2.0 * ka, alpha(acc, a2));
+    draw::diamond(av, 24.0, alpha(Color::new(0.12, 0.11, 0.17, 1.0), a2));
+    let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into());
+    draw::text_t(g, F::UiBold, &initial, av.x, av.y + 1.0, 18.0, 0.0, alpha(WHITE, a2), Align::Center);
+
+    // ---- tooltip under the hovered button
     if let Some(i) = hot {
         let (kind, r) = items[i];
         let tip = match kind {
             Bar::Home => t!("ui.bar.home"),
-            Bar::Settings => t!("ui.bar.settings"),
             Bar::Prev => t!("ui.bar.prev"),
+            Bar::PlayPause => t!("ui.bar.pause"),
             Bar::Next => t!("ui.bar.next"),
             Bar::Friends => t!("ui.bar.friends"),
-            Bar::Account => t!("ui.bar.account"),
+            Bar::Settings => t!("ui.bar.settings"),
+            Bar::Account if matches!(ctx.account.status, crate::online::Status::Online | crate::online::Status::Offline) => t!("ui.bar.account"),
+            Bar::Account => t!("ui.bar.log_in"),
         };
+        let k = ctx.shell.bar_anim[i.min(7)];
         let g = &ctx.gfx;
         let tw = draw::measure(g, F::UiBold, tip, 13.0, 0.12) + 22.0;
         let tx = (r.x + r.w / 2.0 - tw / 2.0).clamp(8.0, vw - tw - 8.0);
-        let k = ctx.shell.bar_anim[i];
-        let ty = y0 + BAR_H + 10.0 + (1.0 - k) * -6.0;
-        draw::chamfer(Rect::new(tx, ty, tw, 26.0), 5.0, alpha(BG0, 0.94 * k));
+        let ty = BAR_Y + h + 12.0 - (1.0 - k) * 6.0;
+        rrect(Rect::new(tx, ty, tw, 26.0), 6.0, alpha(Color::new(0.06, 0.055, 0.09, 1.0), 0.95 * k));
         draw::text_t(g, F::UiBold, tip, tx + tw / 2.0, ty + 13.0, 13.0, 0.12, alpha(TEXT, k), Align::Center);
     }
     out
 }
 
-fn now_playing_width(ctx: &Ctx) -> f32 {
-    let g = &ctx.gfx;
-    let t = crate::i18n::upper(&ctx.music.title);
-    let tw = draw::measure(g, F::UiBold, &t, 15.0, 0.06).min(320.0);
-    let aw = draw::measure(g, F::UiSemi, &ctx.music.artist, 13.0, 0.04).min(320.0);
-    44.0 + 12.0 + tw.max(aw) + 8.0
-}
-
-fn draw_now_playing(ctx: &mut Ctx, x: f32, cy: f32, w: f32) {
-    let Some(id) = ctx.music.song_id.clone() else {
-        return;
-    };
-    let cover = ctx.lib.find(&id).cloned().and_then(|e| ctx.cover(&e));
-    let g = &ctx.gfx;
-    let beat = ctx.beat();
-    let acc = ctx.stage.accent;
-    let cs = 40.0 * (1.0 + beat.pulse * 0.04);
-    if let Some(c) = cover {
-        draw_texture_ex(&c, x + 22.0 - cs / 2.0, cy - cs / 2.0, WHITE, DrawTextureParams { dest_size: Some(vec2(cs, cs)), ..Default::default() });
-    } else {
-        draw::diamond(vec2(x + 22.0, cy), 16.0, acc);
-    }
-    let tx = x + 56.0;
-    let t = draw::fit(g, F::UiBold, &crate::i18n::upper(&ctx.music.title), 15.0, 0.06, 320.0);
-    draw::text_t(g, F::UiBold, &t, tx, cy - 8.0, 15.0, 0.06, TEXT, Align::Left);
-    let a = draw::fit(g, F::UiSemi, &ctx.music.artist, 13.0, 0.04, 320.0);
-    draw::text_t(g, F::UiSemi, &a, tx, cy + 11.0, 13.0, 0.04, TEXT_DIM, Align::Left);
-    // A thin live spectrum under the block.
-    let n = 24;
-    let bw = (w - 56.0) / n as f32;
-    for i in 0..n {
-        let v = ctx.music.spectrum[(i * BANDS / n).min(BANDS - 1)].clamp(0.0, 1.0);
-        let h = 2.0 + v * 6.0;
-        draw_rectangle(tx + i as f32 * bw, cy + BAR_H / 2.0 - h - 2.0, (bw - 2.0).max(1.0), h, alpha(acc, 0.25 + 0.5 * v));
-    }
+/// A texture clipped to a diamond (its corners on the square's edge midpoints).
+pub fn diamond_tex(t: &Texture2D, c: Vec2, r: f32, a: f32) {
+    use macroquad::models::{draw_mesh, Mesh, Vertex};
+    let q = [vec2(c.x, c.y - r), vec2(c.x + r, c.y), vec2(c.x, c.y + r), vec2(c.x - r, c.y)];
+    let uv = [vec2(0.5, 0.0), vec2(1.0, 0.5), vec2(0.5, 1.0), vec2(0.0, 0.5)];
+    let col = alpha(WHITE, a);
+    let vertices: Vec<Vertex> = (0..4).map(|i| Vertex::new(q[i].x, q[i].y, 0.0, uv[i].x, uv[i].y, col)).collect();
+    draw_mesh(&Mesh { vertices, indices: vec![0, 1, 2, 0, 2, 3], texture: Some(t.clone()) });
 }
 
 fn friends_online(ctx: &Ctx) -> Option<usize> {
     ctx.online.social.friends.as_ref().map(|f| f.friends.iter().filter(|f| f.online).count())
 }
 
-fn friends_width(ctx: &Ctx) -> f32 {
-    match friends_online(ctx) {
-        Some(n) if n > 0 => 60.0 + draw::measure(&ctx.gfx, F::UiBold, &n.to_string(), 14.0, 0.0) + 8.0,
-        _ => 60.0,
-    }
-}
-
-fn draw_friends(ctx: &Ctx, r: Rect, col: Color) {
-    let n = friends_online(ctx).unwrap_or(0);
-    let cx = r.x + 30.0;
-    let cy = r.y + r.h / 2.0;
-    icons::draw(Icon::User, vec2(cx - 4.0, cy), 22.0, col);
-    icons::draw(Icon::User, vec2(cx + 7.0, cy - 3.0), 16.0, alpha(col, 0.6));
-    if n > 0 {
-        circle(vec2(cx + 12.0, cy + 10.0), 4.0, MINT);
-        draw::text_t(&ctx.gfx, F::UiBold, &n.to_string(), cx + 24.0, cy, 14.0, 0.0, MINT, Align::Left);
-    }
-}
-
-fn account_name(ctx: &Ctx) -> (String, bool) {
+/// Your name and status line (label, colour).
+fn account_name(ctx: &Ctx) -> (String, (&'static str, Color)) {
     use crate::online::Status;
     match ctx.account.status {
-        Status::Online => (ctx.account.user.as_ref().map(|u| u.username.clone()).unwrap_or_default(), false),
-        Status::Offline => (ctx.settings.account_name.clone().unwrap_or_default(), true),
-        _ => (t!("ui.bar.guest").to_string(), false),
+        Status::Online => (ctx.account.user.as_ref().map(|u| u.username.clone()).unwrap_or_default(), (t!("ui.bar.online"), hex(0x3fbf8f))),
+        Status::Offline => (ctx.settings.account_name.clone().unwrap_or_default(), (t!("ui.bar.offline"), AMBER)),
+        _ => (t!("ui.bar.guest").to_string(), (t!("ui.bar.not_logged_in"), TEXT_DIM)),
     }
 }
 
-fn account_width(ctx: &Ctx) -> f32 {
-    let (name, _) = account_name(ctx);
-    let n = draw::fit(&ctx.gfx, F::UiBold, &name, 15.0, 0.04, 220.0);
-    20.0 + 36.0 + 12.0 + draw::measure(&ctx.gfx, F::UiBold, &n, 15.0, 0.04) + 22.0
-}
-
-fn draw_account(ctx: &Ctx, r: Rect, col: Color) {
-    let g = &ctx.gfx;
-    let (name, offline) = account_name(ctx);
-    let n = draw::fit(g, F::UiBold, &name, 15.0, 0.04, 220.0);
-    let c = vec2(r.x + 20.0 + 18.0, r.y + r.h / 2.0);
-    let acc = ctx.stage.accent;
-    circle(c, 18.0, mix(BG1, acc, 0.35));
-    let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into());
-    draw::text_t(g, F::HeroB, &initial, c.x, c.y + 1.0, 18.0, 0.0, WHITE, Align::Center);
-    circle(c + vec2(13.0, 13.0), 5.0, if offline { AMBER } else { MINT });
-    draw::text_t(g, F::UiBold, &n, c.x + 30.0, c.y, 15.0, 0.04, col, Align::Left);
+/// Pause / resume the menu music.
+pub fn toggle_music(ctx: &mut Ctx) {
+    ctx.shell.music_paused = !ctx.shell.music_paused;
+    ctx.audio.pause_music(ctx.shell.music_paused);
 }
 
 /// Previous / next song in the library for the menu music.

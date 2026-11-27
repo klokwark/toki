@@ -26,5 +26,35 @@
   "ui.credits.direction": "DIRECCIÓN Y PRODUCCIÓN",
   "ui.credits.art": "ARTE E INTERFAZ",
   "ui.credits.testing": "PRUEBAS",
-  "ui.credits.pages": "PÁGINAS"
+  "ui.credits.pages": "PÁGINAS",
+  "ui.home.play": "Jugar",
+  "ui.home.builder": "Builder",
+  "ui.home.friends": "Amigos",
+  "ui.home.more": "Más",
+  "ui.home.continue": "Continuar",
+  "ui.home.new_song": "NUEVA",
+  "ui.home.settings": "Ajustes",
+  "ui.home.tutorial": "Tutorial",
+  "ui.home.credits": "Créditos",
+  "ui.home.quit": "Salir",
+  "ui.home.builder_sub": "CREA LOS TUYOS",
+  "ui.home.more_sub": "AJUSTES · CRÉDITOS",
+  "ui.home.new": "NEW",
+  "ui.home.offline": "SIN CONEXIÓN",
+  "ui.home.log_in": "INICIAR SESIÓN",
+  "ui.bar.pause": "Pausa / reproducir",
+  "ui.bar.online": "EN LÍNEA",
+  "ui.bar.offline": "SIN CONEXIÓN",
+  "ui.bar.not_logged_in": "SIN SESIÓN",
+  "ui.bar.main_menu": "Menú principal",
+  "ui.home.songs": {
+    "one": "{n} CANCIÓN",
+    "many": "{n} CANCIONES",
+    "other": "{n} CANCIONES"
+  },
+  "ui.home.online": {
+    "one": "{n} EN LÍNEA",
+    "many": "{n} EN LÍNEA",
+    "other": "{n} EN LÍNEA"
+  }
 }

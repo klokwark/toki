@@ -26,5 +26,31 @@
   "ui.credits.direction": "ディレクション・プロデュース",
   "ui.credits.art": "アート・インターフェース",
   "ui.credits.testing": "テスト",
-  "ui.credits.pages": "ページ"
+  "ui.credits.pages": "ページ",
+  "ui.home.play": "プレイ",
+  "ui.home.builder": "Builder",
+  "ui.home.friends": "フレンド",
+  "ui.home.more": "その他",
+  "ui.home.continue": "つづきから",
+  "ui.home.new_song": "新曲",
+  "ui.home.settings": "設定",
+  "ui.home.tutorial": "チュートリアル",
+  "ui.home.credits": "クレジット",
+  "ui.home.quit": "終了",
+  "ui.home.builder_sub": "自分で作ろう",
+  "ui.home.more_sub": "設定・クレジット",
+  "ui.home.new": "NEW",
+  "ui.home.offline": "オフライン",
+  "ui.home.log_in": "ログイン",
+  "ui.bar.pause": "一時停止／再生",
+  "ui.bar.online": "オンライン",
+  "ui.bar.offline": "オフライン",
+  "ui.bar.not_logged_in": "未ログイン",
+  "ui.bar.main_menu": "メインメニュー",
+  "ui.home.songs": {
+    "other": "{n} 曲"
+  },
+  "ui.home.online": {
+    "other": "{n} 人オンライン"
+  }
 }

@@ -235,6 +235,14 @@ fn seen_path() -> std::path::PathBuf {
     crate::song::data_dir().join("seen-songs.json")
 }
 
+/// How many studio songs song select will mark NEW (read-only; song select remembers them).
+pub fn new_song_count(ctx: &Ctx) -> usize {
+    let Some(seen) = std::fs::read_to_string(seen_path()).ok().and_then(|s| serde_json::from_str::<HashSet<String>>(&s).ok()) else {
+        return 0;
+    };
+    ctx.lib.songs.iter().filter(|e| !e.player && !seen.contains(&e.id)).count()
+}
+
 /// Studio songs not in the seen list (none on the very first visit); remembers all of them.
 fn take_new_songs(ctx: &Ctx) -> HashSet<String> {
     let now: Vec<String> = ctx.lib.songs.iter().filter(|e| !e.player).map(|e| e.id.clone()).collect();

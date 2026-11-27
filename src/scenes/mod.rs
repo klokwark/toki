@@ -23,6 +23,7 @@ pub mod shell;
 pub mod studio;
 pub mod title;
 pub mod visualizer;
+pub mod world;
 
 use crate::app::Ctx;
 use crate::gfx::draw::{self, Align, F};

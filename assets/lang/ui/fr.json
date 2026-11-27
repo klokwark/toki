@@ -26,5 +26,35 @@
   "ui.credits.direction": "DIRECTION & PRODUCTION",
   "ui.credits.art": "GRAPHISMES & INTERFACE",
   "ui.credits.testing": "TESTS",
-  "ui.credits.pages": "PAGES"
+  "ui.credits.pages": "PAGES",
+  "ui.home.play": "Jouer",
+  "ui.home.builder": "Builder",
+  "ui.home.friends": "Amis",
+  "ui.home.more": "Plus",
+  "ui.home.continue": "Continuer",
+  "ui.home.new_song": "NOUVEAU",
+  "ui.home.settings": "Paramètres",
+  "ui.home.tutorial": "Tutoriel",
+  "ui.home.credits": "Crédits",
+  "ui.home.quit": "Quitter",
+  "ui.home.builder_sub": "CRÉE LES TIENS",
+  "ui.home.more_sub": "OPTIONS · CRÉDITS",
+  "ui.home.new": "NEW",
+  "ui.home.offline": "HORS LIGNE",
+  "ui.home.log_in": "CONNEXION",
+  "ui.bar.pause": "Pause / lecture",
+  "ui.bar.online": "EN LIGNE",
+  "ui.bar.offline": "HORS LIGNE",
+  "ui.bar.not_logged_in": "NON CONNECTÉ",
+  "ui.bar.main_menu": "Menu principal",
+  "ui.home.songs": {
+    "one": "{n} MORCEAU",
+    "many": "{n} MORCEAUX",
+    "other": "{n} MORCEAUX"
+  },
+  "ui.home.online": {
+    "one": "{n} EN LIGNE",
+    "many": "{n} EN LIGNE",
+    "other": "{n} EN LIGNE"
+  }
 }

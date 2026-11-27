@@ -26,5 +26,33 @@
   "ui.credits.direction": "REGIE & PRODUKTION",
   "ui.credits.art": "GRAFIK & INTERFACE",
   "ui.credits.testing": "TESTS",
-  "ui.credits.pages": "SEITEN"
+  "ui.credits.pages": "SEITEN",
+  "ui.home.play": "Spielen",
+  "ui.home.builder": "Builder",
+  "ui.home.friends": "Freunde",
+  "ui.home.more": "Mehr",
+  "ui.home.continue": "Weiter",
+  "ui.home.new_song": "NEUER SONG",
+  "ui.home.settings": "Einstellungen",
+  "ui.home.tutorial": "Tutorial",
+  "ui.home.credits": "Credits",
+  "ui.home.quit": "Beenden",
+  "ui.home.builder_sub": "BAU DEINE EIGENEN",
+  "ui.home.more_sub": "OPTIONEN · CREDITS",
+  "ui.home.new": "NEU",
+  "ui.home.offline": "OFFLINE",
+  "ui.home.log_in": "EINLOGGEN",
+  "ui.bar.pause": "Pause / Weiter",
+  "ui.bar.online": "ONLINE",
+  "ui.bar.offline": "OFFLINE",
+  "ui.bar.not_logged_in": "NICHT EINGELOGGT",
+  "ui.bar.main_menu": "Hauptmenü",
+  "ui.home.songs": {
+    "one": "{n} SONG",
+    "other": "{n} SONGS"
+  },
+  "ui.home.online": {
+    "one": "{n} ONLINE",
+    "other": "{n} ONLINE"
+  }
 }

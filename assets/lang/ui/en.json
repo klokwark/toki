@@ -26,5 +26,33 @@
   "ui.credits.direction": "DIRECTION & PRODUCTION",
   "ui.credits.art": "ART & INTERFACE",
   "ui.credits.testing": "TESTING",
-  "ui.credits.pages": "PAGES"
+  "ui.credits.pages": "PAGES",
+  "ui.home.play": "Play",
+  "ui.home.builder": "Builder",
+  "ui.home.friends": "Friends",
+  "ui.home.more": "More",
+  "ui.home.continue": "Continue",
+  "ui.home.new_song": "NEW SONG",
+  "ui.home.settings": "Settings",
+  "ui.home.tutorial": "Tutorial",
+  "ui.home.credits": "Credits",
+  "ui.home.quit": "Quit",
+  "ui.home.builder_sub": "MAKE YOUR OWN",
+  "ui.home.more_sub": "SETTINGS · CREDITS",
+  "ui.home.new": "NEW",
+  "ui.home.offline": "OFFLINE",
+  "ui.home.log_in": "LOG IN",
+  "ui.bar.pause": "Pause / play",
+  "ui.bar.online": "ONLINE",
+  "ui.bar.offline": "OFFLINE",
+  "ui.bar.not_logged_in": "NOT LOGGED IN",
+  "ui.bar.main_menu": "Main menu",
+  "ui.home.songs": {
+    "one": "{n} SONG",
+    "other": "{n} SONGS"
+  },
+  "ui.home.online": {
+    "one": "{n} ONLINE",
+    "other": "{n} ONLINE"
+  }
 }

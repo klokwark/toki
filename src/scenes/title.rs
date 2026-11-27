@@ -152,10 +152,9 @@ impl Title {
             cleared,
             s_ranks,
             full_combos,
-            // TOKI_SHOT_MENU=1 / 2: screenshots of the open menu / PLAY's band.
+            // TOKI_SHOT_MENU=1: a screenshot with MORE open.
             home: match std::env::var("TOKI_SHOT_MENU").ok().as_deref() {
-                Some("1") => super::home::Home::returning(has_last, 2),
-                Some("2") => super::home::Home::returning(has_last, 0),
+                Some("1") => super::home::Home::returning(has_last, 4),
                 _ => super::home::Home::new(has_last),
             },
             bar_click: None,
@@ -375,7 +374,11 @@ impl Scene for Title {
         let look = super::menu_look(ctx, 0);
         ctx.stage.draw(&ctx.gfx, &look);
         if !ctx.gfx.mobile_ui {
-            super::shell::decor(ctx, 1.0);
+            // The level world behind the menu once it's ready; the plain stage until then.
+            super::world::render(ctx);
+            if super::world::ready(ctx) < 1.0 {
+                super::shell::decor(ctx, 1.0);
+            }
             return;
         }
         let beat = ctx.beat();
@@ -773,6 +776,7 @@ impl Title {
     fn update_desktop(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         use super::home::Out;
         ensure_menu_music(ctx);
+        super::world::tick(ctx);
         if let Some((_, t)) = &mut self.flash {
             *t -= ctx.dt;
             if *t <= 0.0 {
@@ -806,34 +810,32 @@ impl Title {
             }
             return None;
         }
-        if std::mem::take(&mut self.back_clicked) {
-            self.home.back(ctx);
-            return None;
+        if let Some(b) = self.bar_click.take() {
+            if let Some(next) = self.open_bar(ctx, b) {
+                return Some(next);
+            }
         }
-        let bar = self.bar_click.take();
-        match self.home.update(ctx, bar)? {
+        match self.home.update(ctx)? {
             Out::Open(it) => self.open_item(ctx, it),
-            Out::Bar(b) => self.open_bar(ctx, b),
         }
     }
 
     fn open_item(&mut self, ctx: &mut Ctx, it: super::home::Item) -> Option<Box<dyn Scene>> {
         use super::home::Item;
-        use super::select::{Select, Tab};
+        use super::select::Select;
         match it {
-            Item::Play => None,
+            Item::Play | Item::NewSong => Some(Box::new(Select::new(ctx))),
             Item::Builder => Some(Box::new(super::builder_loading::BuilderLoading::new(ctx))),
+            Item::Friends => Some(Box::new(super::friends::Friends::new(ctx))),
             Item::Settings => Some(Box::new(super::settings::SettingsScene::new(ctx))),
             Item::Credits => Some(Box::new(super::credits::Credits::new(ctx))),
+            Item::More => None,
             Item::Quit => {
                 self.quit_confirm = true;
                 self.quit_t = 0.0;
                 None
             }
             Item::Continue => self.jump_in(ctx),
-            Item::Songs => Some(Box::new(Select::new(ctx))),
-            Item::Playlists => Some(Box::new(Select::with_tab(ctx, Tab::Playlists))),
-            Item::PlayerMaps => Some(Box::new(Select::with_tab(ctx, Tab::Players))),
             Item::Tutorial => match start_tutorial(ctx) {
                 Some(l) => Some(l),
                 None => {
@@ -848,12 +850,15 @@ impl Title {
     fn open_bar(&mut self, ctx: &mut Ctx, b: super::shell::Bar) -> Option<Box<dyn Scene>> {
         use super::shell::Bar;
         match b {
-            Bar::Home => None,
+            Bar::Home => {
+                self.home.back(ctx);
+                None
+            }
             Bar::Settings => Some(Box::new(super::settings::SettingsScene::new(ctx))),
+            Bar::Friends => Some(Box::new(super::friends::Friends::new(ctx))),
             // Guests log in from here; logged-in players get their account settings.
             Bar::Account if matches!(ctx.account.status, crate::online::Status::LoggedOut | crate::online::Status::Idle) => Some(Box::new(super::login::Login::new(ctx))),
             Bar::Account => Some(Box::new(super::settings::SettingsScene::new(ctx))),
-            Bar::Friends => Some(Box::new(super::friends::Friends::new(ctx))),
             Bar::Prev => {
                 super::shell::skip_song(ctx, -1);
                 None
@@ -862,29 +867,28 @@ impl Title {
                 super::shell::skip_song(ctx, 1);
                 None
             }
+            Bar::PlayPause => {
+                super::shell::toggle_music(ctx);
+                None
+            }
         }
     }
 
     fn draw_desktop(&mut self, ctx: &mut Ctx) {
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
-        self.home.draw(ctx);
-        let chrome = self.home.chrome();
+        super::world::draw(ctx, 0.17);
+        let newest = ctx.lib.songs.iter().filter(|e| !e.player).max_by_key(|e| e.added).cloned();
+        let new_songs = super::select::new_song_count(ctx);
+        self.home.draw(ctx, new_songs, newest.as_ref());
         let modal = self.quit_confirm || self.tut.is_some();
-        if let Some(b) = super::shell::toolbar(ctx, chrome) {
-            if !modal {
+        if let Some(b) = super::shell::topbar(ctx, self.home.chrome(), t!("ui.bar.main_menu")) {
+            if !modal && !self.home.leaving() {
                 self.bar_click = Some(b);
             }
         }
-        if super::shell::back_button(ctx, chrome) && !modal {
-            self.back_clicked = true;
-        }
-        let hints = self.home.hints();
-        ui::hint_bar(&ctx.gfx, vw - 40.0, vh - 34.0, &hints);
-        let ver = format!("v{} · {}", crate::update::current_version(), crate::online::api::CODENAME.to_uppercase());
-        draw::text_t(&ctx.gfx, F::Ui, &ver, vw - 40.0, vh - 70.0, 13.0, 0.2, TEXT_FAINT, Align::Right);
         super::import_status(ctx);
         if !modal {
-            if let Some(c) = super::update_banner(ctx, vec2(vw - 760.0, super::shell::BAR_H + 18.0), 700.0) {
+            if let Some(c) = super::update_banner(ctx, vec2(vw - 760.0, super::shell::BAR_H + 10.0), 700.0) {
                 self.update_click = Some(c);
             }
         }
