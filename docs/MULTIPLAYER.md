@@ -13,7 +13,7 @@ so everybody *hears* who is struggling. At section changes the stems **rotate be
 players**, so everyone gets the drums, the bass line, the vocals. Play it **together** (Band) or
 **against each other** (Band Battle); the special mode **Spotlight** adds a lead part that the
 best player takes and the others try to steal. Built so that the same levels and rules work in
-3D VR later (v3).
+3D VR later: **VR is a paid DLC** (v3), see [VR (DLC)](#vr-dlc).
 
 | Mode | Players | Together / against | Where |
 |---|---|---|---|
@@ -128,7 +128,7 @@ the paddle line, like instrument risers on one stage. Each lane is in its stem's
 paddle has its player's name and stem icon. Your own lane is slightly larger and in the centre
 of the screen when playing online (on one PC every lane is the same size).
 
-**3D / VR (v3):** the same layout as a semicircle on a real stage: each lane is a light beam from
+**3D / VR (v3, the VR DLC):** the same layout as a semicircle on a real stage: each lane is a light beam from
 the horizon to your spot, your bandmates stand next to you and you see their paddles and hits.
 The spotlight is a real light on whoever has the lead. Your stem's audio can come from your side
 of the stage (spatial audio).
@@ -138,6 +138,24 @@ lane positions are angles on an arc around the stage centre and the paddle posit
 point along your lane, never screen pixels. The 2D view is a camera looking at that stage.
 (The level format's world space, lane x -1..1 with z away from the paddle line, is the start of
 this.)
+
+## VR (DLC)
+
+Decided 2026-11-27: **VR comes as a paid DLC**, because it is extra content (its own stage,
+controls, comfort options and testing), not just another camera.
+
+- **Base game:** flat 2D, all modes (Band, Band Battle, and Spotlight however that is sold),
+  local and online. Everything is built VR-ready (song time + stage space), but nothing VR ships.
+- **VR DLC:** the game in a headset: the 3D stage, hand-held paddles, spatial stem audio, the
+  spotlight as a real light, VR comfort settings (seated / standing, snap turn, reduced
+  flashing). Works with every band level and every solo level, no separate charts.
+- **Mixed rooms:** VR and flat players can play in the same room; the level, swaps and scoring
+  are identical, only the view differs. A flat player doesn't need the DLC to play with a VR
+  friend.
+- **Ownership:** Steam DLC on Steam; a tokigame.com purchase on the account elsewhere (the same
+  check as any other DLC).
+- Open: which headsets first (SteamVR / OpenXR on PC is the natural start; standalone Quest
+  would be a separate port).
 
 ## What it needs
 
@@ -221,7 +239,7 @@ networking.
 5. **Spotlight** rules on top of Band Battle.
 6. **Online**: clock-sync relay server, rooms with codes and friend invites, event stream,
    backing band on disconnect.
-7. **v3**: the semicircle stage in 3D / VR.
+7. **v3, VR DLC**: the semicircle stage in 3D / VR, OpenXR, hand-held paddles, DLC ownership.
 
 ## Open questions
 
