@@ -2,6 +2,13 @@
 
 Every version up to 1.0 is codename **Zarya** (заря, "dawn").
 
+## 0.4.2 "Zarya"
+
+- **MORE opens a menu on the right** (Settings, Tutorial, Credits, Quit) instead of swapping the
+  bottom row; click anywhere else, Esc or ← closes it.
+- **Results and Friends in the new look:** thin type, slanted plates, colour lines.
+- **Discord** no longer says "Auto" when the bot plays.
+
 ## 0.4.1 "Zarya"
 
 - **A new look, everywhere:** dark slanted plates with big thin titles, diamonds, and one font

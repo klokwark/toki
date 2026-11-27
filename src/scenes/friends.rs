@@ -400,7 +400,13 @@ impl Scene for Friends {
         if self.report.is_some() {
             ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
         }
-        super::screen_title(ctx, 120.0, 150.0, t!("menus.title.friends"), t!("menus.friends.sub"));
+        {
+            // 0.4.1 title: a small-caps kicker with a diamond, the name big and thin.
+            let g = &ctx.gfx;
+            draw::diamond(vec2(126.0, 96.0), 4.0, acc);
+            draw::text_t(g, F::UiBold, &crate::i18n::upper(t!("menus.friends.sub")), 140.0, 96.0, 14.0, 0.36, acc, Align::Left);
+            draw::text_t(g, F::Light, t!("ui.home.friends"), 120.0, 156.0, 84.0, 0.0, WHITE, Align::Left);
+        }
         let blocked = self.profile.is_some();
         if ctx.account.status != Status::Online {
             let g = &ctx.gfx;
@@ -408,7 +414,7 @@ impl Scene for Friends {
                 Status::Offline => (t!("menus.select.drawer.offline"), t!("menus.friends.offline_sub")),
                 _ => (t!("menus.select.drawer.logged_out"), t!("menus.friends.login_sub")),
             };
-            draw::text_t(g, F::Hero, head, 124.0, 380.0, 56.0, 0.0, WHITE, Align::Left);
+            draw::text_t(g, F::Light, head, 124.0, 380.0, 60.0, 0.0, WHITE, Align::Left);
             draw::text_t(g, F::UiSemi, sub, 126.0, 440.0, 20.0, 0.02, TEXT_DIM, Align::Left);
             if ctx.account.status == Status::Offline {
                 if ctx.ui.button(&ctx.gfx, "fr_retry", Rect::new(124.0, 500.0, 320.0, 60.0), if ctx.account.checking() { t!("menus.checking") } else { t!("menus.reconnect") }, true) {
@@ -428,7 +434,10 @@ impl Scene for Friends {
         if self.profile.is_some() {
             self.draw_profile(ctx);
         }
-        if !blocked && !self.esc_eaten && ui::esc_back(&mut ctx.ui, &ctx.gfx, t!("menus.back")) {
+        if !blocked && !self.esc_eaten && (super::shell::back_button(ctx, 1.0) || (is_key_pressed(KeyCode::Escape) && !ctx.ui.typing())) {
+            if !ctx.ui.consumed {
+                ctx.play(Sfx::UiBack);
+            }
             self.back = true;
         }
         let _ = acc;
@@ -506,13 +515,13 @@ impl Friends {
             let texs: Vec<Option<Texture2D>> = results.iter().map(|p| Self::img(ctx, &p.image)).collect();
             let g = &ctx.gfx;
             let box_r = Rect::new(x, y - 14.0, w - 180.0, results.len() as f32 * 46.0 + 8.0);
-            draw::chamfer(box_r, 8.0, alpha(BG1, 0.97));
-            draw::chamfer_line(box_r, 8.0, 1.0, alpha(acc, 0.6));
+            draw_rectangle(box_r.x, box_r.y, box_r.w, box_r.h, super::shell::PLATE);
+            draw_rectangle(box_r.x, box_r.y + box_r.h, box_r.w, 3.0, acc);
             for (i, p) in results.iter().enumerate() {
                 let r = Rect::new(x + 6.0, y - 10.0 + i as f32 * 46.0, w - 192.0, 42.0);
                 let over = r.contains(ctx.ui.mouse);
                 if over {
-                    draw::chamfer(r, 6.0, alpha(acc, 0.2));
+                    draw::poly(&super::shell::slant(r, 10.0), alpha(acc, 0.2));
                     if ctx.ui.pressed && !ctx.ui.consumed && !blocked {
                         ctx.ui.consumed = true;
                         self.clicks.push(Click::Open(p.username.clone()));
@@ -598,13 +607,14 @@ impl Friends {
                 }
                 let g = &ctx.gfx;
                 if over {
-                    draw::chamfer(r, 8.0, alpha(acc, 0.14));
+                    draw::poly(&super::shell::slant(r, 14.0), alpha(WHITE, 0.06));
+                    draw::outline(&super::shell::slant(r, 14.0), 1.5, alpha(WHITE, 0.5), true);
                 }
                 avatar(g, tex.as_ref(), &f.username, x, y, 50.0, acc);
                 let dot = vec2(x + 46.0, y + 44.0);
                 draw::disc(dot, 8.0, BG0, 16);
                 draw::disc(dot, 5.5, if f.online { MINT } else { TEXT_FAINT }, 16);
-                draw::text_t(g, F::HeroB, &f.username, x + 66.0, y + 16.0, 22.0, 0.0, WHITE, Align::Left);
+                draw::text_t(g, F::UiBold, &f.username, x + 66.0, y + 16.0, 22.0, 0.04, WHITE, Align::Left);
                 let last = match &f.last_played {
                     Some(l) => format!("{} · {} · {}", t!("menus.select.drawer.played", song = l.song.title), thousands(l.score), ago(&l.at, now_unix())),
                     None => t!("menus.friends.not_played").into(),
@@ -628,7 +638,9 @@ impl Friends {
         let bottom = ctx.gfx.vh - 130.0;
         {
             let g = &ctx.gfx;
-            draw::chamfer(Rect::new(x - 24.0, top - 26.0, w + 48.0, bottom - top + 40.0), 20.0, alpha(hex(0x0d0a1e), 0.8));
+            let fr = Rect::new(x - 24.0, top - 26.0, w + 48.0, bottom - top + 40.0);
+            draw::poly(&super::shell::slant(fr, 30.0), super::shell::PLATE);
+            draw_rectangle(fr.x + 10.0, fr.y + fr.h + 4.0, fr.w * 0.6, 4.0, acc);
             ui::header(g, x, top, w, t!("menus.friends.feed_head"), acc);
         }
         let Some(feed) = ctx.online.social.feed.clone() else {
@@ -689,8 +701,9 @@ impl Friends {
         draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.8 * k));
         let pw = 1180.0f32.min(vw - 120.0);
         let pr = Rect::new((vw - pw) / 2.0, 150.0 + (1.0 - k) * 40.0, pw, 780.0);
-        draw::chamfer(pr, 26.0, alpha(hex(0x0d0a1e), 0.97));
-        draw::chamfer_line(pr, 26.0, 1.5, alpha(acc, 0.7));
+        draw_rectangle(pr.x + 8.0, pr.y + 14.0, pr.w, pr.h, alpha(BLACK, 0.35 * k));
+        draw_rectangle(pr.x, pr.y, pr.w, pr.h, alpha(Color::new(0.06, 0.055, 0.09, 1.0), 0.98));
+        draw_rectangle(pr.x, pr.y, 4.0, pr.h, acc);
         let data = p.data.clone();
         let editing = p.edit.is_some();
         let Some(Ok(resp)) = data else {
@@ -712,8 +725,8 @@ impl Friends {
             let g = &ctx.gfx;
             avatar(g, tex.as_ref(), &pl.username, x, y, 120.0, acc);
             let shown = pl.display_name.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| pl.username.clone());
-            let shown = draw::fit(g, F::Hero, &shown, 52.0, 0.0, pr.w - 520.0);
-            draw::text_t(g, F::Hero, &shown, x + 150.0, y + 30.0, 52.0, 0.0, WHITE, Align::Left);
+            let shown = draw::fit(g, F::Light, &shown, 58.0, 0.0, pr.w - 520.0);
+            draw::text_t(g, F::Light, &shown, x + 150.0, y + 30.0, 58.0, 0.0, WHITE, Align::Left);
             draw::text_t(g, F::UiBold, &format!("@{}", pl.username), x + 152.0, y + 74.0, 17.0, 0.04, acc, Align::Left);
             let mut meta = tn!("menus.friends.n_friends", pl.friend_count);
             if let Some(t) = types::parse_iso(&pl.joined_at) {
@@ -756,11 +769,12 @@ impl Friends {
             let tw = (pr.w - 120.0 - 5.0 * 12.0) / 6.0;
             for (i, (label, val)) in tiles.iter().enumerate() {
                 let r = Rect::new(x + i as f32 * (tw + 12.0), y, tw, 78.0);
-                draw::chamfer(r, 10.0, alpha(mix(BG1, acc, 0.1), 0.95));
+                draw::poly(&super::shell::slant(r, 12.0), super::shell::PLATE);
+                draw_rectangle(r.x + 6.0, r.y + r.h + 3.0, r.w * 0.6, 3.0, alpha(acc, 0.8));
                 let label = draw::fit(g, F::UiBold, label, 11.0, 0.24, r.w - 20.0);
                 draw::text_t(g, F::UiBold, &label, r.x + 14.0, r.y + 20.0, 11.0, 0.24, TEXT_DIM, Align::Left);
-                let v = draw::fit(g, F::Hero, val, 26.0, 0.0, tw - 24.0);
-                draw::text_t(g, F::Hero, &v, r.x + 14.0, r.y + 52.0, 26.0, 0.0, WHITE, Align::Left);
+                let v = draw::fit(g, F::Light, val, 30.0, 0.0, tw - 24.0);
+                draw::text_t(g, F::Light, &v, r.x + 16.0, r.y + 52.0, 30.0, 0.0, WHITE, Align::Left);
             }
             y += 110.0;
             if let Some(fav) = song_title(&pl.favorite_song) {
