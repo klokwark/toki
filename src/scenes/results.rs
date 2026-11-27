@@ -330,7 +330,7 @@ impl Scene for Results {
         let t = self.t;
         let slide = |delay: f32| (1.0 - ease_out_expo(clamp01((t - delay) / 0.55))) * -420.0;
         let fade = |delay: f32| clamp01((t - delay) / 0.3);
-        let panel = alpha(hex(0x0d0a1e), 0.86);
+        let panel = super::shell::PLATE;
         let x0 = 90.0;
         let colw = vw * 0.5 - 80.0;
 
@@ -342,12 +342,12 @@ impl Scene for Results {
                 draw_rectangle(x - 4.0, y - 4.0, 108.0, 108.0, WHITE);
                 draw_texture_ex(c, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(100.0, 100.0)), ..Default::default() });
             }
-            let title = draw::fit(g, F::Hero, &crate::i18n::upper(&self.d.entry.meta.title), 50.0, 0.0, colw - 140.0);
-            draw::text_t(g, F::Hero, &title, x + 128.0, y + 30.0, 50.0, 0.0, WHITE, Align::Left);
+            let title = draw::fit(g, F::Light, &self.d.entry.meta.title, 56.0, 0.0, colw - 140.0);
+            draw::text_t(g, F::Light, &title, x + 128.0, y + 30.0, 56.0, 0.0, WHITE, Align::Left);
             draw::text_t(g, F::UiBold, &crate::i18n::upper(&self.d.entry.meta.artist), x + 130.0, y + 68.0, 18.0, 0.18, TEXT_DIM, Align::Left);
             let label = if self.d.tutorial { t!("menus.title.tutorial").to_string() } else { self.d.diff.name().to_string() };
             let pw = draw::measure(g, F::HeroB, &label, 18.0, 0.04) + 32.0;
-            draw::skew(Rect::new(x + 130.0, y + 84.0, pw, 28.0), 8.0, self.d.diff.color());
+            draw::poly(&super::shell::slant(Rect::new(x + 130.0, y + 84.0, pw, 28.0), 8.0), self.d.diff.color());
             draw::text_t(g, F::HeroB, &label, x + 130.0 + pw / 2.0 + 4.0, y + 98.0, 18.0, 0.04, BG0, Align::Center);
         }
 
@@ -356,11 +356,10 @@ impl Scene for Results {
         {
             let x = x0 + slide(0.12);
             let r = Rect::new(x, sy, colw, 190.0);
-            draw::chamfer(r, 22.0, panel);
-            draw_rectangle(r.x, r.y, 8.0, r.h, acc);
+            plate(r, 1.0, acc);
             draw::text_t(g, F::UiBold, t!("menus.results.score"), r.x + 40.0, r.y + 40.0, 18.0, 0.42, TEXT_DIM, Align::Left);
             let st = format!("{}", self.shown.round() as u64);
-            draw::text_fancy(g, F::Hero, &st, r.x + 36.0, r.y + 112.0, 108.0, 0.0, WHITE, brighten(acc, 0.35), scale_rgb(acc, 0.25), 0.0, Align::Left);
+            draw::text_t(g, F::Light, &st, r.x + 40.0, r.y + 110.0, 112.0, 0.0, WHITE, Align::Left);
             let prev = self.d.prev_best.as_ref().map(|b| b.score);
             let line = match prev {
                 Some(p) if self.d.score > p => format!("{}  {}   +{}", t!("menus.select.best"), p, self.d.score - p),
@@ -373,7 +372,7 @@ impl Scene for Results {
                 let k = ease_out_back(clamp01((t - STAMP_T) / 0.3));
                 let tw = (draw::measure(g, F::Hero, t!("menus.results.new_best"), 30.0, 0.02) + 50.0).max(200.0);
                 let tag = Rect::new(r.x + r.w - 30.0 - tw, r.y - 22.0, tw * k, 52.0);
-                draw::skew(tag, 14.0, FUCHSIA);
+                draw::poly(&super::shell::slant(tag, 14.0), FUCHSIA);
                 if k > 0.6 {
                     draw::text_t(g, F::Hero, t!("menus.results.new_best"), tag.x + tag.w / 2.0 + 6.0, tag.y + 26.0, 30.0, 0.02, WHITE, Align::Center);
                 }
@@ -395,12 +394,10 @@ impl Scene for Results {
                 Judge::Good => hex(0x7ee36a),
                 Judge::Miss => hex(0xff4d6a),
             };
-            draw::chamfer(r, 14.0, alpha(hex(0x0d0a1e), 0.86 * k));
-            draw_rectangle(r.x, r.y, r.w, 5.0, alpha(c, k));
-            let rb = if *j == Judge::Perfect { (ctx.time * 0.25) % 1.0 } else { 0.0 };
-            draw::text_fancy(g, F::Hero, j.label(), r.x + r.w / 2.0, r.y + 38.0, 26.0, 0.0, alpha(brighten(c, 0.4), k), alpha(c, k), alpha(BG0, 0.0), rb, Align::Center);
+            plate(r, k, c);
+            draw::text_t(g, F::UiBold, j.label(), r.x + r.w / 2.0, r.y + 36.0, 18.0, 0.3, alpha(brighten(c, 0.3), k), Align::Center);
             let count = ((*n as f32) * ease_out_cubic(clamp01((t - d - 0.2) / 0.8))).round() as u32;
-            draw::text_t(g, F::Hero, &count.to_string(), r.x + r.w / 2.0, r.y + 90.0, 52.0, 0.0, alpha(WHITE, k), Align::Center);
+            draw::text_t(g, F::Light, &count.to_string(), r.x + r.w / 2.0, r.y + 88.0, 58.0, 0.0, alpha(WHITE, k), Align::Center);
         }
 
         // ---- stat chips
@@ -412,7 +409,7 @@ impl Scene for Results {
             let acc_k = self.d.accuracy * ease_out_cubic(clamp01((t - 0.7) / 1.0));
             draw::arc(rc, 56.0, 12.0, 0.0, std::f32::consts::TAU, alpha(WHITE, 0.08 * k), 64);
             draw::arc(rc, 56.0, 12.0, -std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * acc_k, alpha(acc, k), 64);
-            draw::text_t(g, F::Hero, &format!("{:.1}", acc_k * 100.0), rc.x, rc.y - 4.0, 30.0, 0.0, alpha(WHITE, k), Align::Center);
+            draw::text_t(g, F::Light, &format!("{:.1}", acc_k * 100.0), rc.x, rc.y - 4.0, 34.0, 0.0, alpha(WHITE, k), Align::Center);
             // Inside the ring: shrink a long word rather than cross it.
             let al = t!("menus.results.acc_pct");
             let asz = (12.0 * 80.0 / draw::measure(g, F::UiBold, al, 12.0, 0.3)).min(12.0);
@@ -437,10 +434,10 @@ impl Scene for Results {
                     y += 70.0;
                 }
                 let r = Rect::new(x, y, w, 58.0);
-                draw::chamfer(r, 10.0, alpha(hex(0x0d0a1e), 0.86 * k));
+                plate(r, k, alpha(WHITE, 0.25));
                 let label = draw::fit(g, F::UiBold, label, 12.0, 0.26, w - 20.0);
                 draw::text_t(g, F::UiBold, &label, r.x + 14.0, r.y + 18.0, 12.0, 0.26, alpha(TEXT_DIM, k), Align::Left);
-                draw::text_t(g, F::Hero, &val, r.x + 14.0, r.y + 40.0, 26.0, 0.0, alpha(WHITE, k), Align::Left);
+                draw::text_t(g, F::Light, &val, r.x + 16.0, r.y + 40.0, 28.0, 0.0, alpha(WHITE, k), Align::Left);
                 x += w + 12.0;
             }
         }
@@ -466,8 +463,8 @@ impl Scene for Results {
             };
             let rw = draw::measure(g, F::Hero, summary, 34.0, 0.06) + 70.0;
             let rr = Rect::new(gcen.x - rw / 2.0, 140.0, rw, 56.0);
-            draw::skew(rr, 16.0, alpha(if self.d.failed { CORAL } else { gc }, a));
-            draw::text_t(g, F::Hero, summary, gcen.x + 8.0, rr.y + 28.0, 34.0, 0.06, alpha(BG0, a), Align::Center);
+            draw::poly(&super::shell::slant(rr, 16.0), alpha(if self.d.failed { CORAL } else { gc }, a));
+            draw::text_t(g, F::UiBold, summary, gcen.x + 4.0, rr.y + 28.0, 26.0, 0.3, alpha(BG0, a), Align::Center);
             // Tick ring.
             for i in 0..60 {
                 let ang = i as f32 / 60.0 * std::f32::consts::TAU + ctx.time * 0.15;
@@ -488,7 +485,7 @@ impl Scene for Results {
         let tl = Rect::new(x0, vh - 250.0, vw - x0 * 2.0, 110.0);
         {
             let k = fade(0.9);
-            draw::chamfer(tl, 12.0, alpha(hex(0x0d0a1e), 0.86 * k));
+            plate(tl, k, acc);
             draw::text_t(g, F::UiBold, t!("menus.results.timeline"), tl.x + 20.0, tl.y - 18.0, 14.0, 0.34, alpha(TEXT_DIM, k), Align::Left);
             let reveal = clamp01((t - 0.9) / 1.1);
             for (x, j) in &self.d.timeline {
@@ -521,11 +518,13 @@ impl Scene for Results {
         if !self.d.tutorial {
             let rr = Rect::new(retry_x, vh - 82.0, 190.0, 52.0);
             let over = rr.contains(ctx.ui.mouse);
-            draw::skew_line(rr, 16.0, 2.0, alpha(WHITE, if over { 0.9 } else { 0.4 }));
+            let pts = super::shell::slant(rr, 16.0);
+            draw::poly(&pts, super::shell::PLATE);
+            draw::outline(&pts, 1.5, alpha(WHITE, if over { 0.8 } else { 0.25 }), true);
             let col = if over { WHITE } else { TEXT_DIM };
             draw::keycap(g, rr.x + 26.0, rr.y + 26.0, "R", 14.0, col);
-            let size = (30.0 * (rr.w - 70.0) / draw::measure(g, F::Hero, t!("menus.retry"), 30.0, 0.02)).min(30.0);
-            draw::text_t(g, F::Hero, t!("menus.retry"), rr.x + rr.w / 2.0 + 22.0, rr.y + 26.0, size, 0.02, col, Align::Center);
+            let size = (24.0 * (rr.w - 70.0) / draw::measure(g, F::UiBold, t!("menus.retry"), 24.0, 0.14)).min(24.0);
+            draw::text_t(g, F::UiBold, t!("menus.retry"), rr.x + rr.w / 2.0 + 22.0, rr.y + 26.0, size, 0.14, col, Align::Center);
             if over && ctx.ui.pressed && !ctx.ui.consumed {
                 self.retry = true;
                 ctx.ui.consumed = true;
@@ -710,4 +709,12 @@ impl Results {
             self.next_clicked = true;
         }
     }
+}
+
+/// A 0.4.1 card: a flat dark slanted plate with a solid line in `line` under it.
+fn plate(r: Rect, k: f32, line: Color) {
+    let pts = super::shell::slant(r, (r.h * 0.18).min(22.0));
+    draw::poly(&pts.map(|p| p + vec2(5.0, 10.0)), alpha(BLACK, 0.28 * k));
+    draw::poly(&pts, alpha(super::shell::PLATE, super::shell::PLATE.a * k));
+    draw::poly(&[vec2(r.x + 8.0, r.y + r.h + 4.0), vec2(r.x + r.w * 0.7, r.y + r.h + 4.0), vec2(r.x + r.w * 0.7 - 2.0, r.y + r.h + 8.0), vec2(r.x + 6.0, r.y + r.h + 8.0)], alpha(line, k));
 }
