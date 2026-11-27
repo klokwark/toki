@@ -72,5 +72,9 @@
     "many": "Pochettes {done} / {n}",
     "other": "Pochettes {done} / {n}"
   },
-  "ui.player.downloading": "Téléchargement du morceau"
+  "ui.player.downloading": "Téléchargement du morceau",
+  "ui.api.exactly_one_package": "L'envoi doit contenir exactement un paquet de niveau.",
+  "ui.api.file_not_allowed_with_package": "Ce fichier ne peut pas accompagner un paquet de niveau",
+  "ui.api.invalid_package": "Le serveur n'a pas pu lire le paquet de niveau",
+  "ui.api.package_needs_title_and_artist": "Le morceau doit avoir un titre et un artiste avant d'être publié."
 }

@@ -69,5 +69,9 @@
     "one": "Cover art {done} / {n}",
     "other": "Cover art {done} / {n}"
   },
-  "ui.player.downloading": "Downloading the song"
+  "ui.player.downloading": "Downloading the song",
+  "ui.api.exactly_one_package": "The upload needs exactly one level package.",
+  "ui.api.file_not_allowed_with_package": "This file can't be sent along with a level package",
+  "ui.api.invalid_package": "The server couldn't read the level package",
+  "ui.api.package_needs_title_and_artist": "The song needs a title and an artist before it can be published."
 }

@@ -69,5 +69,9 @@
     "one": "Kapaklar {done} / {n}",
     "other": "Kapaklar {done} / {n}"
   },
-  "ui.player.downloading": "Şarkı indiriliyor"
+  "ui.player.downloading": "Şarkı indiriliyor",
+  "ui.api.exactly_one_package": "Yükleme tam olarak bir seviye paketi içermeli.",
+  "ui.api.file_not_allowed_with_package": "Bu dosya bir seviye paketiyle birlikte gönderilemez",
+  "ui.api.invalid_package": "Sunucu seviye paketini okuyamadı",
+  "ui.api.package_needs_title_and_artist": "Şarkının yayınlanmadan önce bir adı ve sanatçısı olmalı."
 }

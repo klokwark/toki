@@ -72,5 +72,9 @@
     "many": "Portadas {done} / {n}",
     "other": "Portadas {done} / {n}"
   },
-  "ui.player.downloading": "Descargando la canción"
+  "ui.player.downloading": "Descargando la canción",
+  "ui.api.exactly_one_package": "La subida necesita exactamente un paquete de nivel.",
+  "ui.api.file_not_allowed_with_package": "Este archivo no se puede enviar junto a un paquete de nivel",
+  "ui.api.invalid_package": "El servidor no pudo leer el paquete de nivel",
+  "ui.api.package_needs_title_and_artist": "La canción necesita título y artista antes de publicarla."
 }

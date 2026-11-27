@@ -156,9 +156,10 @@ struct ErrorBody {
     details: serde_json::Value,
 }
 
-/// `details.file` of an error body (publishing names the offending file).
+/// `details.file` of an error body (publishing names the offending file), or `details.detail`
+/// (what's wrong with an uploaded package).
 fn detail_file(v: &serde_json::Value) -> Option<String> {
-    v.get("file").and_then(|f| f.as_str()).map(str::to_string)
+    v.get("file").or_else(|| v.get("detail")).and_then(|f| f.as_str()).map(str::to_string)
 }
 
 #[derive(Serialize)]
@@ -277,6 +278,10 @@ pub fn code_message(code: &str) -> String {
         "file_too_large" => t!("core.api.code.file_too_large").into(),
         "bundle_too_large" => t!("core.api.code.bundle_too_large").into(),
         "too_many_uploads" => t!("core.api.code.too_many_uploads").into(),
+        "exactly_one_package" => t!("ui.api.exactly_one_package").into(),
+        "file_not_allowed_with_package" => t!("ui.api.file_not_allowed_with_package").into(),
+        "invalid_package" => t!("ui.api.invalid_package").into(),
+        "package_needs_title_and_artist" => t!("ui.api.package_needs_title_and_artist").into(),
         "song_hidden_by_moderators" => t!("core.api.code.song_hidden_by_moderators").into(),
         "forbidden" => t!("core.api.code.forbidden").into(),
         "too_many_reports" => t!("core.api.code.too_many_reports").into(),

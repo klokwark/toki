@@ -68,6 +68,10 @@ pub struct DownloadInfo {
     pub base: String,
     #[serde(default)]
     pub files: Vec<FileEntry>,
+    /// The song as one encrypted `.toki` (its file name under `base`), or None for a plain
+    /// folder of files.
+    #[serde(default)]
+    pub package: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

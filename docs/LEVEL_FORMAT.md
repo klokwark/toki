@@ -42,6 +42,23 @@ What the game never does with a package: write the decrypted audio anywhere. Rec
 (`--record`) refuses packages, the Song Builder can't open, edit, retag or publish them, and the
 background-video and re-analysis tools skip them. Decrypted data only lives in memory.
 
+## Player songs
+
+Since 0.4.1 the Song Builder publishes a song as one package: PUBLISH seals the song folder with
+the level key the game ships (`online/publish.rs::pack`: every file the game reads, ULTRA and the
+menu loop included; the header's `info` filled from song.json) and uploads it as the only file
+part of `POST /api/game/songs` (`PUT .../<id>` for a new version), next to a public `song.json`
+(genre, moods, credit, source, rightsConfirmed) and the cover for the website. The server only
+reads the header. A build without a level key uploads the plain folder as before.
+
+Downloads: a song whose `download.package` (and manifest entry's `package`) is set comes down as
+that one file (`<level id>.<first 8 hex of package>.toki` on the server, `<player songs>/<song
+id>.toki` here) and opens like an official level, filed under the song's online id for scores.
+Selecting one in song select fetches the package as its preview (its audio is inside), so PLAY
+just copies it over. `package: null` keeps the plain-folder download. At start, a local package
+whose build differs from the manifest's is replaced; a plain folder whose song is now a package
+is swapped for it.
+
 ## Keys
 
 There is one secret: the **level key** (32 random bytes plus a key id, written

@@ -75,5 +75,9 @@
     "many": "Обложки {done} / {n}",
     "other": "Обложки {done} / {n}"
   },
-  "ui.player.downloading": "Загружаем песню"
+  "ui.player.downloading": "Загружаем песню",
+  "ui.api.exactly_one_package": "Для загрузки нужен ровно один пакет уровня.",
+  "ui.api.file_not_allowed_with_package": "Этот файл нельзя отправлять вместе с пакетом уровня",
+  "ui.api.invalid_package": "Сервер не смог прочитать пакет уровня",
+  "ui.api.package_needs_title_and_artist": "Перед публикацией у песни должны быть название и исполнитель."
 }

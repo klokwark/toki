@@ -69,5 +69,9 @@
     "one": "Cover {done} / {n}",
     "other": "Cover {done} / {n}"
   },
-  "ui.player.downloading": "Song wird geladen"
+  "ui.player.downloading": "Song wird geladen",
+  "ui.api.exactly_one_package": "Der Upload braucht genau ein Level-Paket.",
+  "ui.api.file_not_allowed_with_package": "Diese Datei darf nicht mit einem Level-Paket mitgeschickt werden",
+  "ui.api.invalid_package": "Der Server konnte das Level-Paket nicht lesen",
+  "ui.api.package_needs_title_and_artist": "Der Song braucht einen Titel und einen Interpreten, bevor er veröffentlicht werden kann."
 }
