@@ -1,0 +1,19 @@
+{
+  "ui.back": "RETOUR",
+  "ui.menu.songs": "MORCEAUX",
+  "ui.menu.songs_desc": "Tous les morceaux de ta bibliothèque",
+  "ui.menu.playlists_desc": "Des sélections de morceaux, à toi ou partagées",
+  "ui.menu.player_maps_desc": "Des charts créés par d'autres joueurs",
+  "ui.menu.quit_desc": "À la prochaine",
+  "ui.menu.hint": "CLIQUE SUR L'ANNEAU OU APPUIE SUR ENTRÉE",
+  "ui.menu.open": "OUVRIR",
+  "ui.menu.pick": "CHOISIR",
+  "ui.menu.choose": "ALLER",
+  "ui.bar.home": "Accueil",
+  "ui.bar.settings": "Paramètres",
+  "ui.bar.prev": "Morceau précédent",
+  "ui.bar.next": "Morceau suivant",
+  "ui.bar.friends": "Amis",
+  "ui.bar.account": "Ton compte",
+  "ui.bar.guest": "Invité"
+}

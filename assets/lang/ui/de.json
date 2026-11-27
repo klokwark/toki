@@ -1,0 +1,19 @@
+{
+  "ui.back": "ZURÜCK",
+  "ui.menu.songs": "SONGS",
+  "ui.menu.songs_desc": "Alle Tracks deiner Bibliothek",
+  "ui.menu.playlists_desc": "Song-Sammlungen, eigene und geteilte",
+  "ui.menu.player_maps_desc": "Charts von anderen Spielern",
+  "ui.menu.quit_desc": "Bis zum nächsten Mal",
+  "ui.menu.hint": "KLICK DEN RING ODER DRÜCK ENTER",
+  "ui.menu.open": "ÖFFNEN",
+  "ui.menu.pick": "WÄHLEN",
+  "ui.menu.choose": "LOS",
+  "ui.bar.home": "Start",
+  "ui.bar.settings": "Einstellungen",
+  "ui.bar.prev": "Vorheriger Song",
+  "ui.bar.next": "Nächster Song",
+  "ui.bar.friends": "Freunde",
+  "ui.bar.account": "Dein Konto",
+  "ui.bar.guest": "Gast"
+}

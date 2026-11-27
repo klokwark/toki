@@ -1,0 +1,19 @@
+{
+  "ui.back": "WSTECZ",
+  "ui.menu.songs": "UTWORY",
+  "ui.menu.songs_desc": "Wszystkie utwory z twojej biblioteki",
+  "ui.menu.playlists_desc": "Zestawy utworów, twoje i udostępnione",
+  "ui.menu.player_maps_desc": "Charty stworzone przez innych graczy",
+  "ui.menu.quit_desc": "Do zobaczenia",
+  "ui.menu.hint": "KLIKNIJ PIERŚCIEŃ LUB NACIŚNIJ ENTER",
+  "ui.menu.open": "OTWÓRZ",
+  "ui.menu.pick": "WYBIERZ",
+  "ui.menu.choose": "DALEJ",
+  "ui.bar.home": "Start",
+  "ui.bar.settings": "Ustawienia",
+  "ui.bar.prev": "Poprzedni utwór",
+  "ui.bar.next": "Następny utwór",
+  "ui.bar.friends": "Znajomi",
+  "ui.bar.account": "Twoje konto",
+  "ui.bar.guest": "Gość"
+}

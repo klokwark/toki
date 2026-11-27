@@ -98,6 +98,8 @@ pub struct Transition {
     pub color: Color,
     /// A plain fade through the editor's matte black instead of the wipe (`Ctx::go_quiet`).
     quiet: bool,
+    /// Between menus: the screens slide (1 = deeper, -1 = back) instead of the wipe.
+    slide: f32,
 }
 
 impl Transition {
@@ -127,6 +129,8 @@ pub struct Ctx {
     pub music: MenuMusic,
     pub quit: bool,
     pub transition: Transition,
+    /// The menus' shared frame (scenes/shell.rs).
+    pub shell: crate::scenes::shell::Shell,
     pub fps_avg: f32,
     pub frame: u64,
     /// Video export: fixed 60 fps steps, offline audio.
@@ -190,7 +194,8 @@ impl Ctx {
                 artist: String::new(),
             },
             quit: false,
-            transition: Transition { t: 0.0, active: false, pending: None, swapped: false, color: IRIS, quiet: false },
+            transition: Transition { t: 0.0, active: false, pending: None, swapped: false, color: IRIS, quiet: false, slide: 0.0 },
+            shell: Default::default(),
             fps_avg: 60.0,
             frame: 0,
             recording: false,
@@ -595,14 +600,58 @@ impl Ctx {
     // ------------------------------------------------------------ transitions
 
     pub fn go(&mut self, next: Box<dyn Scene>) {
+        self.go_dir(next, 1.0);
+    }
+
+    /// Like `go`, for going back up (menus slide the other way).
+    pub fn go_back(&mut self, next: Box<dyn Scene>) {
+        self.go_dir(next, -1.0);
+    }
+
+    fn go_dir(&mut self, next: Box<dyn Scene>, dir: f32) {
         if self.transition.active {
             return;
         }
         self.sfx.muted = false;
         // Text fields of the old scene must not keep swallowing keys (Esc, Tab) in the new one.
         self.ui.focus = 0;
-        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: self.stage.accent, quiet: false };
-        self.play_v(Sfx::Glitch, 0.6);
+        // Menu to menu: a quick slide over the shared backdrop. Into a song (and anything
+        // else): the wipe with its glitch.
+        let menu = matches!(next.name(), "title" | "select" | "settings" | "friends" | "credits" | "login" | "calibrate");
+        // Home is always back up.
+        let dir = if next.name() == "title" { -1.0 } else { dir };
+        let slide = if menu { dir } else { 0.0 };
+        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: self.stage.accent, quiet: false, slide };
+        if menu {
+            self.play_v(Sfx::WhooshQuick, 0.3);
+        } else {
+            self.play_v(Sfx::Glitch, 0.6);
+        }
+    }
+
+    /// Slide transitions: (swap time, end time).
+    fn slide_times(&self) -> (f32, f32) {
+        if self.transition.slide != 0.0 {
+            (0.15, 0.5)
+        } else {
+            (0.32, 0.75)
+        }
+    }
+
+    /// Where the UI layer sits during a slide (applied to its camera) and how dark the dip is.
+    pub fn slide_state(&self) -> (Vec2, f32) {
+        let tr = &self.transition;
+        if !tr.active || tr.slide == 0.0 {
+            return (Vec2::ZERO, 0.0);
+        }
+        let (swap, end) = self.slide_times();
+        if !tr.swapped {
+            let k = ease_in_cubic(clamp01(tr.t / swap));
+            (vec2(-tr.slide * 90.0 * k, 0.0), 0.7 * k)
+        } else {
+            let k = 1.0 - (1.0 - clamp01((tr.t - swap) / (end - swap))).powi(5);
+            (vec2(tr.slide * 90.0 * (1.0 - k), 0.0), 0.7 * (1.0 - k).powf(1.5))
+        }
     }
 
     /// Like `go`, but a silent fade through the editor's matte black (between two screens on
@@ -612,7 +661,7 @@ impl Ctx {
             return;
         }
         self.ui.focus = 0;
-        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: crate::scenes::studio::BG, quiet: true };
+        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: crate::scenes::studio::BG, quiet: true, slide: 0.0 };
     }
 
     /// Advance the transition; returns the new scene at the midpoint.
@@ -621,15 +670,16 @@ impl Ctx {
             return None;
         }
         self.transition.t += self.dt;
+        let (swap, end) = self.slide_times();
         let mut out = None;
-        if self.transition.t >= 0.32 && !self.transition.swapped {
+        if self.transition.t >= swap && !self.transition.swapped {
             self.transition.swapped = true;
             out = self.transition.pending.take();
             // A visualizer song mutes the effects while it draws (also under the cover): the
             // next scene starts with them on.
             self.sfx.muted = false;
         }
-        if self.transition.t >= 0.75 {
+        if self.transition.t >= end {
             self.transition.active = false;
         }
         out
@@ -640,6 +690,11 @@ impl Ctx {
             return;
         }
         let g = &self.gfx;
+        if self.transition.slide != 0.0 {
+            let (_, dark) = self.slide_state();
+            draw_rectangle(0.0, 0.0, g.vw, g.vh, alpha(BG0, dark));
+            return;
+        }
         let t = self.transition.t;
         // Cover: 0..0.32, reveal: 0.38..0.75
         let cover = if t < 0.32 { ease_in_out_cubic(t / 0.32) } else { 1.0 - ease_in_out_cubic(((t - 0.38) / 0.37).max(0.0)) };
@@ -667,7 +722,7 @@ impl Ctx {
     }
 
     pub fn glitch_amount(&self) -> f32 {
-        if !self.transition.active || self.transition.quiet {
+        if !self.transition.active || self.transition.quiet || self.transition.slide != 0.0 {
             return 0.0;
         }
         let t = self.transition.t;

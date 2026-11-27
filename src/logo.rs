@@ -313,6 +313,22 @@ fn mark(g: &Gfx, art: &LogoArt, c: Vec2, s: f32, k: f32, pulse: f32, acc: Color)
     }
 }
 
+/// Just the ball-O ring of the mark (no paddle), centred on `c` with outer radius `r`, turned
+/// by `rot` radians. The main menu's orb is built around it.
+pub fn orb_ring(g: &Gfx, c: Vec2, r: f32, rot: f32, a: f32) {
+    if r <= 0.0 || a <= 0.0 {
+        return;
+    }
+    // The ring's centre and outer radius in the mark's design space.
+    let (o, outer) = (vec2(4.0, 3.0), 68.0);
+    let u = r / outer;
+    let (sn, cs) = rot.sin_cos();
+    piece(&g.logo.mark, &MARK, rect_pts(-64.0, -64.0, 72.0, 70.0), a, |p| {
+        let d = (p - o) * u;
+        c + vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs)
+    });
+}
+
 // ====================================================================== vector recipe
 // Used by `--export-assets` to render the art above (and to check the images against it).
 

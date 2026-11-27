@@ -320,6 +320,13 @@ fn tag(g: &crate::gfx::Gfx, x: f32, y: f32, text: &str, size: f32, fill: Color, 
 }
 
 impl Select {
+    /// Song select opened on another tab (the main menu's PLAYLISTS / PLAYER MAPS).
+    pub fn with_tab(ctx: &mut Ctx, t: Tab) -> Select {
+        let mut s = Select::new(ctx);
+        s.set_tab(ctx, t);
+        s
+    }
+
     pub fn new(ctx: &mut Ctx) -> Select {
         let mut s = Select {
             backdrop: backdrop::Backdrop::new(),

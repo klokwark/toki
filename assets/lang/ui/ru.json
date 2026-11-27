@@ -1,0 +1,19 @@
+{
+  "ui.back": "НАЗАД",
+  "ui.menu.songs": "ПЕСНИ",
+  "ui.menu.songs_desc": "Все треки твоей библиотеки",
+  "ui.menu.playlists_desc": "Подборки песен: твои и общие",
+  "ui.menu.player_maps_desc": "Карты от других игроков",
+  "ui.menu.quit_desc": "До встречи",
+  "ui.menu.hint": "НАЖМИ НА КОЛЬЦО ИЛИ ENTER",
+  "ui.menu.open": "ОТКРЫТЬ",
+  "ui.menu.pick": "ВЫБОР",
+  "ui.menu.choose": "ВПЕРЁД",
+  "ui.bar.home": "Главная",
+  "ui.bar.settings": "Настройки",
+  "ui.bar.prev": "Предыдущая песня",
+  "ui.bar.next": "Следующая песня",
+  "ui.bar.friends": "Друзья",
+  "ui.bar.account": "Твой аккаунт",
+  "ui.bar.guest": "Гость"
+}

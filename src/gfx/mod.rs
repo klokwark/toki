@@ -285,6 +285,8 @@ pub struct Gfx {
     pub fb_h: f32,
     /// True while drawing the crisp UI layer straight to the screen.
     pub ui_pass: bool,
+    /// Shifts the UI layer (menu slide transitions).
+    pub ui_offset: Vec2,
     /// Max height of the bloomed world layer (perf cap); UI is always native.
     pub world_cap: f32,
     /// MSAA samples for the world layer.
@@ -582,6 +584,7 @@ impl Gfx {
             fb_w: pw as f32,
             fb_h: ph as f32,
             ui_pass: false,
+            ui_offset: Vec2::ZERO,
             world_cap,
             msaa,
             fxaa: true,
@@ -799,7 +802,7 @@ impl Gfx {
 
     fn ui_cam(&self) -> Camera2D {
         Camera2D {
-            target: vec2(self.vw / 2.0, self.vh / 2.0),
+            target: vec2(self.vw / 2.0, self.vh / 2.0) - self.ui_offset,
             zoom: vec2(2.0 / self.vw, 2.0 / self.vh),
             render_target: self.capture.clone(),
             ..Default::default()

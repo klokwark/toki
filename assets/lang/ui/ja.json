@@ -1,0 +1,19 @@
+{
+  "ui.back": "戻る",
+  "ui.menu.songs": "楽曲",
+  "ui.menu.songs_desc": "ライブラリのすべての曲",
+  "ui.menu.playlists_desc": "自分のものや共有された曲のセット",
+  "ui.menu.player_maps_desc": "他のプレイヤーが作った譜面",
+  "ui.menu.quit_desc": "またね",
+  "ui.menu.hint": "リングをクリックするかENTERを押す",
+  "ui.menu.open": "開く",
+  "ui.menu.pick": "選ぶ",
+  "ui.menu.choose": "決定",
+  "ui.bar.home": "ホーム",
+  "ui.bar.settings": "設定",
+  "ui.bar.prev": "前の曲",
+  "ui.bar.next": "次の曲",
+  "ui.bar.friends": "フレンド",
+  "ui.bar.account": "アカウント",
+  "ui.bar.guest": "ゲスト"
+}

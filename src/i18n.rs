@@ -141,7 +141,7 @@ impl Lang {
 // ---------------------------------------------------------------- the files
 
 /// The areas, in lookup order (keys are unique across them).
-pub const AREAS: [&str; 3] = ["core", "menus", "editor"];
+pub const AREAS: [&str; 4] = ["core", "menus", "editor", "ui"];
 
 macro_rules! area_files {
     ($area:literal) => {
@@ -159,7 +159,7 @@ macro_rules! area_files {
 }
 
 /// `FILES[area][language]` (Lang::ALL order), embedded in the binary.
-pub const FILES: [[&str; 8]; 3] = [area_files!("core"), area_files!("menus"), area_files!("editor")];
+pub const FILES: [[&str; 8]; 4] = [area_files!("core"), area_files!("menus"), area_files!("editor"), area_files!("ui")];
 
 pub enum Entry {
     Text(&'static str),

@@ -755,6 +755,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         if let Some(n) = ctx.transition_step() {
             scene = n;
         }
+        scenes::shell::tick(&mut ctx);
         ctx.gfx.post.glitch += ctx.glitch_amount();
         if ctx.recording {
             ctx.gfx.post.grain = 0.0; // film grain only costs bitrate in a video
@@ -771,6 +772,8 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         ctx.gfx.begin_scene(ctx.time);
         scene.draw_bg(&mut ctx);
         ctx.gfx.end_scene();
+        // Menu slides move the UI layer over the (fixed) backdrop.
+        ctx.gfx.ui_offset = ctx.slide_state().0;
         ctx.gfx.begin_ui();
         // TOKI_REC_CLEAN=1: recordings without the HUD (score, streak, song card, judgements),
         // just the stage, for banners and key art.
@@ -792,6 +795,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         }
         if let Some(p) = &pad_prompt {
             p.draw(&ctx);
+        }
+        if ctx.gfx.ui_offset != Vec2::ZERO {
+            ctx.gfx.ui_offset = Vec2::ZERO;
+            ctx.gfx.resume_scene();
         }
         // Online toasts on menus (not over a song or a recording).
         if !ctx.recording && !matches!(scene.name(), "game" | "loading" | "boot" | "logos") {

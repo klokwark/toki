@@ -1,0 +1,19 @@
+{
+  "ui.back": "GERİ",
+  "ui.menu.songs": "ŞARKILAR",
+  "ui.menu.songs_desc": "Kütüphanendeki tüm parçalar",
+  "ui.menu.playlists_desc": "Şarkı listeleri, seninkiler ve paylaşılanlar",
+  "ui.menu.player_maps_desc": "Diğer oyuncuların yaptığı haritalar",
+  "ui.menu.quit_desc": "Görüşmek üzere",
+  "ui.menu.hint": "HALKAYA TIKLA YA DA ENTER'A BAS",
+  "ui.menu.open": "AÇ",
+  "ui.menu.pick": "SEÇ",
+  "ui.menu.choose": "GİT",
+  "ui.bar.home": "Ana sayfa",
+  "ui.bar.settings": "Ayarlar",
+  "ui.bar.prev": "Önceki şarkı",
+  "ui.bar.next": "Sonraki şarkı",
+  "ui.bar.friends": "Arkadaşlar",
+  "ui.bar.account": "Hesabın",
+  "ui.bar.guest": "Misafir"
+}
