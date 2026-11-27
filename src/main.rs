@@ -7,6 +7,7 @@
 // First: `elog!` (stderr + the log kept for bug reports) is used by every module below.
 #[macro_use]
 mod log;
+mod cursor;
 // Second: `t!` / `tn!` (the texts in the player's language) for every module below.
 #[macro_use]
 mod i18n;
@@ -494,9 +495,10 @@ fn play_scene(ctx: &mut Ctx, p: &Play) -> Box<dyn Scene> {
 }
 
 async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
-    // The system cursor stays hidden over the window: Toki draws its own (Ctx::draw_cursor),
-    // once the mouse has moved and while the scene wants one (not over a controller).
-    show_mouse(false);
+    // The system cursor hides over the game area only (cursor.rs, decided every frame): Toki
+    // draws its own there (Ctx::draw_cursor), once the mouse has moved and while the scene
+    // wants one (not over a controller).
+    cursor::update();
     let mut mouse_seen = false;
     icon::set_dock_icon();
     update::cleanup_old();
@@ -829,7 +831,8 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         mouse_seen |= ctx.ui.mouse_moved;
         // Recordings hide the pointer, but the setup's shows its own moving between the choices.
         let rec_pointer = onb_rec && scene.name() == "onboarding";
-        if mouse_seen && scene.show_cursor() && (!ctx.recording || rec_pointer) && !prompts::active() {
+        cursor::update();
+        if mouse_seen && scene.show_cursor() && (!ctx.recording || rec_pointer) && !prompts::active() && (cursor::inside() || ctx.recording) {
             ctx.draw_cursor();
         }
 

@@ -61,6 +61,7 @@ pub fn portrait() -> bool {
 pub fn pick_file(title: &str, filter: &str, exts: &[&str]) -> Option<PathBuf> {
     #[cfg(not(target_os = "android"))]
     {
+        crate::cursor::release();
         rfd::FileDialog::new().add_filter(filter, exts).set_title(title).pick_file()
     }
     #[cfg(target_os = "android")]

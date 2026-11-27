@@ -464,6 +464,7 @@ impl Studio {
             if let Some(parent) = dir.parent() {
                 d = d.set_directory(parent);
             }
+            crate::cursor::release();
             let p = d.save_file()?;
             if p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(toki_level::EXT)) {
                 Some(p)
