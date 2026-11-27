@@ -350,9 +350,10 @@ impl Drawer {
         let p = self.panel(&ctx.gfx);
         {
 
-            draw::chamfer(Rect::new(p.x - 8.0, p.y + 10.0, p.w + 20.0, p.h), 22.0, alpha(BLACK, 0.35 * k));
-            draw::chamfer(Rect::new(p.x, p.y, p.w + 30.0, p.h), 22.0, alpha(hex(0x0b0819), 0.97));
-            draw::chamfer_line(Rect::new(p.x, p.y, p.w + 30.0, p.h), 22.0, 1.5, alpha(acc, 0.7));
+            // 0.4.1: a flat near-black panel with a solid line in the song's colour.
+            draw_rectangle(p.x - 10.0, p.y + 12.0, p.w + 40.0, p.h, alpha(BLACK, 0.35 * k));
+            draw_rectangle(p.x, p.y, p.w + 30.0, p.h, alpha(Color::new(0.06, 0.055, 0.09, 1.0), 0.97));
+            draw_rectangle(p.x, p.y, 3.0, p.h, alpha(acc, 0.9));
             draw::hatch(Rect::new(p.x + 20.0, p.y + 20.0, p.w - 40.0, 70.0), 10.0, 1.0, alpha(WHITE, 0.03));
         }
         // Tabs.
@@ -375,12 +376,12 @@ impl Drawer {
                 draw::skew_line(r, 10.0, 1.2, alpha(mix(LINE, acc, if over { 0.9 } else { 0.35 }), 1.0));
             }
             let ink = if i == self.tab { WHITE } else { TEXT_DIM };
-            let ts = (20.0 * (r.w - 46.0) / draw::measure(g, F::Hero, label, 20.0, 0.02)).min(20.0);
-            let lw = draw::measure(g, F::Hero, label, ts, 0.02);
+            let ts = (16.0 * (r.w - 46.0) / draw::measure(g, F::UiBold, label, 16.0, 0.14)).min(16.0);
+            let lw = draw::measure(g, F::UiBold, label, ts, 0.14);
             let icon = [crate::icons::Icon::Board, crate::icons::Icon::Trophy, crate::icons::Icon::Friends][i];
             let x0 = r.x + (r.w - lw - 30.0) / 2.0 + 4.0;
             crate::icons::draw(icon, vec2(x0 + 10.0, r.y + r.h / 2.0), 22.0, ink);
-            draw::text_t(g, F::Hero, label, x0 + 28.0, r.y + r.h / 2.0, ts, 0.02, ink, Align::Left);
+            draw::text_t(g, F::UiBold, label, x0 + 28.0, r.y + r.h / 2.0, ts, 0.14, ink, Align::Left);
             // Pending requests on the FRIENDS tab.
             let n = ctx.online.social.incoming_count();
             if i == 2 && n > 0 {
@@ -398,8 +399,8 @@ impl Drawer {
                 _ => (t!("menus.select.drawer.logged_out"), t!("menus.select.drawer.logged_out_sub")),
             };
             let g = &ctx.gfx;
-            let head = draw::fit(g, F::Hero, head, 30.0, 0.0, body.w - 8.0);
-            draw::text_t(g, F::Hero, &head, body.x + 4.0, body.y + 40.0, 30.0, 0.0, WHITE, Align::Left);
+            let head = draw::fit(g, F::Light, head, 36.0, 0.0, body.w - 8.0);
+            draw::text_t(g, F::Light, &head, body.x + 4.0, body.y + 40.0, 36.0, 0.0, WHITE, Align::Left);
             let sub = draw::fit(g, F::UiSemi, sub, 16.0, 0.02, body.w - 8.0);
             draw::text_t(g, F::UiSemi, &sub, body.x + 4.0, body.y + 76.0, 16.0, 0.02, TEXT_DIM, Align::Left);
             if ctx.account.status == Status::Offline {
@@ -439,7 +440,7 @@ impl Drawer {
         }
         // Slim cut-corner tab.
         let pts = [vec2(r.x + r.w, r.y), vec2(r.x + 10.0, r.y), vec2(r.x, r.y + 14.0), vec2(r.x, r.y + r.h - 14.0), vec2(r.x + 10.0, r.y + r.h), vec2(r.x + r.w, r.y + r.h)];
-        draw::poly(&pts, alpha(mix(hex(0x0d0a1e), acc, if over { 0.35 } else { 0.18 }), 0.96));
+        draw::poly(&pts, alpha(mix(crate::scenes::shell::PLATE, acc, if over { 0.35 } else { 0.12 }), 0.96));
         draw::outline(&pts, 1.5, alpha(mix(LINE, acc, if over || self.open { 1.0 } else { 0.6 }), 1.0), false);
         // Icons: board + friends, and an arrow pointing where it slides.
         let cx = r.x + r.w / 2.0 + 1.0;

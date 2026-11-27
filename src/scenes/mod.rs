@@ -164,11 +164,14 @@ pub fn update_banner(ctx: &mut Ctx, at: Vec2, w: f32) -> Option<u8> {
     };
     let g = &ctx.gfx;
     let r = Rect::new(at.x, at.y, w, 150.0);
-    draw::chamfer(r, 16.0, alpha(hex(0x0d0a1e), 0.94));
-    draw::chamfer_line(r, 16.0, 1.5, alpha(if error.is_some() { CORAL } else { AMBER }, 0.9));
-    draw_rectangle(r.x, r.y + 16.0, 5.0, r.h - 32.0, if error.is_some() { CORAL } else { AMBER });
+    // 0.4.1: a dark slanted plate with a solid line in amber (coral on an error).
+    let lc = if error.is_some() { CORAL } else { AMBER };
+    let pts = shell::slant(r, 22.0);
+    draw::poly(&pts.map(|p| p + vec2(6.0, 12.0)), alpha(BLACK, 0.3));
+    draw::poly(&pts, shell::PLATE);
+    draw::poly(&[vec2(r.x + 10.0, r.y + r.h + 4.0), vec2(r.x + r.w - 36.0, r.y + r.h + 4.0), vec2(r.x + r.w - 38.0, r.y + r.h + 8.0), vec2(r.x + 8.0, r.y + r.h + 8.0)], lc);
     let title = draw::fit(g, F::Hero, &title, 28.0, 0.02, w - 56.0);
-    draw::text_t(g, F::Hero, &title, r.x + 28.0, r.y + 34.0, 28.0, 0.02, WHITE, Align::Left);
+    draw::text_t(g, F::Light, &title, r.x + 32.0, r.y + 34.0, 32.0, 0.0, WHITE, Align::Left);
     let mut clicked = None;
     if let Some(e) = &error {
         let e = draw::fit(g, F::UiSemi, e, 16.0, 0.0, w - 220.0);
@@ -180,8 +183,8 @@ pub fn update_banner(ctx: &mut Ctx, at: Vec2, w: f32) -> Option<u8> {
     }
     if let Some(k) = progress {
         let bar = Rect::new(r.x + 28.0, r.y + 80.0, w - 60.0, 8.0);
-        draw::skew(bar, 6.0, alpha(WHITE, 0.12));
-        draw::skew(Rect::new(bar.x, bar.y, bar.w * k, bar.h), 6.0, AMBER);
+        draw_rectangle(bar.x, bar.y + bar.h / 2.0 - 2.0, bar.w, 4.0, alpha(WHITE, 0.12));
+        draw_rectangle(bar.x, bar.y + bar.h / 2.0 - 2.0, bar.w * k, 4.0, AMBER);
         draw::text_t(g, F::UiBold, &t!("core.update.checked", pct = format!("{:.0}", k * 100.0)), r.x + 28.0, r.y + 114.0, 13.0, 0.2, TEXT_DIM, Align::Left);
         return None;
     }
@@ -218,8 +221,8 @@ pub fn update_banner(ctx: &mut Ctx, at: Vec2, w: f32) -> Option<u8> {
         let lines = if lines.is_empty() { vec![t!("core.update.no_notes")] } else { lines };
         let g = &ctx.gfx;
         let nr = Rect::new(r.x, r.y + r.h + 8.0, w, 24.0 + lines.len() as f32 * 26.0);
-        draw::chamfer(nr, 12.0, alpha(hex(0x0d0a1e), 0.96));
-        draw::chamfer_line(nr, 12.0, 1.0, alpha(AMBER, 0.5));
+        draw::poly(&shell::slant(nr, 16.0), shell::PLATE);
+        draw::outline(&shell::slant(nr, 16.0), 1.0, alpha(AMBER, 0.5), true);
         for (i, l) in lines.iter().enumerate() {
             let t = draw::fit(g, F::Ui, l, 16.0, 0.0, w - 56.0);
             draw::text_t(g, F::Ui, &t, nr.x + 28.0, nr.y + 24.0 + i as f32 * 26.0, 16.0, 0.0, TEXT, Align::Left);
@@ -267,15 +270,19 @@ pub fn draw_toasts(ctx: &Ctx) {
             lines.push(draw::fit(g, F::UiSemi, &rest, 17.0, 0.02, w - 40.0));
         }
         let h = if lines.len() > 1 { 80.0 } else { 58.0 };
-        let r = Rect::new(x + (1.0 - k) * 60.0, y, w, h);
+        // 0.4.1: a dark slanted plate that snaps in from the right, a diamond and a solid line
+        // in the toast's colour.
+        let e = ease_out_back(clamp01(t.t / 0.32));
+        let r = Rect::new(x + (1.0 - e) * 80.0, y, w, h);
         let c = if t.good { MINT } else { CORAL };
-        draw::chamfer(Rect::new(r.x + 4.0, r.y + 6.0, r.w, r.h), 10.0, alpha(BLACK, 0.35 * k));
-        draw::chamfer(r, 10.0, alpha(hex(0x0f0b22), 0.97 * k));
-        draw::chamfer_line(r, 10.0, 1.2, alpha(mix(LINE, c, 0.7), k));
-        draw_rectangle(r.x, r.y + 10.0, 4.0, r.h - 20.0, alpha(c, k));
+        let pts = shell::slant(r, 16.0);
+        draw::poly(&pts.map(|p| p + vec2(5.0, 10.0)), alpha(BLACK, 0.3 * k));
+        draw::poly(&pts, alpha(shell::PLATE, shell::PLATE.a * k));
+        draw::poly(&[vec2(r.x + 8.0, r.y + r.h + 3.0), vec2(r.x + r.w - 26.0, r.y + r.h + 3.0), vec2(r.x + r.w - 28.0, r.y + r.h + 7.0), vec2(r.x + 6.0, r.y + r.h + 7.0)], alpha(c, k));
+        draw::diamond(vec2(r.x + 30.0, r.y + r.h / 2.0), 6.0, alpha(c, k));
         let y0 = r.y + r.h / 2.0 - (lines.len() as f32 - 1.0) * 11.0;
         for (i, l) in lines.iter().enumerate() {
-            draw::text_t(g, F::UiSemi, l, r.x + 22.0, y0 + i as f32 * 22.0, 17.0, 0.02, alpha(TEXT, k), Align::Left);
+            draw::text_t(g, F::UiSemi, l, r.x + 48.0, y0 + i as f32 * 22.0, 17.0, 0.02, alpha(TEXT, k), Align::Left);
         }
         y += h + 8.0;
     }

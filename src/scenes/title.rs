@@ -99,6 +99,8 @@ pub struct Title {
     home: super::home::Home,
     bar_click: Option<super::shell::Bar>,
     back_clicked: bool,
+    /// The quit dialog's button under the mouse (a hover tick when it changes).
+    quit_hot: Option<usize>,
 }
 
 struct TutPrompt {
@@ -159,6 +161,7 @@ impl Title {
             },
             bar_click: None,
             back_clicked: false,
+            quit_hot: None,
         }
     }
     pub fn with_selection(ctx: &mut Ctx, sel: usize) -> Title {
@@ -413,31 +416,38 @@ impl Scene for Title {
 }
 
 impl Title {
+    /// QUIT? A dark veil, a big thin question and two slanted plates (QUIT with a coral line,
+    /// STAY), snapping in one after the other.
     fn draw_quit(&mut self, ctx: &mut Ctx) {
-        let acc = ctx.stage.accent;
         let g = &ctx.gfx;
         let (vw, vh) = (g.vw, g.vh);
-        let k = ease_out_expo(clamp01(self.quit_t / 0.35));
-        draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.78 * k));
-        // Full-width slanted band.
-        let cy = vh / 2.0 - 30.0;
-        let band_h = 210.0;
-        let off = (1.0 - k) * vw;
-        draw::poly(
-            &[vec2(-off, cy - band_h / 2.0 + 40.0), vec2(vw - off, cy - band_h / 2.0 - 40.0), vec2(vw - off, cy + band_h / 2.0 - 40.0), vec2(-off, cy + band_h / 2.0 + 40.0)],
-            alpha(scale_rgb(acc, 0.85), 0.95),
-        );
-        draw::hatch(Rect::new(0.0, cy - 160.0, vw, 320.0), 16.0, 1.0, alpha(WHITE, 0.04 * k));
-        draw::poly(
-            &[vec2(off, cy + band_h / 2.0 + 50.0), vec2(vw + off, cy + band_h / 2.0 - 30.0), vec2(vw + off, cy + band_h / 2.0 - 22.0), vec2(off, cy + band_h / 2.0 + 58.0)],
-            alpha(WHITE, 0.9 * k),
-        );
-        draw::text_stroke(g, F::Hero, t!("menus.title.quit_game"), vw / 2.0, cy - 6.0, 110.0, 0.0, WHITE, scale_rgb(acc, 0.35), 4.0, Align::Center);
-        // Buttons.
-        let labels = [("ENTER", t!("menus.title.quit")), ("ESC", t!("menus.title.stay"))];
-        for (i, (key, label)) in labels.iter().enumerate() {
-            let w = 300.0;
-            let r = Rect::new(vw / 2.0 - w - 20.0 + i as f32 * (w + 40.0), cy + 170.0, w, 70.0);
+        let t = self.quit_t;
+        let k = ease_out_cubic(clamp01(t / 0.25));
+        draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.82 * k));
+        let e = |i: f32| ease_out_back(clamp01((t - i * 0.06) / 0.38));
+        let cy = vh / 2.0;
+        let k0 = e(0.0);
+        draw::diamond(vec2(vw / 2.0 - 120.0 - (1.0 - k0) * 40.0, cy - 120.0), 4.0, alpha(CORAL, k0.min(1.0)));
+        draw::text_t(g, F::UiBold, t!("menus.title.quit"), vw / 2.0 - 106.0 - (1.0 - k0) * 40.0, cy - 120.0, 15.0, 0.42, alpha(CORAL, k0.min(1.0)), Align::Left);
+        let k1 = e(1.0);
+        draw::text_t(g, F::Light, t!("menus.title.quit_game"), vw / 2.0, cy - 50.0 + (1.0 - k1) * 30.0, 84.0, 0.0, alpha(WHITE, k1.min(1.0)), Align::Center);
+        let labels = [("ENTER", t!("menus.title.quit"), CORAL), ("ESC", t!("menus.title.stay"), TEXT_DIM)];
+        let w = 340.0;
+        let hot = (0..2).find(|i| Rect::new(vw / 2.0 - w - 20.0 + *i as f32 * (w + 40.0), cy + 50.0, w, 84.0).contains(ctx.ui.mouse));
+        if hot != self.quit_hot {
+            if let (Some(i), true) = (hot, ctx.ui.mouse_moved) {
+                ctx.hover_sfx(i);
+            }
+            self.quit_hot = hot;
+        }
+        let g = &ctx.gfx;
+        for (i, (key, label, line)) in labels.iter().enumerate() {
+            let ki = e(2.0 + i as f32);
+            if ki <= 0.0 {
+                continue;
+            }
+            let x = vw / 2.0 - w - 20.0 + i as f32 * (w + 40.0) - (1.0 - ki) * 60.0;
+            let r = Rect::new(x, cy + 50.0, w, 84.0);
             let over = r.contains(ctx.ui.mouse);
             if over && ctx.ui.pressed {
                 if i == 0 {
@@ -446,11 +456,17 @@ impl Title {
                     self.quit_cancel = true;
                 }
             }
-            let fill = if i == 0 { if over { CORAL } else { alpha(CORAL, 0.75) } } else if over { alpha(WHITE, 0.95) } else { alpha(WHITE, 0.15) };
-            draw::skew(r, 18.0, alpha(fill, k));
-            let tc = if i == 0 || over { if i == 0 { WHITE } else { BG0 } } else { WHITE };
-            let kw = draw::keycap(g, r.x + 40.0, r.y + r.h / 2.0, key, 15.0, alpha(tc, k));
-            draw::text_t(g, F::Hero, label, r.x + 60.0 + kw, r.y + r.h / 2.0, 34.0, 0.02, alpha(tc, k), Align::Left);
+            let a = ki.min(1.0);
+            let rr = Rect::new(r.x + if over { 10.0 } else { 0.0 }, r.y, r.w, r.h);
+            let pts = super::shell::slant(rr, 26.0);
+            draw::poly(&pts.map(|p| p + vec2(6.0, 12.0)), alpha(BLACK, 0.35 * a));
+            draw::poly(&pts, alpha(if over { mix(super::shell::PLATE, *line, 0.25) } else { super::shell::PLATE }, a));
+            if over {
+                draw::outline(&pts, 2.0, alpha(WHITE, 0.6 * a), true);
+            }
+            draw::poly(&[vec2(rr.x + 10.0, rr.y + rr.h + 5.0), vec2(rr.x + rr.w - 36.0, rr.y + rr.h + 5.0), vec2(rr.x + rr.w - 38.0, rr.y + rr.h + 9.0), vec2(rr.x + 8.0, rr.y + rr.h + 9.0)], alpha(*line, a));
+            let kw = draw::keycap(g, rr.x + 46.0, rr.y + rr.h / 2.0, key, 14.0, alpha(TEXT_DIM, a));
+            draw::text_t(g, F::Light, label, rr.x + 66.0 + kw, rr.y + rr.h / 2.0, 40.0, 0.0, alpha(WHITE, a), Align::Left);
         }
     }
 }
