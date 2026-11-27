@@ -232,6 +232,19 @@ impl Ctx {
         self.sfx.play(&self.audio, s, vol);
     }
 
+    /// The hover tick for item `index` of a list (0 for a lone widget): it climbs a gentle
+    /// scale with the index (wrapping every 8) and is throttled, so call it whenever the
+    /// hovered item changes. Widgets in ui.rs do this themselves (`Ui::hot_at` for custom ones).
+    pub fn hover_sfx(&self, index: usize) {
+        self.sfx.hover(&self.audio, index, self.time as f64);
+    }
+
+    /// A slider / list / carousel tick, its pitch following `value01` (0..1); throttled to
+    /// one per ~35 ms, so it can be called every time the value or the scroll position moves.
+    pub fn tick_sfx(&self, value01: f32) {
+        self.sfx.tick(&self.audio, value01, self.time as f64);
+    }
+
     /// Per-frame bookkeeping before the scene updates.
     /// Render / load the loading loop in the background (once).
     pub fn prepare_loading_music(&mut self) {
@@ -323,6 +336,12 @@ impl Ctx {
         let sounds = std::mem::take(&mut self.ui.sounds);
         for s in sounds {
             self.play(s);
+        }
+        if let Some(i) = self.ui.hover_sound.take() {
+            self.hover_sfx(i);
+        }
+        if let Some(v) = self.ui.tick_sound.take() {
+            self.tick_sfx(v);
         }
     }
 
