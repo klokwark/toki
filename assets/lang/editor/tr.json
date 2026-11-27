@@ -714,7 +714,7 @@
     "other": "{n} KELİMEYİ SİL"
   },
   "editor.hist.clear_lyrics": "Sözleri temizle",
-  "editor.lyr.err_not_bundled": "Bu derlemede Whisper modeli yok: scripts/fetch_whisper_model.sh çalıştırıp yeniden derle.",
+  "editor.lyr.err_not_bundled": "Otomatik şarkı sözü zamanlaması Toki'nin bu sürümünde yok (Mac uygulaması küçük kalsın diye içermiyor). Kelimeleri yine elle zamanlayabilirsin.",
   "editor.lyr.err_phones": "Otomatik söz zamanlaması telefonlarda kullanılamaz.",
   "editor.lyr.err_short": "Şarkı yazıya dökmek için çok kısa.",
   "editor.lyr.err_no_words": "Whisper bu şarkıda hiç kelime duymadı.",

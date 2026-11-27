@@ -38,6 +38,8 @@ jobs:
   macos:
     runs-on: macos-latest
     env:
+      # The Mac app ships without Whisper (automatic lyric timing): ~264 MB smaller.
+      TOKI_NO_WHISPER: "1"
       TOKI_LEVEL_KEYS: ${{ secrets.TOKI_LEVEL_KEYS }}
     steps:
       - uses: actions/checkout@v4
@@ -45,11 +47,6 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-      - name: Whisper model (cached; build.rs downloads it when missing)
-        uses: actions/cache@v4
-        with:
-          path: assets/models/ggml-small-q8_0.bin
-          key: whisper-ggml-small-q8_0-49c8fb02
       - name: Test
         run: cargo test --workspace
       - name: Build universal Toki.app + Toki.dmg

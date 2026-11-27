@@ -714,7 +714,7 @@
     "other": "BORRAR {n} PALABRAS"
   },
   "editor.hist.clear_lyrics": "Borrar letra",
-  "editor.lyr.err_not_bundled": "Esta versión no tiene modelo de Whisper: ejecuta scripts/fetch_whisper_model.sh y vuelve a compilar.",
+  "editor.lyr.err_not_bundled": "La sincronización automática de letras no está en esta versión de Toki (la app de Mac la deja fuera para ocupar menos). Puedes seguir sincronizando las palabras a mano.",
   "editor.lyr.err_phones": "La sincronización automática de letras no está disponible en móviles.",
   "editor.lyr.err_short": "La canción es demasiado corta para transcribirla.",
   "editor.lyr.err_no_words": "Whisper no oyó ninguna palabra en esta canción.",

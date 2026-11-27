@@ -750,7 +750,7 @@
     "other": "USUŃ {n} SŁÓW"
   },
   "editor.hist.clear_lyrics": "Wyczyszczenie tekstu",
-  "editor.lyr.err_not_bundled": "Ta kompilacja nie ma modelu Whisper: uruchom scripts/fetch_whisper_model.sh i zbuduj ponownie.",
+  "editor.lyr.err_not_bundled": "Automatyczne dopasowanie tekstu nie jest częścią tej wersji Toki (aplikacja na Maca go nie zawiera, żeby była mniejsza). Słowa nadal możesz ustawić ręcznie.",
   "editor.lyr.err_phones": "Automatyczna synchronizacja tekstu nie działa na telefonach.",
   "editor.lyr.err_short": "Utwór jest za krótki do transkrypcji.",
   "editor.lyr.err_no_words": "Whisper nie usłyszał w tym utworze żadnych słów.",

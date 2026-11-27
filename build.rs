@@ -2,8 +2,9 @@
 //!   is baked into the binary, masked, so the game can open `.toki` level packages offline.
 //!   The key never appears in the source tree; without the variable the build simply has no
 //!   level key (dev builds fall back to the editor's key file, see src/level.rs).
-//! - Whisper: every desktop build embeds the model (cfg `toki_whisper_model`, path in
-//!   `TOKI_WHISPER_MODEL`, see src/lyrics/); the build downloads it into assets/models/ once.
+//! - Whisper: desktop builds embed the model (cfg `toki_whisper_model`, path in
+//!   `TOKI_WHISPER_MODEL`, see src/lyrics/); the build downloads it into assets/models/ once. The Mac release
+//!   and test builds set `TOKI_NO_WHISPER=1` (the app ships without automatic lyric timing).
 //! - Windows: embed the icon and version info into Toki.exe.
 
 fn main() {
