@@ -41,6 +41,15 @@ pub struct Ui {
     pub wheel: f32,
     pub hot: u64,
     last_hot: u64,
+    /// Hover sounds: the hot widget's place in this frame's drawing order (or what `hot_at`
+    /// said), so the hover tick climbs a scale down a list. `hover_n` counts the widgets so far.
+    hot_index: (u64, usize),
+    hover_n: (u64, usize),
+    /// The hover tick to play at the end of the frame (`Ctx::end_frame_sounds`): the new hot
+    /// widget's index.
+    pub hover_sound: Option<usize>,
+    /// The slider / scroll tick to play at the end of the frame: the value (0..1).
+    pub tick_sound: Option<f32>,
     pub active: u64,
     pub focus: u64,
     anim: HashMap<u64, f32>,
@@ -126,6 +135,10 @@ impl Ui {
             wheel: 0.0,
             hot: 0,
             last_hot: 0,
+            hot_index: (0, 0),
+            hover_n: (0, 0),
+            hover_sound: None,
+            tick_sound: None,
             active: 0,
             focus: 0,
             anim: HashMap::new(),
@@ -244,10 +257,12 @@ impl Ui {
             self.chars.push(c);
         }
         if self.hot != 0 && self.hot != self.last_hot {
-            self.sounds.push(Sfx::UiHover);
+            // Widgets that set `hot` by hand without `hot_at` play the first step.
+            self.hover_sound = Some(if self.hot_index.0 == self.hot { self.hot_index.1 } else { 0 });
         }
         self.last_hot = self.hot;
         self.hot = 0;
+        self.hover_n = (0, 0);
         self.consumed = false;
         self.neutral = false;
         if !self.down {
@@ -262,6 +277,29 @@ impl Ui {
         r.contains(self.mouse)
     }
 
+    /// Make `id` the hot (hovered) widget as item `index` of a list: its hover tick sits that
+    /// many steps up the scale. For custom widgets; the ones here number themselves.
+    pub fn hot_at(&mut self, id: u64, index: usize) {
+        self.hot = id;
+        self.hot_index = (id, index);
+    }
+
+    /// Count `id` as the next widget in drawing order (once, however many of its parts ask)
+    /// and make it hot when `over`.
+    fn mark_hot(&mut self, id: u64, over: bool) {
+        if self.hover_n.0 != id {
+            self.hover_n = (id, self.hover_n.1 + 1);
+        }
+        if over {
+            self.hot_at(id, self.hover_n.1 - 1);
+        }
+    }
+
+    /// Queue a slider / scroll tick for this frame at `value01` (0..1).
+    pub fn tick(&mut self, value01: f32) {
+        self.tick_sound = Some(value01);
+    }
+
     /// Animated 0..1 value tracking `on`.
     pub fn anim(&mut self, id: u64, on: bool, rate: f32) -> f32 {
         let v = self.anim.entry(id).or_insert(0.0);
@@ -271,9 +309,7 @@ impl Ui {
 
     fn interact(&mut self, id: u64, r: Rect) -> (bool, bool) {
         let over = self.hover(r);
-        if over {
-            self.hot = id;
-        }
+        self.mark_hot(id, over);
         let clicked = over && self.pressed && !self.consumed;
         if clicked {
             self.consumed = true;
@@ -398,9 +434,7 @@ impl Ui {
     /// Hover / focus amount of a row: lit while the mouse is over it, it's focused or dragged.
     fn row_lit(&mut self, id: u64, r: Rect, focused: bool) -> f32 {
         let over = self.hover(r);
-        if over {
-            self.hot = id;
-        }
+        self.mark_hot(id, over);
         self.anim(id ^ 0x2f2f, over || focused || self.active == id, 14.0)
     }
 
@@ -444,8 +478,13 @@ impl Ui {
         draw::glow_raw(g, vec2(kx, cy), 26.0 * k, alpha(self.accent, 0.25 + 0.3 * h));
         g.additive(false);
         draw::text_t(g, F::Mono, &fmt(*v), ctl.x + ctl.w - 6.0 * k, cy, 21.0 * k, 0.0, TEXT, Align::Right);
-        if (*v - old).abs() > 1e-6 && clicked {
-            self.sounds.push(Sfx::UiScroll);
+        if (*v - old).abs() > 1e-6 {
+            if clicked {
+                self.sounds.push(Sfx::UiScroll);
+            } else if self.active == id {
+                // Dragging: a tick whose pitch follows the knob.
+                self.tick(f);
+            }
         }
         (*v - old).abs() > 1e-6
     }
