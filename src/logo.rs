@@ -320,7 +320,7 @@ pub fn orb_ring(g: &Gfx, c: Vec2, r: f32, rot: f32, a: f32) {
         return;
     }
     // The ring's centre and outer radius in the mark's design space.
-    let (o, outer) = (vec2(4.0, 3.0), 68.0);
+    let (o, outer) = (vec2(0.0, 0.0), 59.75);
     let u = r / outer;
     let (sn, cs) = rot.sin_cos();
     piece(&g.logo.mark, &MARK, rect_pts(-64.0, -64.0, 72.0, 70.0), a, |p| {

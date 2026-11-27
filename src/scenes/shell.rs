@@ -183,8 +183,8 @@ pub fn toolbar(ctx: &mut Ctx, vis: f32) -> Option<Bar> {
     let m = ctx.ui.mouse;
     let hot = if vis > 0.9 { items.iter().position(|(_, r)| r.contains(m)) } else { None };
     if hot != ctx.shell.bar_hot {
-        if hot.is_some() && ctx.ui.mouse_moved {
-            ctx.play_v(Sfx::UiHover, 0.6);
+        if let (Some(i), true) = (hot, ctx.ui.mouse_moved) {
+            ctx.hover_sfx(i);
         }
         ctx.shell.bar_hot = hot;
     }
@@ -367,7 +367,7 @@ pub fn back_button(ctx: &mut Ctx, vis: f32) -> bool {
     let hit = Rect::new(0.0, vh - h, base_w + 30.0, h);
     let hot = vis > 0.9 && hit.contains(ctx.ui.mouse);
     if hot && !ctx.shell.back_hot && ctx.ui.mouse_moved {
-        ctx.play_v(Sfx::UiHover, 0.6);
+        ctx.hover_sfx(0);
     }
     ctx.shell.back_hot = hot;
     ctx.shell.back_k = damp(ctx.shell.back_k, if hot { 1.0 } else { 0.0 }, 16.0, ctx.dt);

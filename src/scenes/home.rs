@@ -94,7 +94,7 @@ pub enum Out {
 
 const ORB_IDLE: f32 = 240.0;
 const ORB_OPEN: f32 = 132.0;
-const TILE_W: f32 = 196.0;
+const TILE_W: f32 = 206.0;
 const TILE_WIDE: f32 = 268.0;
 const TILE_H: f32 = 176.0;
 const GAP: f32 = 8.0;
@@ -163,7 +163,9 @@ impl Home {
     fn orb_pos(&self, vw: f32, vh: f32) -> (Vec2, f32) {
         let k = ease_in_out_cubic(clamp01(self.open_k));
         let r = ORB_IDLE + (ORB_OPEN - ORB_IDLE) * k;
-        let band_w = 4.0 * (TILE_W + GAP) + TILE_WIDE;
+        let n = |l: usize| self.items(l).len() as f32;
+        let count = n(0) + (n(1) - n(0)) * self.sub_k;
+        let band_w = (count - 1.0) * (TILE_W + GAP) + TILE_WIDE;
         let open_x = ((vw - band_w - ORB_OPEN * 2.0 - 40.0) / 2.0 + ORB_OPEN).max(ORB_OPEN + 60.0);
         let x = vw / 2.0 + (open_x - vw / 2.0) * k;
         (vec2(x, vh / 2.0 + 10.0), r)
@@ -190,9 +192,9 @@ impl Home {
             return;
         }
         if level > self.level {
-            ctx.play_v(Sfx::WhooshLight, 0.45);
+            ctx.play(if self.level < 0 { Sfx::UiSting } else { Sfx::UiExpand });
         } else {
-            ctx.play_v(Sfx::WhooshQuick, 0.35);
+            ctx.play(Sfx::UiCollapse);
         }
         if level == 1 && self.level == 0 {
             // SONGS first (JUMP BACK IN sits just left of it).
@@ -243,7 +245,6 @@ impl Home {
         }
         if self.level < 0 {
             if enter || is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
-                ctx.play(Sfx::UiSelect);
                 self.set_level(ctx, 0);
             }
         } else {
@@ -265,7 +266,7 @@ impl Home {
             }
             if self.sel[l] != before {
                 self.idle = 0.0;
-                ctx.play(Sfx::UiHover);
+                ctx.hover_sfx(self.sel[l]);
             }
             if enter {
                 self.idle = 0.0;
@@ -277,13 +278,12 @@ impl Home {
         let (c, r) = self.orb_pos(vw, vh);
         let over_orb = ctx.ui.mouse.distance(c) < r * 1.05 && !ctx.ui.consumed;
         if over_orb && !self.orb_hot && ctx.ui.mouse_moved {
-            ctx.play_v(Sfx::UiHover, 0.7);
+            ctx.hover_sfx(0);
         }
         self.orb_hot = over_orb;
         self.orb_k = damp(self.orb_k, if over_orb { 1.0 } else { 0.0 }, 12.0, dt);
         if over_orb && ctx.ui.pressed {
             ctx.ui.consumed = true;
-            ctx.play(Sfx::UiSelect);
             match self.level {
                 -1 => self.set_level(ctx, 0),
                 0 => self.set_level(ctx, 1),
@@ -297,7 +297,6 @@ impl Home {
         // Idle: a click anywhere opens.
         if self.level < 0 && ctx.ui.pressed && !ctx.ui.consumed && ctx.ui.mouse.y > shell::BAR_H {
             ctx.ui.consumed = true;
-            ctx.play(Sfx::UiSelect);
             self.set_level(ctx, 0);
             return None;
         }
@@ -311,7 +310,7 @@ impl Home {
                 self.hot = Some(i);
                 if ctx.ui.mouse_moved && self.sel[l] != i {
                     self.sel[l] = i;
-                    ctx.play(Sfx::UiHover);
+                    ctx.hover_sfx(i);
                 }
                 if ctx.ui.pressed && !ctx.ui.consumed {
                     ctx.ui.consumed = true;
@@ -326,7 +325,6 @@ impl Home {
     fn choose(&mut self, ctx: &mut Ctx, it: Item) -> Option<Out> {
         match it {
             Item::Play => {
-                ctx.play(Sfx::UiSelect);
                 self.set_level(ctx, 1);
                 None
             }
@@ -378,7 +376,7 @@ impl Home {
         let idle_k = clamp01((1.0 - self.open_k) * 1.5) * clamp01((self.t - 2.5) / 1.2);
         if idle_k > 0.01 {
             let a = idle_k * (0.55 + 0.25 * (ctx.time * 2.0).sin().abs());
-            draw::text_t(g, F::UiBold, t!("ui.menu.hint"), c.x, c.y + r + 120.0, 15.0, 0.45, alpha(TEXT_DIM, a), Align::Center);
+            draw::text_t(g, F::UiBold, t!("ui.menu.hint"), c.x, (c.y + r * 1.62 + 34.0).min(vh - 110.0), 15.0, 0.45, alpha(TEXT_DIM, a), Align::Center);
         }
         if self.level >= 0 {
             let l = self.level as usize;
@@ -427,8 +425,8 @@ impl Home {
             }
             let bounce = 1.0 + 0.14 * a + 0.05 * a * pulse;
             icons::draw(it.icon(), vec2(cx, r.y + 70.0 - 6.0 * a), 46.0 * bounce, col);
-            let label = draw::fit(g, F::Hero, it.label(), 26.0, 0.02, r.w - 28.0);
-            draw::text_t(g, F::Hero, &label, cx, r.y + r.h - 44.0, 26.0, 0.02, col, Align::Center);
+            let (label, size) = fit_shrink(g, it.label(), 26.0, r.w - 30.0);
+            draw::text_t(g, F::Hero, &label, cx, r.y + r.h - 44.0, size, 0.02, col, Align::Center);
         }
     }
 
@@ -448,8 +446,8 @@ impl Home {
             icons::draw(Icon::Play, vec2(cx, r.y + 18.0 + cs / 2.0), 30.0 * (0.8 + 0.4 * a), alpha(WHITE, k * (0.4 + 0.6 * a)));
         }
         let col = alpha(mix(TEXT, WHITE, a), k);
-        let label = draw::fit(g, F::Hero, Item::Continue.label(), 22.0, 0.02, r.w - 28.0);
-        draw::text_t(g, F::Hero, &label, cx, r.y + r.h - 50.0, 22.0, 0.02, col, Align::Center);
+        let (label, size) = fit_shrink(g, Item::Continue.label(), 22.0, r.w - 30.0);
+        draw::text_t(g, F::Hero, &label, cx, r.y + r.h - 50.0, size, 0.02, col, Align::Center);
         if let Some(e) = e {
             let t = draw::fit(g, F::UiSemi, &e.meta.title, 14.0, 0.02, r.w - 30.0);
             draw::text_t(g, F::UiSemi, &t, cx, r.y + r.h - 24.0, 14.0, 0.02, alpha(TEXT_DIM, k), Align::Center);
@@ -473,4 +471,14 @@ impl Home {
     pub fn back(&mut self, ctx: &mut Ctx) {
         self.set_level(ctx, self.level - 1);
     }
+}
+
+/// The label at `size`, shrunk (down to 55 %) before it's cut short to fit `max_w`.
+fn fit_shrink(g: &crate::gfx::Gfx, s: &str, size: f32, max_w: f32) -> (String, f32) {
+    let w = draw::measure(g, F::Hero, s, size, 0.02);
+    if w <= max_w {
+        return (s.to_string(), size);
+    }
+    let size = (size * max_w / w).max(size * 0.55);
+    (draw::fit(g, F::Hero, s, size, 0.02, max_w), size)
 }

@@ -642,7 +642,7 @@ impl Ctx {
         let slide = if menu { dir } else { 0.0 };
         self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: self.stage.accent, quiet: false, slide };
         if menu {
-            self.play_v(Sfx::WhooshQuick, 0.3);
+            self.play(Sfx::UiSwipe);
         } else {
             self.play_v(Sfx::Glitch, 0.6);
         }
