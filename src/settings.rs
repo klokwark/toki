@@ -90,6 +90,11 @@ pub struct Settings {
     pub pause_on_blur: bool,
     /// The game's language (src/i18n.rs): a code like "de", or "" for the system's language.
     pub language: String,
+    /// The first-run setup (scenes/onboarding.rs) is done. Missing in older settings files, so
+    /// every install goes through it once after updating.
+    pub onboarded: bool,
+    /// The sound output by device name (audio.rs `output_devices`); "" = the system's default.
+    pub audio_device: String,
 }
 
 /// The GAME SOUND choices (Settings → AUDIO → WINDOW IN THE BACKGROUND), in `background_audio`
@@ -151,6 +156,8 @@ impl Default for Settings {
             background_audio: 2,
             pause_on_blur: true,
             language: String::new(),
+            onboarded: false,
+            audio_device: String::new(),
         }
     }
 }

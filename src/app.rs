@@ -163,7 +163,7 @@ impl Ctx {
     pub fn new() -> Ctx {
         let settings = Settings::load();
         crate::i18n::apply(&settings.language);
-        let audio = Audio::new();
+        let audio = Audio::with_device(&settings.audio_device);
         let sfx = SfxBank::new(audio.out_rate).with_hit_pack(&settings.hit_pack);
         let gfx = Gfx::new();
         let mut ctx = Ctx {
