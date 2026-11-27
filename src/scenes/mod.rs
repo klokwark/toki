@@ -17,6 +17,8 @@ pub mod gothic;
 pub mod home;
 pub mod splitgl;
 pub mod splitscreen;
+pub mod definite;
+pub mod defgl;
 pub mod login;
 pub mod results;
 pub mod mui;

@@ -86,7 +86,7 @@ const PARTS: [(f32, f32, Part); 15] = [
 ];
 
 /// How long a quick flip takes (s).
-const QUICK_FLIP: f32 = 0.55;
+pub const QUICK_FLIP: f32 = 0.55;
 
 /// Signs that turn the seams / the 3D cameras clockwise on screen for a positive tilt.
 const TILT_SEAM: f32 = -1.0;
