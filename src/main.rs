@@ -786,7 +786,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         } else {
             None
         };
-        if !(ctx.recording && std::env::var("TOKI_REC_CLEAN").is_ok()) {
+        if !((ctx.recording || std::env::var("TOKI_SHOT_CLEAN").is_ok()) && std::env::var("TOKI_REC_CLEAN").is_ok()) {
             scene.draw(&mut ctx);
         }
         if let Some(s) = stash {

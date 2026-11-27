@@ -708,7 +708,20 @@ pub fn debug_game(ctx: &mut Ctx, at: f64) -> Box<dyn Scene> {
     }
     g.cam_intro = 10.0;
     g.hud_in = 1.0;
+    if world_only() {
+        // Every ball far in the future: none flies, nothing is hit.
+        for n in g.notes.iter_mut() {
+            n.n.t += 1.0e6;
+        }
+    }
     Box::new(g)
+}
+
+/// QA: TOKI_SHOT_WORLD=1 draws just the level's world (no balls, no paddle), for key art and
+/// menu backdrops.
+fn world_only() -> bool {
+    static W: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *W.get_or_init(|| std::env::var("TOKI_SHOT_WORLD").is_ok())
 }
 
 /// QA: `--shot gamestudio <out.png>` takes the Studio's preview path: the game at
@@ -3974,6 +3987,9 @@ impl Scene for Game {
         g.additive(false);
 
         // ---- Paddle (squash/stretch + recoil springs, afterimages).
+        if world_only() {
+            return;
+        }
         let half = self.eff_half(tj);
         let sq = self.pad_sq.x * 0.012;
         let rec = self.pad_rec.x * 0.4;
