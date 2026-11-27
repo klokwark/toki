@@ -5,7 +5,6 @@
 //! State that has to survive scene changes (smoothed mouse, toolbar hover) lives in
 //! `Ctx::shell`; `tick` runs once a frame from the main loop.
 
-use crate::analysis::BANDS;
 use crate::app::Ctx;
 use crate::gfx::draw::{self, Align, F};
 use crate::gfx::icons::{self, Icon};

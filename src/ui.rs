@@ -403,6 +403,35 @@ impl Ui {
         clicked
     }
 
+    /// `chip` in the 0.4.1 look (song select's filters and mods): a small slanted plate that
+    /// takes `color` when selected and gets a white rim on hover. Same keys, focus and sound.
+    pub fn plate_chip(&mut self, g: &Gfx, key: &str, r: Rect, label: &str, selected: bool, color: Color) -> bool {
+        let id = id(key);
+        let kf = self.knext(r);
+        let (over, mut clicked) = self.interact(id, r);
+        if kf {
+            self.kmark(r);
+            clicked |= self.knav.activate;
+        }
+        let over = over || kf;
+        let h = self.anim(id, over, 18.0);
+        let sk = (r.h * 0.32).min(14.0);
+        let pts = crate::scenes::shell::slant(r, sk);
+        let plate = crate::scenes::shell::PLATE;
+        draw::poly(&pts.map(|p| p + vec2(3.0, 6.0)), alpha(BLACK, 0.25));
+        draw::poly(&pts, if selected { mix(plate, color, 0.85) } else { mix(plate, WHITE, 0.05 * h) });
+        if h > 0.01 {
+            draw::outline(&pts, 1.5, alpha(WHITE, 0.55 * h), true);
+        }
+        let ink = if selected { if color.r * 0.3 + color.g * 0.59 + color.b * 0.11 > 0.6 { BG0 } else { WHITE } } else { mix(TEXT_DIM, TEXT, h) };
+        let (label, size) = fit_label(g, F::UiBold, label, r.h * 0.38, 0.12, r.w - sk * 2.0 - 8.0);
+        draw::text_t(g, F::UiBold, &label, r.x + r.w / 2.0, r.y + r.h / 2.0, size, 0.12, ink, Align::Center);
+        if clicked {
+            self.sounds.push(Sfx::UiToggle);
+        }
+        clicked
+    }
+
     // ------------------------------------------------------------ settings rows
     //
     // A settings row: an icon, the label and a dim description on the left, the control on the

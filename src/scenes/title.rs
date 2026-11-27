@@ -11,7 +11,6 @@ use crate::gfx::draw::{self, Align, F};
 use crate::settings::Scores;
 use crate::sfx::Sfx;
 use crate::ui::theme::*;
-use crate::ui;
 use crate::util::*;
 use macroquad::prelude::*;
 // Keyboard *and* controller (see input.rs).

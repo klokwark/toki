@@ -304,10 +304,10 @@ pub fn glyph(c: Vec2, s: f32, g: Glyph, col: Color) {
 
 /// A chip whose label is followed by an icon (`label` may be empty: icon only).
 pub fn glyph_chip(ctx: &mut Ctx, key: &str, r: Rect, label: &str, gl: Glyph, selected: bool, color: Color) -> bool {
-    let clicked = ctx.ui.chip(&ctx.gfx, key, r, "", selected, color);
+    let clicked = ctx.ui.plate_chip(&ctx.gfx, key, r, "", selected, color);
     let g = &ctx.gfx;
     let over = r.contains(ctx.ui.mouse);
-    let ink = if selected { color } else if over { TEXT } else { TEXT_DIM };
+    let ink = if selected { if color.r * 0.3 + color.g * 0.59 + color.b * 0.11 > 0.6 { BG0 } else { WHITE } } else if over { TEXT } else { TEXT_DIM };
     let size = r.h * 0.42;
     if label.is_empty() {
         glyph(r.center(), size * 1.1, gl, ink);
@@ -324,7 +324,7 @@ pub fn glyph_chip(ctx: &mut Ctx, key: &str, r: Rect, label: &str, gl: Glyph, sel
 fn tag(g: &crate::gfx::Gfx, x: f32, y: f32, text: &str, size: f32, fill: Color, ink: Color) -> f32 {
     let w = draw::measure(g, F::UiBold, text, size, 0.12) + size * 1.3;
     let r = Rect::new(x, y - size * 0.75, w, size * 1.5);
-    draw::skew(r, size * 0.4, fill);
+    draw::poly(&super::shell::slant(r, size * 0.4), fill);
     draw::text_t(g, F::UiBold, text, r.x + w / 2.0 + size * 0.15, y, size, 0.12, ink, Align::Center);
     w
 }
@@ -1444,11 +1444,9 @@ impl Scene for Select {
         }
 
         // ---------------------------------------------------- chrome
-        if ui::esc_back(&mut ctx.ui, &ctx.gfx, t!("menus.back")) && self.loading.is_none() && !block {
-            // (Esc itself is handled in update.)
-            if ctx.ui.pressed {
-                self.acts.push(Act::Back);
-            }
+        // BACK (Esc itself is handled in update).
+        if super::shell::back_button(ctx, ease_out_cubic(self.intro)) && self.loading.is_none() && !block {
+            self.acts.push(Act::Back);
         }
         let play_label = self.play_label(ctx);
         let enter_ok = self.dialog.is_none() && self.pop.is_none() && !self.drawer.open && ctx.ui.focus == 0 && !self.keys_eaten;
@@ -2102,7 +2100,7 @@ impl Select {
             let mr = Rect::new(mx, r.y + 50.0, widths[i] * k, 40.0);
             mx += widths[i] * k + 8.0;
             let col = if off { LOCKED_BUTTON } else if i == 3 { AMBER } else { acc };
-            if ctx.ui.chip(&ctx.gfx, &format!("sel_mod{i}"), mr, name, *on && !off, col) && !off {
+            if ctx.ui.plate_chip(&ctx.gfx, &format!("sel_mod{i}"), mr, name, *on && !off, col) && !off {
                 self.acts.push(Act::Mod(i));
             }
         }
