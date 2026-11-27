@@ -92,7 +92,7 @@ const SENS: (f32, f32, f32) = (0.5, 2.0, 0.05);
 /// Device plates shown at once (the rest scroll).
 const DEV_ROWS: usize = 5;
 /// A step flying out, and a login / calibration screen sliding out.
-const OUT: f32 = 0.3;
+const OUT: f32 = 0.34;
 const SUB_IN: f32 = 0.4;
 const SUB_OUT: f32 = 0.18;
 
@@ -196,6 +196,8 @@ pub struct Onboarding {
     dir: f32,
     /// Entrance ticks played.
     ticks: usize,
+    /// Elements on the step (label, title, text, plates, the panel's parts).
+    elems: usize,
     sel: usize,
     anim: Vec<f32>,
     press: Vec<f32>,
@@ -212,6 +214,7 @@ pub struct Onboarding {
     /// Sound outputs (audio.rs `device_list`), first scroll row, the last switch's message.
     devices: Option<(Vec<String>, Option<String>)>,
     dev_scroll: f32,
+    dev_target: f32,
     audio_msg: Option<(String, Color)>,
     /// TEST SOUND (left, right, both).
     test: SoundTest,
@@ -311,6 +314,7 @@ impl Onboarding {
             exit: None,
             dir: 1.0,
             ticks: 0,
+            elems: 1,
             sel: 0,
             anim: Vec::new(),
             press: Vec::new(),
@@ -322,6 +326,7 @@ impl Onboarding {
             account_kind: acct_kind(ctx),
             devices: crate::audio::device_list(false),
             dev_scroll: 0.0,
+            dev_target: 0.0,
             audio_msg: None,
             test: SoundTest::default(),
             paddle: 0.0,
@@ -357,7 +362,11 @@ impl Onboarding {
     fn enter(&self, i: usize) -> f32 {
         let k = clamp01((self.t - 0.06 - i as f32 * 0.055) / 0.42);
         match self.exit {
-            Some((e, _, _)) => k.min(1.0 - ease_in_cubic(clamp01((e - i as f32 * 0.025) / 0.2))),
+            // Out one after the other too, all gone by the time the next step comes.
+            Some((e, _, _)) => {
+                let stagger = (0.12 / self.elems.max(1) as f32).min(0.025);
+                k.min(1.0 - ease_in_cubic(clamp01((e - i as f32 * stagger) / 0.2)))
+            }
             None => k,
         }
     }
@@ -740,6 +749,8 @@ impl Onboarding {
         if let Some(c) = close {
             self.after_sub = c;
             self.sub_exit = Some(0.0);
+            // The login's text fields must not keep the keyboard.
+            ctx.ui.focus = 0;
             if c.1 > 0.0 {
                 ctx.play(Sfx::UiSwipe);
             }
@@ -836,6 +847,7 @@ impl Scene for Onboarding {
         }
         // Entrance ticks: a soft rising tick as each element lands.
         let total = 3 + n + self.panel_items(ctx);
+        self.elems = total;
         while self.ticks < total && self.t >= 0.26 + self.ticks as f32 * 0.055 {
             ctx.hover_sfx(self.ticks);
             self.ticks += 1;
@@ -884,13 +896,7 @@ impl Scene for Onboarding {
             }
         }
         if step == Step::Audio {
-            // Keep the chosen output in view.
-            let devs = plates.iter().filter(|p| matches!(p.choice, Choice::Device(_))).count();
-            if let Some(Choice::Device(d)) = plates.get(self.sel).map(|p| p.choice) {
-                let top = self.dev_scroll.round() as usize;
-                let want = if d < top { d } else if d >= top + DEV_ROWS { d + 1 - DEV_ROWS } else { top };
-                self.dev_scroll = damp(self.dev_scroll, want.min(devs.saturating_sub(DEV_ROWS)) as f32, 14.0, dt);
-            }
+            self.dev_scroll = damp(self.dev_scroll, self.dev_target, 14.0, dt);
         }
         if step == Step::Mouse {
             self.update_mouse(ctx);
@@ -930,6 +936,13 @@ impl Scene for Onboarding {
         }
         if self.sel != before {
             ctx.hover_sfx(self.sel);
+            // Keep the output picked with the keys in view.
+            if let Some(Choice::Device(d)) = plates.get(self.sel).map(|p| p.choice) {
+                let devs = plates.iter().filter(|p| matches!(p.choice, Choice::Device(_))).count();
+                let top = self.dev_target.round() as usize;
+                let want = if d < top { d } else if d >= top + DEV_ROWS { d + 1 - DEV_ROWS } else { top };
+                self.dev_target = want.min(devs.saturating_sub(DEV_ROWS)) as f32;
+            }
         }
         if ready && (is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::KpEnter)) {
             self.choose(ctx, self.sel, &plates);
@@ -955,7 +968,7 @@ impl Scene for Onboarding {
         // The device list scrolls with the wheel.
         if step == Step::Audio && ctx.ui.wheel != 0.0 && ctx.ui.mouse.x > right_x(ctx.gfx.vw) - 60.0 {
             let devs = plates.iter().filter(|p| matches!(p.choice, Choice::Device(_))).count();
-            self.dev_scroll = (self.dev_scroll - ctx.ui.wheel.signum()).clamp(0.0, devs.saturating_sub(DEV_ROWS) as f32);
+            self.dev_target = (self.dev_target - ctx.ui.wheel.signum()).clamp(0.0, devs.saturating_sub(DEV_ROWS) as f32);
         }
         None
     }

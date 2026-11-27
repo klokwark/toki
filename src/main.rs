@@ -633,8 +633,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         }
         ctx.begin_frame();
         if ctx.recording {
-            // Nothing hovers in a recording: the pointer is parked off the canvas.
-            ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+            // Nothing hovers in a recording: the pointer is parked off the canvas. (The setup's
+            // recording parks it mid-screen, where the main menu it ends in has nothing to hover
+            // and its parallax stays still; the setup moves its own pointer.)
+            ctx.ui.mouse = if onb_rec { vec2(ctx.gfx.vw / 2.0, ctx.gfx.vh / 2.0) } else { vec2(-1.0e5, -1.0e5) };
             ctx.ui.mouse_moved = false;
         }
         if rec.is_none() {
