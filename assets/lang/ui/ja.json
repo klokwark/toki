@@ -52,5 +52,19 @@
   },
   "ui.home.online": {
     "other": "{n} 人オンライン"
-  }
+  },
+  "ui.home.official": "公式楽曲",
+  "ui.home.player_songs": "プレイヤー楽曲",
+  "ui.home.multiplayer": "マルチプレイ",
+  "ui.home.player_sub": "コミュニティ制作",
+  "ui.home.multi_sub": "みんなで遊ぼう",
+  "ui.home.coming_soon": "近日公開™",
+  "ui.bar.play": "プレイ",
+  "ui.player.kicker": "コミュニティ",
+  "ui.player.fetching": "最新のプレイヤー楽曲を取得中…",
+  "ui.player.retry": "ENTER：再試行",
+  "ui.player.covers": {
+    "other": "ジャケット {done} / {n}"
+  },
+  "ui.player.downloading": "楽曲をダウンロード中"
 }

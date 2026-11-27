@@ -337,6 +337,20 @@ enum ImportMsg {
     DlSongReady,
     /// Player map download progress; `result` when finished.
     Player { id: String, done: u64, total: u64, result: Option<Result<(), String>> },
+    /// A player song's preview (song.json + audio) arrived in the preview cache, or failed.
+    PlayerPreview { id: String, result: Result<(), String> },
+}
+
+/// A player song heard in song select before it's downloaded.
+pub enum PlayerPreview {
+    Loading,
+    Ready(SongEntry),
+    Failed,
+}
+
+/// Where player song previews are kept: `<data>/cache/player-previews/<id>/`.
+pub fn preview_root() -> PathBuf {
+    data_dir().join("cache").join("player-previews")
 }
 
 struct ImportReq {
@@ -360,6 +374,8 @@ pub struct Library {
     pub user_root: PathBuf,
     /// Downloaded player maps: `<data>/player-songs/<uuid>/`.
     pub player_root: PathBuf,
+    /// Player songs' previews (song select), by id.
+    pub player_previews: std::collections::HashMap<String, PlayerPreview>,
     /// Player map downloads in progress / finished with an error, by id.
     pub player_dl: std::collections::HashMap<String, PlayerDl>,
     pub download: Download,
@@ -444,6 +460,7 @@ impl Library {
                 p
             },
             player_dl: Default::default(),
+            player_previews: Default::default(),
             download: Download::new(),
             revision: 0,
             last_imported: None,
@@ -600,6 +617,16 @@ impl Library {
                     changed |= finished;
                 }
                 ImportMsg::DlSongReady => changed = true,
+                ImportMsg::PlayerPreview { id, result } => {
+                    let st = match result.ok().and_then(|_| SongEntry::load(&preview_root().join(&id))) {
+                        Some(mut e) => {
+                            e.player = true;
+                            PlayerPreview::Ready(e)
+                        }
+                        None => PlayerPreview::Failed,
+                    };
+                    self.player_previews.insert(id, st);
+                }
                 ImportMsg::Player { id, done, total, result } => {
                     let d = self.player_dl.entry(id.clone()).or_default();
                     d.done = done;
@@ -1499,12 +1526,86 @@ impl Library {
     }
 
     /// Download one player map (files from the catalog entry, or the player manifest).
+    /// A player song's preview: its song.json and audio into the preview cache (once), so song
+    /// select can play it before the whole song is downloaded.
+    pub fn fetch_player_preview(&mut self, song: &crate::online::types::RemoteSong) {
+        let id = song.id.clone();
+        if !safe_name(&id) || self.player_previews.contains_key(&id) {
+            return;
+        }
+        let dest = preview_root().join(&id);
+        if let Some(mut e) = SongEntry::load(&dest) {
+            e.player = true;
+            self.player_previews.insert(id, PlayerPreview::Ready(e));
+            return;
+        }
+        let Some(dl) = song.download.as_ref() else {
+            self.player_previews.insert(id, PlayerPreview::Failed);
+            return;
+        };
+        // song.json, and the audio (the biggest file that isn't JSON or an image).
+        let mut want: Vec<(String, u64)> = dl.files.iter().filter(|f| f.name == "song.json").map(|f| (f.name.clone(), f.size)).collect();
+        let audio = dl.files.iter().filter(|f| safe_name(&f.name)).filter(|f| [".mp3", ".ogg", ".wav", ".flac", ".m4a"].iter().any(|x| f.name.to_lowercase().ends_with(x))).max_by_key(|f| f.size);
+        if let Some(a) = audio {
+            want.push((a.name.clone(), a.size));
+        }
+        if want.len() < 2 {
+            self.player_previews.insert(id, PlayerPreview::Failed);
+            return;
+        }
+        self.player_previews.insert(id.clone(), PlayerPreview::Loading);
+        let base = Some(dl.base.clone()).filter(|b| !b.is_empty()).map(|b| crate::online::api::absolute(&b)).unwrap_or_else(|| format!("{}{}/", player_base(), url_part(&id)));
+        let base = if base.ends_with('/') { base } else { format!("{base}/") };
+        let tx = self.msg_tx.clone();
+        std::thread::spawn(move || {
+            let r = (|| -> Result<(), String> {
+                std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+                let agent = dl_agent();
+                for (name, size) in &want {
+                    if std::fs::metadata(dest.join(name)).map(|m| m.len()).ok() == Some(*size) {
+                        continue;
+                    }
+                    let part = dest.join(format!("{name}.part"));
+                    let url = format!("{base}{}", url_part(name));
+                    fetch(&agent, &url, &part, *size, &mut |_| {}).map_err(|e| match e {
+                        FetchErr::Net(e) | FetchErr::File(e) => format!("{name}: {e}"),
+                    })?;
+                    std::fs::rename(&part, dest.join(name)).map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            })();
+            if let Err(e) = &r {
+                elog!("[player preview] {id}: {e}");
+            }
+            let _ = tx.send(ImportMsg::PlayerPreview { id, result: r });
+        });
+    }
+
+    /// The preview entry of a player song, once it's in the cache.
+    pub fn player_preview(&self, id: &str) -> Option<&SongEntry> {
+        match self.player_previews.get(id) {
+            Some(PlayerPreview::Ready(e)) => Some(e),
+            _ => None,
+        }
+    }
+
     pub fn download_player_song(&mut self, song: &crate::online::types::RemoteSong) {
         let id = song.id.clone();
         if !safe_name(&id) || self.is_downloading_player(&id) {
             return;
         }
         self.player_dl.insert(id.clone(), PlayerDl::default());
+        // What the preview already fetched doesn't come down twice.
+        let cached = preview_root().join(&id);
+        if cached.is_dir() {
+            let dest = self.player_root.join(&id);
+            let _ = std::fs::create_dir_all(&dest);
+            if let Ok(rd) = std::fs::read_dir(&cached) {
+                for f in rd.flatten().filter(|f| !f.file_name().to_string_lossy().ends_with(".part")) {
+                    let _ = std::fs::copy(f.path(), dest.join(f.file_name()));
+                }
+            }
+        }
         let files: Vec<(String, u64)> = song.download.as_ref().map(|d| d.files.iter().map(|f| (f.name.clone(), f.size)).collect()).unwrap_or_default();
         let base = song
             .download

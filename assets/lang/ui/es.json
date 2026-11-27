@@ -56,5 +56,21 @@
     "one": "{n} EN LÍNEA",
     "many": "{n} EN LÍNEA",
     "other": "{n} EN LÍNEA"
-  }
+  },
+  "ui.home.official": "Canciones oficiales",
+  "ui.home.player_songs": "Canciones de jugadores",
+  "ui.home.multiplayer": "Multijugador",
+  "ui.home.player_sub": "CREADAS POR LA COMUNIDAD",
+  "ui.home.multi_sub": "JUGAD JUNTOS",
+  "ui.home.coming_soon": "PRÓXIMAMENTE™",
+  "ui.bar.play": "Jugar",
+  "ui.player.kicker": "COMUNIDAD",
+  "ui.player.fetching": "Cargando las canciones más nuevas de jugadores…",
+  "ui.player.retry": "ENTER: REINTENTAR",
+  "ui.player.covers": {
+    "one": "Portadas {done} / {n}",
+    "many": "Portadas {done} / {n}",
+    "other": "Portadas {done} / {n}"
+  },
+  "ui.player.downloading": "Descargando la canción"
 }

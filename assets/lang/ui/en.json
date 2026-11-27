@@ -54,5 +54,20 @@
   "ui.home.online": {
     "one": "{n} ONLINE",
     "other": "{n} ONLINE"
-  }
+  },
+  "ui.home.official": "Official songs",
+  "ui.home.player_songs": "Player songs",
+  "ui.home.multiplayer": "Multiplayer",
+  "ui.home.player_sub": "MADE BY THE COMMUNITY",
+  "ui.home.multi_sub": "PLAY TOGETHER",
+  "ui.home.coming_soon": "COMING SOON™",
+  "ui.bar.play": "Play",
+  "ui.player.kicker": "COMMUNITY",
+  "ui.player.fetching": "Fetching the newest player songs…",
+  "ui.player.retry": "ENTER: TRY AGAIN",
+  "ui.player.covers": {
+    "one": "Cover art {done} / {n}",
+    "other": "Cover art {done} / {n}"
+  },
+  "ui.player.downloading": "Downloading the song"
 }

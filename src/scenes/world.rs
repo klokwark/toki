@@ -67,6 +67,22 @@ pub fn draw(ctx: &Ctx, shift: f32) {
     veil(vw, vh);
 }
 
+/// The world centred (`shift` 0) under an even dark veil `dim` (song select: panels on both
+/// sides).
+pub fn draw_dim(ctx: &Ctx, shift: f32, dim: f32) {
+    let g = &ctx.gfx;
+    let (vw, vh) = (g.vw, g.vh);
+    if let Some(w) = &ctx.menu_world {
+        if let (Some(t), true) = (&w.tex, w.k > 0.0) {
+            let p = super::shell::parallax(ctx, 1.2);
+            let sc = 1.12;
+            let (dw, dh) = (vw * sc, vh * sc);
+            draw_texture_ex(t, (vw - dw) / 2.0 + vw * shift + p.x, (vh - dh) / 2.0 + p.y * 0.6, alpha(WHITE, w.k), DrawTextureParams { dest_size: Some(vec2(dw, dh)), ..Default::default() });
+            draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, dim * w.k));
+        }
+    }
+}
+
 /// Dark from the left (where the menu sits) clearing toward the right, and a little at the
 /// bottom.
 pub fn veil(vw: f32, vh: f32) {

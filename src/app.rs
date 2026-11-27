@@ -639,7 +639,7 @@ impl Ctx {
         self.ui.focus = 0;
         // Menu to menu: a quick slide over the shared backdrop. Into a song (and anything
         // else): the wipe with its glitch.
-        let menu = matches!(next.name(), "title" | "select" | "settings" | "friends" | "credits" | "login" | "calibrate");
+        let menu = matches!(next.name(), "title" | "playmenu" | "playerload" | "select" | "settings" | "friends" | "credits" | "login" | "calibrate");
         // Home is always back up.
         let dir = if next.name() == "title" { -1.0 } else { dir };
         let slide = if menu { dir } else { 0.0 };

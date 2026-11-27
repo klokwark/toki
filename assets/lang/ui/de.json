@@ -54,5 +54,20 @@
   "ui.home.online": {
     "one": "{n} ONLINE",
     "other": "{n} ONLINE"
-  }
+  },
+  "ui.home.official": "Offizielle Songs",
+  "ui.home.player_songs": "Spieler-Songs",
+  "ui.home.multiplayer": "Multiplayer",
+  "ui.home.player_sub": "VON DER COMMUNITY GEBAUT",
+  "ui.home.multi_sub": "ZUSAMMEN SPIELEN",
+  "ui.home.coming_soon": "BALD VERFÜGBAR™",
+  "ui.bar.play": "Spielen",
+  "ui.player.kicker": "COMMUNITY",
+  "ui.player.fetching": "Hole die neuesten Spieler-Songs…",
+  "ui.player.retry": "ENTER: NOCHMAL",
+  "ui.player.covers": {
+    "one": "Cover {done} / {n}",
+    "other": "Cover {done} / {n}"
+  },
+  "ui.player.downloading": "Song wird geladen"
 }

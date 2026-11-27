@@ -58,5 +58,22 @@
     "few": "{n} В СЕТИ",
     "many": "{n} В СЕТИ",
     "other": "{n} В СЕТИ"
-  }
+  },
+  "ui.home.official": "Официальные песни",
+  "ui.home.player_songs": "Песни игроков",
+  "ui.home.multiplayer": "Мультиплеер",
+  "ui.home.player_sub": "СОЗДАНО СООБЩЕСТВОМ",
+  "ui.home.multi_sub": "ИГРАЙТЕ ВМЕСТЕ",
+  "ui.home.coming_soon": "СКОРО™",
+  "ui.bar.play": "Играть",
+  "ui.player.kicker": "СООБЩЕСТВО",
+  "ui.player.fetching": "Загружаем новые песни игроков…",
+  "ui.player.retry": "ENTER: ЕЩЁ РАЗ",
+  "ui.player.covers": {
+    "one": "Обложки {done} / {n}",
+    "few": "Обложки {done} / {n}",
+    "many": "Обложки {done} / {n}",
+    "other": "Обложки {done} / {n}"
+  },
+  "ui.player.downloading": "Загружаем песню"
 }

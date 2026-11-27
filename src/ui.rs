@@ -985,30 +985,38 @@ pub fn esc_back(ui: &mut Ui, g: &Gfx, label: &str) -> bool {
     pressed
 }
 
-/// Bottom-right slanted "NEXT ↵" style action button.
+/// Bottom-right slanted "NEXT ↵" style action button: a flat plate in `color` that leans out
+/// on hover.
 pub fn next_button(ui: &mut Ui, g: &Gfx, label: &str, color: Color) -> bool {
-    let w = draw::measure(g, F::Hero, label, 34.0, 0.02) + 84.0;
-    let r = Rect::new(g.vw - w - 40.0, g.vh - 82.0, w, 52.0);
+    let size = 30.0;
+    let w = draw::measure(g, F::Hero, label, size, 0.1) + 120.0;
+    let r = Rect::new(g.vw - w - 44.0, g.vh - 96.0, w, 62.0);
     let over = ui.hover(r);
     let key = id("next_button");
     if over {
         ui.hot = key;
     }
-    let h = ui.anim(key, over, 14.0);
-    let pulse = 0.5 + 0.5 * (ui.time * 4.0).sin();
-    let rr = Rect::new(r.x - h * 6.0, r.y, r.w + h * 6.0, r.h);
-    draw::skew(rr, 16.0, mix(color, WHITE, 0.15 * h));
-    draw::skew_line(Rect::new(rr.x - 5.0, rr.y - 5.0, rr.w + 10.0, rr.h + 10.0), 16.0, 1.5, alpha(color, 0.35 + 0.35 * pulse));
-    draw::text_t(g, F::Hero, label, rr.x + rr.w / 2.0 - 12.0, rr.y + rr.h / 2.0, 34.0, 0.02, WHITE, Align::Center);
+    let h = ui.anim(key, over, 16.0);
+    let sk = 24.0;
+    let rr = Rect::new(r.x - h * 14.0, r.y, r.w + h * 14.0, r.h);
+    let pts = crate::scenes::shell::slant(rr, sk);
+    draw::poly(&pts.map(|p| p + vec2(6.0, 12.0)), alpha(BLACK, 0.32));
+    draw::poly(&pts, mix(color, WHITE, 0.12 * h));
+    draw::poly(&[pts[0], pts[1], vec2(pts[1].x - sk * 0.2, rr.y + rr.h * 0.2), vec2(pts[0].x - sk * 0.2, rr.y + rr.h * 0.2)], alpha(WHITE, 0.12 + 0.08 * h));
+    if h > 0.01 {
+        draw::outline(&pts, 2.0, alpha(WHITE, 0.7 * h), true);
+    }
+    let ink = if color.r * 0.3 + color.g * 0.59 + color.b * 0.11 > 0.62 { BG0 } else { WHITE };
+    draw::text_t(g, F::Hero, label, rr.x + rr.w / 2.0 - 16.0, rr.y + rr.h / 2.0, size, 0.1, ink, Align::Center);
     // Return-key glyph (A with a controller).
-    let gx = rr.x + rr.w - 38.0;
+    let gx = rr.x + rr.w - 50.0;
     let gy = rr.y + rr.h / 2.0;
     if crate::prompts::active() {
         crate::prompts::draw(g, crate::prompts::Glyph::A, gx - 14.0, gy, 15.0, 1.0);
     } else {
-        draw_line(gx + 10.0, gy - 10.0, gx + 10.0, gy + 2.0, 4.0, WHITE);
-        draw_line(gx + 12.0, gy + 2.0, gx - 6.0, gy + 2.0, 4.0, WHITE);
-        draw::poly(&[vec2(gx - 12.0, gy + 2.0), vec2(gx - 3.0, gy - 6.0), vec2(gx - 3.0, gy + 10.0)], WHITE);
+        draw_line(gx + 10.0, gy - 10.0, gx + 10.0, gy + 2.0, 3.0, ink);
+        draw_line(gx + 11.5, gy + 2.0, gx - 6.0, gy + 2.0, 3.0, ink);
+        draw::poly(&[vec2(gx - 12.0, gy + 2.0), vec2(gx - 4.0, gy - 5.0), vec2(gx - 4.0, gy + 9.0)], ink);
     }
     let clicked = over && ui.pressed && !ui.consumed;
     if clicked {

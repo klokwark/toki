@@ -7,6 +7,8 @@ pub mod datalevel;
 pub mod editor;
 pub mod friends;
 pub mod offset;
+pub mod playerload;
+pub mod playmenu;
 pub mod pad_prompt;
 pub mod report;
 pub mod game;

@@ -15,6 +15,14 @@ use crate::util::*;
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
+/// The 0.4.1 plate fill: a flat, slightly cool near-black.
+pub const PLATE: Color = Color { r: 0.085, g: 0.08, b: 0.12, a: 0.93 };
+
+/// A slanted plate's corners (`sk` = how far the top edge is pushed right).
+pub fn slant(r: Rect, sk: f32) -> [Vec2; 4] {
+    [vec2(r.x + sk, r.y), vec2(r.x + r.w, r.y), vec2(r.x + r.w - sk, r.y + r.h), vec2(r.x, r.y + r.h)]
+}
+
 /// Below the top bar (virtual units).
 pub const BAR_H: f32 = 100.0;
 
@@ -29,6 +37,8 @@ pub struct Shell {
     back_k: f32,
     /// The menu music is paused from the top bar.
     pub music_paused: bool,
+    /// How far the level world sits to the right behind the menus (eased per screen).
+    pub world_shift: f32,
     back_hot: bool,
 }
 
@@ -39,6 +49,13 @@ pub fn tick(ctx: &mut Ctx) {
         s.mouse = m;
     }
     s.mouse = vec2(damp(s.mouse.x, m.x, 4.0, dt), damp(s.mouse.y, m.y, 4.0, dt));
+}
+
+/// Ease the level world toward `target` (each menu has its own, so the camera drifts between
+/// them).
+pub fn ease_world(ctx: &mut Ctx, target: f32) {
+    let s = &mut ctx.shell;
+    s.world_shift = if s.world_shift == 0.0 { target } else { damp(s.world_shift, target, 3.5, ctx.dt) };
 }
 
 /// How far a layer at `depth` (0 = far away and fixed, 1 = close) shifts with the mouse.

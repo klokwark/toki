@@ -58,5 +58,22 @@
     "few": "{n} ONLINE",
     "many": "{n} ONLINE",
     "other": "{n} ONLINE"
-  }
+  },
+  "ui.home.official": "Oficjalne utwory",
+  "ui.home.player_songs": "Utwory graczy",
+  "ui.home.multiplayer": "Tryb wieloosobowy",
+  "ui.home.player_sub": "STWORZONE PRZEZ SPOŁECZNOŚĆ",
+  "ui.home.multi_sub": "GRAJCIE RAZEM",
+  "ui.home.coming_soon": "WKRÓTCE™",
+  "ui.bar.play": "Graj",
+  "ui.player.kicker": "SPOŁECZNOŚĆ",
+  "ui.player.fetching": "Pobieranie najnowszych utworów graczy…",
+  "ui.player.retry": "ENTER: SPRÓBUJ PONOWNIE",
+  "ui.player.covers": {
+    "one": "Okładki {done} / {n}",
+    "few": "Okładki {done} / {n}",
+    "many": "Okładki {done} / {n}",
+    "other": "Okładki {done} / {n}"
+  },
+  "ui.player.downloading": "Pobieranie utworu"
 }

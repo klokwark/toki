@@ -777,6 +777,7 @@ impl Title {
         use super::home::Out;
         ensure_menu_music(ctx);
         super::world::tick(ctx);
+        super::shell::ease_world(ctx, 0.17);
         if let Some((_, t)) = &mut self.flash {
             *t -= ctx.dt;
             if *t <= 0.0 {
@@ -817,6 +818,7 @@ impl Title {
         }
         match self.home.update(ctx)? {
             Out::Open(it) => self.open_item(ctx, it),
+            Out::Back => None,
         }
     }
 
@@ -824,12 +826,13 @@ impl Title {
         use super::home::Item;
         use super::select::Select;
         match it {
-            Item::Play | Item::NewSong => Some(Box::new(Select::new(ctx))),
+            Item::Play => Some(Box::new(super::playmenu::PlayMenu::new(ctx))),
+            Item::NewSong => Some(Box::new(Select::new(ctx))),
             Item::Builder => Some(Box::new(super::builder_loading::BuilderLoading::new(ctx))),
             Item::Friends => Some(Box::new(super::friends::Friends::new(ctx))),
             Item::Settings => Some(Box::new(super::settings::SettingsScene::new(ctx))),
             Item::Credits => Some(Box::new(super::credits::Credits::new(ctx))),
-            Item::More => None,
+            Item::More | Item::Official | Item::PlayerSongs | Item::Multiplayer => None,
             Item::Quit => {
                 self.quit_confirm = true;
                 self.quit_t = 0.0;
@@ -876,7 +879,7 @@ impl Title {
 
     fn draw_desktop(&mut self, ctx: &mut Ctx) {
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
-        super::world::draw(ctx, 0.17);
+        super::world::draw(ctx, ctx.shell.world_shift);
         let newest = ctx.lib.songs.iter().filter(|e| !e.player).max_by_key(|e| e.added).cloned();
         let new_songs = super::select::new_song_count(ctx);
         self.home.draw(ctx, new_songs, newest.as_ref());

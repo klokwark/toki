@@ -30,7 +30,12 @@ pub enum Item {
     Tutorial,
     Credits,
     Quit,
+    Official,
+    PlayerSongs,
+    Multiplayer,
 }
+
+const N_ITEMS: usize = 13;
 
 impl Item {
     fn label(self) -> &'static str {
@@ -45,12 +50,17 @@ impl Item {
             Item::Tutorial => t!("ui.home.tutorial"),
             Item::Credits => t!("ui.home.credits"),
             Item::Quit => t!("ui.home.quit"),
+            Item::Official => t!("ui.home.official"),
+            Item::PlayerSongs => t!("ui.home.player_songs"),
+            Item::Multiplayer => t!("ui.home.multiplayer"),
         }
     }
     /// The colour line under the plate (solid: no gradients).
     fn edge(self, acc: Color) -> Color {
         match self {
-            Item::Play | Item::Continue | Item::NewSong => acc,
+            Item::Play | Item::Continue | Item::NewSong | Item::Official => acc,
+            Item::PlayerSongs => hex(0xf0a640),
+            Item::Multiplayer => hex(0x5b8cff),
             Item::Builder => hex(0x5b8cff),
             Item::Friends => hex(0x43c9b8),
             Item::More | Item::Credits => hex(0xf0a640),
@@ -64,6 +74,8 @@ impl Item {
 /// What the title screen does for the menu (it owns the scene changes).
 pub enum Out {
     Open(Item),
+    /// Esc / BACK in the PLAY menu.
+    Back,
 }
 
 /// A plate: its item, its rect relative to the cluster, and the title size.
@@ -84,9 +96,13 @@ pub struct Home {
     exit: Option<(f32, Item)>,
     sel: Item,
     /// Hover / selection ease per item (index = item as usize).
-    anim: [f32; 10],
+    anim: [f32; N_ITEMS],
     /// A short squash on the pressed item.
-    press: [f32; 10],
+    press: [f32; N_ITEMS],
+    /// A refusal wiggle (MULTIPLAYER).
+    shake: f32,
+    /// The PLAY menu (OFFICIAL SONGS, PLAYER SONGS, MULTIPLAYER) instead of the main one.
+    play: bool,
     more: bool,
     more_k: f32,
     /// Entrance ticks already played.
@@ -103,7 +119,15 @@ fn idx(i: Item) -> usize {
 
 impl Home {
     pub fn new(has_continue: bool) -> Home {
-        Home { t: 0.0, exit: None, sel: Item::Play, anim: [0.0; 10], press: [0.0; 10], more: false, more_k: 0.0, ticks: 0, has_continue, hits: Vec::new(), hot: None }
+        Home { t: 0.0, exit: None, sel: Item::Play, anim: [0.0; N_ITEMS], press: [0.0; N_ITEMS], shake: 0.0, play: false, more: false, more_k: 0.0, ticks: 0, has_continue, hits: Vec::new(), hot: None }
+    }
+
+    /// The PLAY menu: OFFICIAL SONGS, PLAYER SONGS, MULTIPLAYER (soon), and CONTINUE.
+    pub fn play_menu(has_continue: bool, sel_player: bool) -> Home {
+        let mut h = Home::new(has_continue);
+        h.play = true;
+        h.sel = if sel_player { Item::PlayerSongs } else { Item::Official };
+        h
     }
 
     /// Back from another screen (title.rs' old mode numbers pick what's selected).
@@ -129,6 +153,15 @@ impl Home {
     }
 
     fn plates(&self) -> (Vec<Plate>, Vec<Plate>) {
+        if self.play {
+            return (
+                vec![
+                    Plate { item: Item::Official, r: Rect::new(60.0, 0.0, 680.0, 156.0), size: 84.0 },
+                    Plate { item: Item::PlayerSongs, r: Rect::new(0.0, 196.0, 640.0, 132.0), size: 66.0 },
+                ],
+                vec![Plate { item: Item::Multiplayer, r: Rect::new(40.0, 368.0, 600.0, 112.0), size: 52.0 }],
+            );
+        }
         let main = vec![
             Plate { item: Item::Play, r: Rect::new(60.0, 0.0, 680.0, 156.0), size: 92.0 },
             Plate { item: Item::Builder, r: Rect::new(0.0, 196.0, 640.0, 132.0), size: 72.0 },
@@ -150,6 +183,13 @@ impl Home {
 
     /// The order the arrows walk: the plates top to bottom, then CONTINUE.
     fn nav(&self) -> Vec<Item> {
+        if self.play {
+            let mut v = vec![Item::Official, Item::PlayerSongs, Item::Multiplayer];
+            if self.has_continue {
+                v.push(Item::Continue);
+            }
+            return v;
+        }
         let mut v = vec![Item::Play, Item::Builder];
         if self.more {
             v.extend([Item::Settings, Item::Tutorial, Item::Credits, Item::Quit]);
@@ -199,7 +239,8 @@ impl Home {
             return None;
         }
         self.more_k = damp(self.more_k, if self.more { 1.0 } else { 0.0 }, 14.0, dt);
-        for i in 0..10 {
+        self.shake = (self.shake - dt * 3.0).max(0.0);
+        for i in 0..N_ITEMS {
             let on = self.sel as usize == i;
             self.anim[i] = damp(self.anim[i], if on { 1.0 } else { 0.0 }, 18.0, dt);
             self.press[i] = (self.press[i] - dt * 5.0).max(0.0);
@@ -234,6 +275,7 @@ impl Home {
         }
         if left {
             self.sel = match self.sel {
+                Item::Continue if self.play => Item::Official,
                 Item::Continue => Item::Play,
                 Item::More => Item::Friends,
                 Item::Quit => Item::Credits,
@@ -246,6 +288,10 @@ impl Home {
             ctx.hover_sfx(self.nav().iter().position(|i| *i == self.sel).unwrap_or(0));
         }
         if is_key_pressed(KeyCode::Escape) {
+            if self.play {
+                ctx.play(Sfx::UiBack);
+                return Some(Out::Back);
+            }
             if self.more {
                 ctx.play(Sfx::UiBack);
                 self.set_more(ctx, false);
@@ -279,6 +325,11 @@ impl Home {
     fn choose(&mut self, ctx: &mut Ctx, it: Item) -> Option<Out> {
         self.press[idx(it)] = 1.0;
         match it {
+            Item::Multiplayer => {
+                ctx.play(Sfx::UiError);
+                self.shake = 1.0;
+                None
+            }
             Item::More => {
                 ctx.play(Sfx::UiSelect);
                 self.set_more(ctx, true);
@@ -312,12 +363,15 @@ impl Home {
             let k = self.enter(order);
             order += 1;
             let art = match p.item {
-                Item::Play => cover.clone(),
+                Item::Play | Item::Official => cover.clone(),
                 Item::Builder => builder_art.clone(),
+                Item::PlayerSongs => player_art(ctx),
                 _ => None,
             };
             let sub = match p.item {
                 Item::Play => tn!("ui.home.songs", ctx.lib.songs.len()),
+                Item::Official => tn!("ui.home.songs", ctx.lib.songs.iter().filter(|e| !e.player).count()),
+                Item::PlayerSongs => t!("ui.home.player_sub").to_string(),
                 _ => t!("ui.home.builder_sub").to_string(),
             };
             self.draw_plate(ctx, p, o, k, art.as_ref(), &sub, 0.0);
@@ -329,13 +383,15 @@ impl Home {
             let sub = match p.item {
                 Item::Friends => friends_sub(ctx),
                 Item::More => t!("ui.home.more_sub").to_string(),
+                Item::Multiplayer => t!("ui.home.multi_sub").to_string(),
                 _ => String::new(),
             };
-            self.draw_plate(ctx, p, o, k, None, &sub, (1.0 - swap) * 30.0);
+            let (k, drop) = if self.play { (self.enter(order + i), 0.0) } else { (k, (1.0 - swap) * 30.0) };
+            self.draw_plate(ctx, p, o, k, None, &sub, drop);
         }
         order += 2;
         // NEW on PLAY.
-        if new_songs > 0 {
+        if new_songs > 0 && !self.play {
             let k = ease_out_back(self.enter(order));
             let c = o + vec2(60.0 + 680.0 - 16.0, -2.0);
             if k > 0.0 {
@@ -350,12 +406,14 @@ impl Home {
             self.draw_continue(ctx, o + vec2(965.0, 285.0), self.enter(order));
         }
         order += 1;
-        if let Some(e) = newest {
+        if let Some(e) = newest.filter(|_| !self.play) {
             self.draw_newest(ctx, e, vw, vh, self.enter(order));
         }
-        let g = &ctx.gfx;
-        let ver = format!("v{} · {}", crate::update::current_version(), crate::online::api::CODENAME.to_uppercase());
-        draw::text_t(g, F::UiSemi, &ver, 44.0, vh - 40.0, 14.0, 0.28, alpha(TEXT_DIM, 0.6), Align::Left);
+        if !self.play {
+            let g = &ctx.gfx;
+            let ver = format!("v{} · {}", crate::update::current_version(), crate::online::api::CODENAME.to_uppercase());
+            draw::text_t(g, F::UiSemi, &ver, 44.0, vh - 40.0, 14.0, 0.28, alpha(TEXT_DIM, 0.6), Align::Left);
+        }
         let _ = acc;
     }
 
@@ -370,7 +428,9 @@ impl Home {
         let e = ease_out_back(k);
         // In from the left; leans right on hover; a quick squash on a press.
         let sc = 1.0 - 0.035 * (press * std::f32::consts::PI).sin();
-        let x = o.x + p.r.x - (1.0 - e) * 90.0 + 16.0 * ease_out_cubic(a);
+        let disabled = p.item == Item::Multiplayer;
+        let wiggle = if disabled { (self.shake * 30.0).sin() * 10.0 * self.shake } else { 0.0 };
+        let x = o.x + p.r.x - (1.0 - e) * 90.0 + 16.0 * ease_out_cubic(a) + wiggle;
         let y = o.y + p.r.y + drop;
         let (w, h) = (p.r.w * sc, p.r.h * sc);
         let (x, y) = (x + (p.r.w - w) / 2.0, y + (p.r.h - h) / 2.0);
@@ -403,7 +463,11 @@ impl Home {
         let title_y = if sub.is_empty() { y + h * 0.5 } else { y + h * 0.42 };
         let max_w = w * if art.is_some() { 0.6 } else { 0.86 } - (tx - x);
         let size = fit_size(g, F::Light, p.item.label(), p.size, max_w);
-        draw::text_t(g, F::Light, p.item.label(), tx, title_y, size, 0.0, alpha(WHITE, al), Align::Left);
+        let ta = if disabled { 0.42 } else { 1.0 };
+        draw::text_t(g, F::Light, p.item.label(), tx, title_y, size, 0.0, alpha(WHITE, al * ta), Align::Left);
+        if disabled {
+            soon_badge(g, vec2(x + w - SKEW - 18.0, y - 4.0), al);
+        }
         if !sub.is_empty() {
             let sy = y + h - 24.0;
             draw::diamond(vec2(tx + 5.0, sy), 4.0, alpha(WHITE, 0.6 * al));
@@ -538,4 +602,23 @@ fn plate_art(t: &Texture2D, x: f32, y: f32, w: f32, h: f32, a: f32) {
     let cols = [clear, full, full, clear];
     let vertices: Vec<Vertex> = (0..4).map(|i| Vertex::new(pts[i].x, pts[i].y, 0.0, uvs[i].x, uvs[i].y, cols[i])).collect();
     draw_mesh(&Mesh { vertices, indices: vec![0, 1, 2, 0, 2, 3], texture: Some(t.clone()) });
+}
+
+/// A player song's cover for the PLAYER SONGS plate (the first in the listing with art).
+fn player_art(ctx: &mut Ctx) -> Option<Texture2D> {
+    let urls: Vec<String> = ctx.online.player.songs.iter().filter_map(|r| r.cover_url.clone()).take(3).collect();
+    urls.iter().find_map(|u| ctx.online.images.get(u))
+}
+
+/// COMING SOON™: an amber tag hanging off a plate's top-right corner (right-aligned to `at`).
+fn soon_badge(g: &crate::gfx::Gfx, at: Vec2, a: f32) {
+    let label = t!("ui.home.coming_soon");
+    let w = draw::measure(g, F::UiBold, label, 14.0, 0.18) + 40.0;
+    let h = 30.0;
+    let (x, y) = (at.x - w, at.y - h / 2.0);
+    let sk = 10.0;
+    let pts = [vec2(x + sk, y), vec2(x + w, y), vec2(x + w - sk, y + h), vec2(x, y + h)];
+    draw::poly(&pts.map(|p| p + vec2(3.0, 5.0)), alpha(BLACK, 0.35 * a));
+    draw::poly(&pts, alpha(hex(0xf0a640), a));
+    draw::text_t(g, F::UiBold, label, x + w / 2.0, y + h / 2.0 + 1.0, 14.0, 0.18, alpha(BG0, a), Align::Center);
 }

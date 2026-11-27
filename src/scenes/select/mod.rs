@@ -159,6 +159,8 @@ pub struct Select {
     ultra_ok: bool,
     drawer: drawer::Drawer,
     loading: Option<(LoadHandle, SongEntry, usize)>,
+    /// PLAY on a player song that isn't downloaded: its id (it starts once it's in).
+    dl_play: Option<String>,
     intro: f32,
     sel_anim: f32,
     diff_anim: [f32; 5],
@@ -360,6 +362,7 @@ impl Select {
             ultra_ok: false,
             drawer: drawer::Drawer::new(),
             loading: None,
+            dl_play: None,
             intro: 0.0,
             sel_anim: 0.0,
             diff_anim: [0.0; 5],
@@ -620,11 +623,12 @@ impl Select {
         if is_stand_in(&e) {
             match self.remote.get(&e.id).cloned() {
                 Some(r) if r.kind != "studio" => {
-                    // A player map that isn't downloaded yet: GET it (it turns playable when done).
+                    // A player song that isn't downloaded yet: GET it, and play it once it's in.
                     if !ctx.lib.is_downloading_player(&r.id) {
                         ctx.lib.download_player_song(&r);
                         ctx.play(Sfx::UiSelect);
                     }
+                    self.dl_play = Some(r.id.clone());
                 }
                 _ => {
                     ctx.online.toast(t!("menus.select.toast_still_downloading"), false);
@@ -1100,7 +1104,7 @@ impl Select {
                     self.ultra_warn = None;
                     ctx.play(Sfx::UiBack);
                 }
-                Act::Back => return Some(Box::new(super::title::Title::with_selection(ctx, 0))),
+                Act::Back => return Some(Box::new(super::playmenu::PlayMenu::with(ctx, self.tab == Tab::Players))),
                 Act::Update(c) => super::update_banner_click(ctx, c),
                 other => self.playlist_act(ctx, other),
             }
@@ -1144,11 +1148,17 @@ impl Scene for Select {
 
     fn draw_bg(&mut self, ctx: &mut Ctx) {
         let cur = self.current().filter(|e| !is_stand_in(e)).cloned();
-        self.backdrop.draw(ctx, cur.as_ref());
+        // The level world of the song playing (the selected one) behind everything; the old
+        // backdrop until it's ready.
+        super::world::render(ctx);
+        if super::world::ready(ctx) < 1.0 || ctx.gfx.mobile_ui {
+            self.backdrop.draw(ctx, cur.as_ref());
+        }
     }
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.intro = (self.intro + ctx.dt * 1.6).min(1.0);
+        super::world::tick(ctx);
         if ctx.lib.revision != self.lib_rev || (self.tab == Tab::Players && ctx.online.player.rev != self.player_rev) || (self.tab == Tab::Playlists && ctx.online.playlists.rev != self.pl_rev) {
             self.rebuild(ctx);
         }
@@ -1288,7 +1298,7 @@ impl Scene for Select {
                     ctx.play(Sfx::UiBack);
                 } else {
                     ctx.play(Sfx::UiBack);
-                    return Some(Box::new(super::title::Title::with_selection(ctx, 0)));
+                    return Some(Box::new(super::playmenu::PlayMenu::with(ctx, self.tab == Tab::Players)));
                 }
             } else if let Some(s) = self.list_keys(ctx) {
                 return Some(s);
@@ -1338,6 +1348,27 @@ impl Scene for Select {
         if let Some(s) = self.drawer.take_scene(ctx) {
             return Some(s);
         }
+        // PLAY on a player song: start it as soon as its download is in.
+        if let Some(id) = self.dl_play.clone() {
+            if let Some(err) = ctx.lib.player_dl.get(&id).and_then(|d| d.error.clone()) {
+                self.dl_play = None;
+                ctx.online.toast(&t!("menus.select.download_failed", why = crate::i18n::upper(&err)), false);
+                ctx.play(Sfx::UiError);
+            } else if !ctx.lib.is_downloading_player(&id) && ctx.lib.find(&id).is_some() {
+                self.rebuild(ctx);
+                if let Some(pos) = self.items.iter().position(|e| e.id == id && !is_stand_in(e)) {
+                    self.dl_play = None;
+                    self.sel = pos;
+                    if let Some(next) = self.start(ctx) {
+                        return Some(next);
+                    }
+                }
+            } else if is_key_pressed(KeyCode::Escape) {
+                self.dl_play = None;
+                ctx.play(Sfx::UiBack);
+                return None;
+            }
+        }
         // Preview after a short dwell; also revive music if it died.
         self.hover_preview += ctx.dt;
         if self.hover_preview > 1.0 {
@@ -1349,6 +1380,13 @@ impl Scene for Select {
             if let Some(e) = cur {
                 if is_stand_in(&e) {
                     ctx.stage.set_colors(e.accent(), e.accent2());
+                    // A player song: fetch its preview (song.json + audio) and play that.
+                    if let Some(r) = self.remote.get(&e.id).filter(|r| r.kind != "studio").cloned() {
+                        ctx.lib.fetch_player_preview(&r);
+                        if let Some(pe) = ctx.lib.player_preview(&e.id).cloned() {
+                            ctx.preview(&pe);
+                        }
+                    }
                 } else {
                     ctx.preview(&e);
                 }
@@ -1365,6 +1403,7 @@ impl Scene for Select {
             return self.draw_mobile(ctx);
         }
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
+        super::world::draw_dim(ctx, 0.0, 0.62);
         let acc = ctx.stage.accent;
         let target = self.scroll_target_for(ctx);
         self.scroll = damp(self.scroll, target, 12.0, ctx.dt);
@@ -1459,6 +1498,16 @@ impl Scene for Select {
             r.draw(ctx);
         }
 
+        if let Some(id) = &self.dl_play {
+            let g = &ctx.gfx;
+            let p = ctx.lib.player_dl.get(id).map(|d| d.fraction()).unwrap_or(1.0);
+            draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.7));
+            draw::text_t(g, F::Light, t!("ui.player.downloading"), vw / 2.0, vh / 2.0 - 30.0, 64.0, 0.0, WHITE, Align::Center);
+            let bar = Rect::new(vw / 2.0 - 260.0, vh / 2.0 + 36.0, 520.0, 5.0);
+            draw_rectangle(bar.x, bar.y, bar.w, bar.h, alpha(WHITE, 0.12));
+            draw_rectangle(bar.x, bar.y, bar.w * p, bar.h, acc);
+            draw::text_t(g, F::UiBold, &format!("{:.0}%  ·  ESC", p * 100.0), vw / 2.0, vh / 2.0 + 72.0, 15.0, 0.3, TEXT_DIM, Align::Center);
+        }
         if let Some((h, _, _)) = &self.loading {
             let g = &ctx.gfx;
             draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.6));
@@ -1523,37 +1572,23 @@ impl Select {
         let pop = ease_out_back(self.sel_anim);
         {
             let g = &ctx.gfx;
-            // Frame brackets with side equalizer bars.
-            let fr = Rect::new(cx - cs / 2.0 - 42.0, cy - cs / 2.0 - 42.0, cs + 84.0, cs + 84.0);
-            draw::chamfer_line(fr, 32.0, 5.0, alpha(acc, 0.9));
-            draw::chamfer_line(Rect::new(fr.x - 12.0, fr.y - 12.0, fr.w + 24.0, fr.h + 24.0), 38.0, 1.5, alpha(acc, 0.35));
-            for side in [-1.0f32, 1.0] {
-                for k in 0..5 {
-                    let v = ctx.music.spectrum[2 + k * 3];
-                    let hgt = 36.0 + v * 140.0 + k as f32 * 6.0;
-                    let x = cx + side * (cs / 2.0 + 68.0 + k as f32 * 15.0);
-                    draw_rectangle(x - 3.0, cy + 56.0 - hgt, 6.0, hgt, alpha(brighten(acc, 0.3), 0.5 + 0.5 * v));
-                }
-            }
+            // The cover: a clean white-rimmed square with a soft shadow, breathing on the beat.
             g.additive(true);
-            draw::glow_ellipse_raw(g, vec2(cx, cy), cs * 0.9, cs * 0.9, alpha(acc, 0.18 + 0.12 * beat.pulse));
+            draw::glow_ellipse_raw(g, vec2(cx, cy), cs * 0.85, cs * 0.85, alpha(acc, 0.14 + 0.1 * beat.pulse));
             g.additive(false);
             if let Some(tex) = &cover {
-                let s = cs * (0.92 + 0.08 * pop);
-                for (rot, off, tint) in [(-0.09f32, vec2(-20.0, 13.0), 0.35f32), (0.06, vec2(16.0, 9.0), 0.55)] {
-                    let r = Rect::new(cx - s / 2.0 + off.x, cy - s / 2.0 + off.y, s, s);
-                    draw_texture_ex(tex, r.x, r.y, Color::new(tint, tint, tint * 1.1, 0.9), DrawTextureParams { dest_size: Some(vec2(s, s)), rotation: rot, ..Default::default() });
-                }
+                let s = cs * (0.94 + 0.06 * pop);
+                draw_rectangle(cx - s / 2.0 + 10.0, cy - s / 2.0 + 18.0, s, s, alpha(BLACK, 0.35));
                 draw_rectangle(cx - s / 2.0 - 5.0, cy - s / 2.0 - 5.0, s + 10.0, s + 10.0, WHITE);
                 draw_texture_ex(tex, cx - s / 2.0, cy - s / 2.0, WHITE, DrawTextureParams { dest_size: Some(vec2(s, s)), ..Default::default() });
             } else if let Some(l) = cur.as_ref().and_then(|e| e.locked) {
-                draw::chamfer(Rect::new(cx - cs / 2.0, cy - cs / 2.0, cs, cs), 20.0, alpha(BG2, 0.9));
+                super::shell::rrect(Rect::new(cx - cs / 2.0, cy - cs / 2.0, cs, cs), 8.0, super::shell::PLATE);
                 crate::icons::draw(crate::icons::Icon::Lock, vec2(cx, cy - 34.0), 64.0, Color::new(0.6, 0.6, 0.64, 0.9));
                 for (i, line) in crate::ui::wrap_text(g, F::UiBold, l.message(), 17.0, 0.2, cs - 60.0).iter().enumerate() {
                     draw::text_t(g, F::UiBold, line, cx, cy + 34.0 + i as f32 * 26.0, 17.0, 0.2, TEXT, Align::Center);
                 }
             } else {
-                draw::chamfer(Rect::new(cx - cs / 2.0, cy - cs / 2.0, cs, cs), 20.0, alpha(BG2, 0.9));
+                super::shell::rrect(Rect::new(cx - cs / 2.0, cy - cs / 2.0, cs, cs), 8.0, super::shell::PLATE);
                 let m = if self.tab == Tab::Playlists && self.open_pl.is_none() { t!("menus.select.pick_playlist") } else if cur.is_some() { t!("menus.select.loading_art") } else { t!("menus.select.no_song") };
                 let m = draw::fit(g, F::UiBold, m, 18.0, 0.3, cs - 40.0);
                 draw::text_t(g, F::UiBold, &m, cx, cy, 18.0, 0.3, TEXT_DIM, Align::Center);
@@ -1565,11 +1600,15 @@ impl Select {
         if let Some(e) = &cur {
             let fav = ctx.online.playlists.is_favorite(&e.id);
             let g = &ctx.gfx;
-            let title = draw::fit(g, F::Hero, &crate::i18n::upper(&e.meta.title), 54.0, 0.0, cs + 110.0);
-            draw::text_fancy(g, F::Hero, &title, cx, base_y + 78.0, 54.0, 0.0, WHITE, brighten(acc, 0.5), scale_rgb(acc, 0.35), 0.0, Align::Center);
-            let artist = draw::fit(g, F::UiBold, &crate::i18n::upper(&e.meta.artist), 21.0, 0.16, cs + 60.0);
-            let aw = draw::measure(g, F::UiBold, &artist, 21.0, 0.16);
-            draw::text_t(g, F::UiBold, &artist, cx, base_y + 122.0, 21.0, 0.16, TEXT, Align::Center);
+            let tsize = {
+                let w = draw::measure(g, F::Light, &e.meta.title, 60.0, 0.0);
+                if w > cs + 110.0 { (60.0 * (cs + 110.0) / w).max(34.0) } else { 60.0 }
+            };
+            let title = draw::fit(g, F::Light, &e.meta.title, tsize, 0.0, cs + 110.0);
+            draw::text_t(g, F::Light, &title, cx, base_y + 76.0, tsize, 0.0, WHITE, Align::Center);
+            let artist = draw::fit(g, F::UiBold, &crate::i18n::upper(&e.meta.artist), 18.0, 0.24, cs + 60.0);
+            let aw = draw::measure(g, F::UiBold, &artist, 18.0, 0.24);
+            draw::text_t(g, F::UiBold, &artist, cx, base_y + 122.0, 18.0, 0.24, alpha(acc, 0.95), Align::Center);
             let mut parts = vec![format!("{:.0} BPM", e.meta.bpm), fmt_time(e.meta.duration)];
             if !e.meta.genre.is_empty() {
                 parts.push(e.meta.genre.clone());
@@ -1594,8 +1633,8 @@ impl Select {
                 let mut x = cx - total / 2.0;
                 for i in 0..n {
                     let r = Rect::new(x, base_y + 172.0, widths[i], 24.0);
-                    draw::chamfer(r, 5.0, alpha(mix(BG1, acc, 0.25), 0.9));
-                    draw::chamfer_line(r, 5.0, 1.0, alpha(acc, 0.6));
+                    super::shell::rrect(r, 12.0, super::shell::PLATE);
+                    draw::outline(&[vec2(r.x + 12.0, r.y), vec2(r.x + r.w - 12.0, r.y), vec2(r.x + r.w, r.y + 12.0), vec2(r.x + r.w - 12.0, r.y + r.h), vec2(r.x + 12.0, r.y + r.h), vec2(r.x, r.y + 12.0)], 1.0, alpha(WHITE, 0.14), true);
                     draw::text_t(g, F::UiBold, &crate::i18n::upper(moods[i]), r.x + r.w / 2.0, r.y + 12.0, 12.0, 0.14, TEXT, Align::Center);
                     x += widths[i] + 8.0;
                 }
@@ -1647,20 +1686,19 @@ impl Select {
                     ctx.ui.consumed = true;
                 }
             }
-            let hov = if over { 1.0 } else { 0.0 };
-            if a > 0.02 {
-                g.additive(true);
-                draw::glow_ellipse_raw(g, r0.center(), tw * 0.9, th * 0.8, alpha(col, 0.35 * a));
-                g.additive(false);
+            let hov: f32 = if over { 1.0 } else { 0.0 };
+            let pts = super::shell::slant(Rect::new(r0.x, r0.y, r0.w, r0.h - 18.0), 16.0);
+            draw::poly(&pts.map(|p| p + vec2(4.0, 10.0)), alpha(BLACK, 0.3));
+            draw::poly(&pts, mix(super::shell::PLATE, col, 0.9 * a));
+            if hov > 0.0 || a > 0.5 {
+                draw::outline(&pts, 1.5, alpha(WHITE, 0.5 * hov.max(a)), true);
             }
-            draw::chamfer(r0, 14.0, mix(alpha(hex(0x0d0a1e), 0.88), col, a));
-            draw::chamfer_line(r0, 14.0, 1.5, alpha(mix(col, WHITE, 0.3 * hov), 0.35 + 0.65 * a.max(hov)));
-            draw_rectangle(r0.x + 14.0, r0.y, r0.w - 14.0, 4.0, alpha(col, 1.0 - a * 0.6));
+            draw::poly(&[vec2(r0.x + 8.0, r0.y + r0.h - 12.0), vec2(r0.x + r0.w - 22.0, r0.y + r0.h - 12.0), vec2(r0.x + r0.w - 23.0, r0.y + r0.h - 8.0), vec2(r0.x + 7.0, r0.y + r0.h - 8.0)], alpha(col, if info.is_some() { 0.9 } else { 0.3 }));
             // Names only: level numbers are deliberately not shown (see view::SORT_KEYS).
-            let name_col = if info.is_some() { mix(mix(col, WHITE, 0.15), BG0, a) } else { alpha(TEXT_FAINT, 1.0) };
-            draw::text_t(g, F::Hero, d.name(), r0.x + tw / 2.0 + 4.0, r0.y + th / 2.0 + 2.0, 24.0 + 4.0 * a, 0.02, name_col, Align::Center);
+            let name_col = if info.is_some() { mix(mix(col, WHITE, 0.25), BG0, a) } else { alpha(TEXT_FAINT, 1.0) };
+            draw::text_t(g, F::UiBold, d.name(), r0.x + tw / 2.0, r0.y + (th - 18.0) / 2.0 + 1.0, 18.0, 0.14, name_col, Align::Center);
             if a > 0.5 && !locked {
-                draw::sparkle(vec2(r0.x + r0.w - 10.0, r0.y + 6.0), 10.0 + beat.pulse * 4.0, ctx.time, WHITE);
+                draw::sparkle(vec2(r0.x + r0.w - 12.0, r0.y + 2.0), 9.0 + beat.pulse * 4.0, ctx.time, WHITE);
             }
         }
         let ay = y0 + th / 2.0;
@@ -1699,14 +1737,14 @@ impl Select {
             let g = &ctx.gfx;
             let col = if t == Tab::Players { mix(acc, AMBER, 0.6) } else { acc };
             if t == self.tab {
-                draw::skew(r, 12.0, col);
-                draw::text_t(g, F::Hero, label, r.x + w / 2.0 + 6.0, y, 28.0 * k, 0.02, WHITE, Align::Center);
+                draw::text_t(g, F::Light, label, r.x + w / 2.0, y - 2.0, 34.0 * k, 0.0, WHITE, Align::Center);
+                draw::poly(&super::shell::slant(Rect::new(r.x + 14.0, y + 22.0, w - 28.0, 5.0), 3.0), col);
             } else {
-                draw::text_t(g, F::Hero, label, r.x + w / 2.0 + 6.0, y, 26.0 * k, 0.02, alpha(brighten(col, 0.3), if over { 0.95 } else { 0.65 }), Align::Center);
+                draw::text_t(g, F::Light, label, r.x + w / 2.0, y - 2.0, 30.0 * k, 0.0, alpha(TEXT, if over { 0.9 } else { 0.5 }), Align::Center);
             }
             x += w + 8.0 * k;
         }
-        draw_rectangle(lx, y + 30.0, full, 3.0, alpha(acc, 0.6));
+        draw_rectangle(lx, y + 30.0, full, 1.0, alpha(WHITE, 0.12));
         // SORT chip (not on the playlist grid).
         let grid = self.tab == Tab::Playlists && self.open_pl.is_none();
         if !grid && glyph_chip(ctx, "sel_sort", Rect::new(lx + full - sort_w, y - 20.0, sort_w, 40.0), &sort_label, Glyph::Down, self.sort != 0, acc) {
@@ -1826,16 +1864,19 @@ impl Select {
             let locked = e.locked;
             let ea = if locked.is_some() { mix(BG2, TEXT_DIM, 0.6) } else { e.accent() };
             let fade = if locked.is_some() { fade * 0.6 } else { fade };
+            // A slanted plate per row; the selected one leans out, takes the song's colour and
+            // gets the white rim and the diamond on its left.
+            let lean = if selected { 18.0 } else if over { 8.0 } else { 0.0 };
+            let r = Rect::new(r.x + lean, r.y, r.w - lean, r.h);
+            let pts = super::shell::slant(r, 16.0);
+            let plate = super::shell::PLATE;
+            let fill = if selected { mix(plate, ea, 0.3) } else if over { mix(plate, WHITE, 0.06) } else { plate };
+            draw::poly(&pts.map(|p| p + vec2(4.0, 8.0)), alpha(BLACK, 0.25 * fade));
+            draw::poly(&pts, alpha(fill, (if selected { 0.96 } else { 0.82 }) * fade));
             if selected {
-                draw::skew_grad(Rect::new(r.x + 30.0, r.y, r.w - 30.0, r.h), 0.0, alpha(ea, 0.92 * fade), alpha(ea, 0.0));
-                draw::hatch(Rect::new(r.x + 30.0, r.y, (r.w - 30.0) * 0.6, r.h), 9.0, 1.0, alpha(WHITE, 0.07 * fade));
-                draw_rectangle(r.x + 30.0, r.y + r.h - 3.0, r.w * 0.7, 3.0, alpha(WHITE, 0.6 * fade));
-                // Keyboard focus: always visible on the selected row.
-                draw::chamfer_line(Rect::new(r.x - 6.0, r.y - 3.0, r.w + 12.0, r.h + 6.0), 10.0, 1.5, alpha(WHITE, 0.55 * fade));
-            } else if over {
-                draw::skew_grad(Rect::new(r.x + 30.0, r.y, r.w * 0.8, r.h), 0.0, alpha(WHITE, 0.12 * fade), alpha(WHITE, 0.0));
-            } else {
-                draw::skew_grad(Rect::new(r.x + 30.0, r.y + 4.0, r.w * 0.5, r.h - 8.0), 0.0, alpha(WHITE, 0.05 * fade), alpha(WHITE, 0.0));
+                draw::outline(&pts, 2.0, alpha(WHITE, 0.6 * fade), true);
+                draw::diamond(vec2(r.x - 20.0, r.y + r.h / 2.0), 7.0, alpha(WHITE, fade));
+                draw::poly(&[vec2(r.x + 8.0, r.y + r.h + 3.0), vec2(r.x + r.w * 0.6, r.y + r.h + 3.0), vec2(r.x + r.w * 0.6 - 2.0, r.y + r.h + 6.0), vec2(r.x + 6.0, r.y + r.h + 6.0)], alpha(ea, fade));
             }
             // Thumbnail.
             let ts = r.h - 6.0;
@@ -1893,8 +1934,8 @@ impl Select {
             let maxw = (text_r - text_x).max(80.0);
             let is_new = !e.player && self.new_ids.contains(&e.id);
             let new_w = if is_new { draw::measure(g, F::UiBold, t!("menus.select.new"), 11.0, 0.12) + 11.0 * 1.3 + 16.0 } else { 0.0 };
-            let (tf, ts2) = if selected { (F::Hero, 30.0) } else { (F::UiBold, 25.0) };
-            let title = draw::fit(g, tf, &crate::i18n::upper(&e.meta.title), ts2, 0.02, maxw - new_w);
+            let (tf, ts2) = if selected { (F::UiBold, 27.0) } else { (F::UiSemi, 24.0) };
+            let title = draw::fit(g, tf, &e.meta.title, ts2, 0.02, maxw - new_w);
             let tw = draw::measure(g, tf, &title, ts2, 0.02);
             let title_col = if selected { WHITE } else { mix(TEXT_DIM, TEXT, 0.55) };
             draw::text_t(g, tf, &title, text_x, cy - rh * 0.14, ts2, 0.02, alpha(title_col, fade), Align::Left);
@@ -2004,23 +2045,28 @@ impl Select {
         // Your rank on this board (online).
         let rank = self.board_key.as_ref().filter(|_| Self::online(ctx)).and_then(|k| ctx.online.board_cached(k)).and_then(|s| s.data.as_ref()).and_then(|d| d.as_ref().ok()).and_then(|b| b.me.clone());
         let g = &ctx.gfx;
-        draw::poly(&[vec2(r.x, r.y), vec2(r.x + r.w, r.y), vec2(r.x + r.w - 26.0, r.y + r.h), vec2(r.x, r.y + r.h)], alpha(hex(0xeeeaf6), 0.94));
-        let dark = hex(0x2c2742);
-        draw::text_t(g, F::Hero, t!("menus.select.best"), r.x + 24.0, r.y + 30.0, 26.0, 0.0, scale_rgb(acc, 0.6), Align::Left);
-        let best_w = draw::measure(g, F::Hero, t!("menus.select.best"), 26.0, 0.0);
+        // A dark slanted plate with the song's colour line under it (0.4.1).
+        let pts = super::shell::slant(r, 24.0);
+        draw::poly(&pts.map(|p| p + vec2(5.0, 10.0)), alpha(BLACK, 0.3));
+        draw::poly(&pts, super::shell::PLATE);
+        draw::poly(&[vec2(r.x + 10.0, r.y + r.h + 4.0), vec2(r.x + r.w - 40.0, r.y + r.h + 4.0), vec2(r.x + r.w - 42.0, r.y + r.h + 8.0), vec2(r.x + 8.0, r.y + r.h + 8.0)], acc);
+        let dark = TEXT;
+        draw::diamond(vec2(r.x + 30.0, r.y + 30.0), 4.0, acc);
+        draw::text_t(g, F::UiBold, t!("menus.select.best"), r.x + 42.0, r.y + 30.0, 15.0, 0.32, acc, Align::Left);
+        let best_w = draw::measure(g, F::UiBold, t!("menus.select.best"), 15.0, 0.32) + 18.0;
         match best {
             Some((b, online)) => {
                 if online {
                     draw::text_t(g, F::UiBold, t!("menus.select.online"), r.x + 24.0 + (best_w + 14.0).max(72.0), r.y + 30.0, 12.0, 0.24, scale_rgb(acc, 0.6), Align::Left);
                 }
-                draw::text_t(g, F::Hero, &thousands(b.score), r.x + 24.0, r.y + 66.0, 32.0, 0.0, dark, Align::Left);
+                draw::text_t(g, F::Light, &thousands(b.score), r.x + 24.0, r.y + 64.0, 36.0, 0.0, WHITE, Align::Left);
                 draw::text_t(g, F::UiBold, &format!("{:.2}%", b.accuracy * 100.0), r.x + 240.0, r.y + 66.0, 18.0, 0.06, dark, Align::Left);
                 draw::grade(g, &b.grade, vec2(r.x + r.w - 76.0, r.y + 48.0), 62.0 * 0.72, 1.0);
                 if b.full_combo {
                     draw::text_t(g, F::UiBold, t!("menus.full_combo"), r.x + 240.0, r.y + 30.0, 14.0, 0.2, scale_rgb(acc, 0.7), Align::Left);
                 }
             }
-            None => draw::text_t(g, F::UiBold, t!("menus.no_plays_yet"), r.x + 24.0, r.y + 66.0, 20.0, 0.16, alpha(dark, 0.6), Align::Left),
+            None => draw::text_t(g, F::Light, t!("menus.no_plays_yet"), r.x + 26.0, r.y + 64.0, 28.0, 0.0, alpha(dark, 0.6), Align::Left),
         }
         // Rank on this board, reserved space (no jump when it arrives).
         let rank_line = match (&rank, Self::online_song(ctx, &e), Self::online(ctx)) {

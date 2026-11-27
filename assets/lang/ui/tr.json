@@ -54,5 +54,20 @@
   "ui.home.online": {
     "one": "{n} ÇEVRİMİÇİ",
     "other": "{n} ÇEVRİMİÇİ"
-  }
+  },
+  "ui.home.official": "Resmi şarkılar",
+  "ui.home.player_songs": "Oyuncu şarkıları",
+  "ui.home.multiplayer": "Çok oyunculu",
+  "ui.home.player_sub": "TOPLULUK YAPIMI",
+  "ui.home.multi_sub": "BİRLİKTE OYNA",
+  "ui.home.coming_soon": "YAKINDA™",
+  "ui.bar.play": "Oyna",
+  "ui.player.kicker": "TOPLULUK",
+  "ui.player.fetching": "En yeni oyuncu şarkıları alınıyor…",
+  "ui.player.retry": "ENTER: TEKRAR DENE",
+  "ui.player.covers": {
+    "one": "Kapaklar {done} / {n}",
+    "other": "Kapaklar {done} / {n}"
+  },
+  "ui.player.downloading": "Şarkı indiriliyor"
 }

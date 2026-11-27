@@ -56,5 +56,21 @@
     "one": "{n} EN LIGNE",
     "many": "{n} EN LIGNE",
     "other": "{n} EN LIGNE"
-  }
+  },
+  "ui.home.official": "Morceaux officiels",
+  "ui.home.player_songs": "Morceaux des joueurs",
+  "ui.home.multiplayer": "Multijoueur",
+  "ui.home.player_sub": "CRÉÉS PAR LA COMMUNAUTÉ",
+  "ui.home.multi_sub": "JOUEZ ENSEMBLE",
+  "ui.home.coming_soon": "BIENTÔT™",
+  "ui.bar.play": "Jouer",
+  "ui.player.kicker": "COMMUNAUTÉ",
+  "ui.player.fetching": "Récupération des derniers morceaux des joueurs…",
+  "ui.player.retry": "ENTRÉE : RÉESSAYER",
+  "ui.player.covers": {
+    "one": "Pochettes {done} / {n}",
+    "many": "Pochettes {done} / {n}",
+    "other": "Pochettes {done} / {n}"
+  },
+  "ui.player.downloading": "Téléchargement du morceau"
 }
