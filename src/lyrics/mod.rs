@@ -31,7 +31,7 @@ const STOPPED: &str = "the transcription stopped unexpectedly";
 /// errors themselves stay English: they're logged).
 pub fn describe(e: &str) -> String {
     let fixed = [
-        (NOT_BUNDLED, t!("editor.lyr.err_not_bundled")),
+        (NOT_BUNDLED, if cfg!(target_os = "macos") { t!("editor.lyr.err_mac") } else { t!("editor.lyr.err_not_bundled") }),
         (engine::NOT_ON_PHONES, t!("editor.lyr.err_phones")),
         (engine::TOO_SHORT, t!("editor.lyr.err_short")),
         (NO_WORDS, t!("editor.lyr.err_no_words")),

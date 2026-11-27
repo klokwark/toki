@@ -522,11 +522,12 @@ impl SfxBank {
             // The supplied click (0.4.1 menus): confirm, and quieter (base_gain) for hover,
             // back, toggles and ticks; hover / tick pitch it by position.
             (Sfx::UiSelect, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
-            (Sfx::UiHover, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
-            (Sfx::UiBack, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
-            (Sfx::UiToggle, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
-            (Sfx::UiToggleOff, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
-            (Sfx::UiTick, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
+            // Hover: just the click's front, a short soft tick (pitched by position, `hover`).
+            (Sfx::UiHover, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.075),
+            (Sfx::UiBack, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.5),
+            (Sfx::UiToggle, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.22),
+            (Sfx::UiToggleOff, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.22),
+            (Sfx::UiTick, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.05),
             (Sfx::Miss, include_bytes!("../assets/sfx/miss-whiff.mp3"), 0.4),
             (Sfx::Dodge, include_bytes!("../assets/sfx/dodge-swish.mp3"), 0.4),
             (Sfx::Combo, include_bytes!("../assets/sfx/streak-ring.mp3"), 0.7),
@@ -686,7 +687,7 @@ impl SfxBank {
     }
 
     pub fn play(&self, audio: &Audio, s: Sfx, vol: f32) {
-        self.play_ex(audio, s, vol, 0.0, 1.0);
+        self.play_ex(audio, s, vol, 0.0, default_rate(s));
     }
 
     /// Schedule at an exact music time (sample accurate). Returns a cancel id.
@@ -771,6 +772,16 @@ impl SfxBank {
     }
 }
 
+/// The menu sounds made from one click: back sits lower, toggles a little above / below it.
+fn default_rate(s: Sfx) -> f32 {
+    match s {
+        Sfx::UiBack => 0.8,
+        Sfx::UiToggle => 1.12,
+        Sfx::UiToggleOff => 0.9,
+        _ => 1.0,
+    }
+}
+
 fn base_gain(s: Sfx) -> f32 {
     match s {
         Sfx::Hit => 0.42,
@@ -778,7 +789,7 @@ fn base_gain(s: Sfx) -> f32 {
         Sfx::Smash => 0.5,
         Sfx::SmashZap => 0.35,
         Sfx::Miss => 0.22,
-        Sfx::UiHover => 0.22,
+        Sfx::UiHover => 0.3,
         Sfx::UiSelect => 0.5,
         Sfx::UiBack => 0.45,
         Sfx::UiToggle => 0.4,

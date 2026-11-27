@@ -680,31 +680,31 @@
   "editor.lyr.lang_ja": "日本語",
   "editor.lyr.lang_ko": "韓国語",
   "editor.lyr.lang_ar": "アラビア語",
-  "editor.hist.whisper": "Whisperの歌詞",
+  "editor.hist.whisper": "検出した歌詞",
   "editor.lyr.timed": {
-    "other": "Whisperが{n}語のタイミングを付けました。残すには保存してください"
+    "other": "歌詞検出で{n}語のタイミングを付けました。保存して確定してください"
   },
-  "editor.lyr.title": "歌詞  ·  WHISPER",
-  "editor.lyr.intro": "歌詞（テキストまたはLRC）を貼り付けると単語が正確になります。空のままならWhisperが聞き取って書き起こします。その後「書き起こし」を押してください。",
+  "editor.lyr.title": "歌詞",
+  "editor.lyr.intro": "単語を正確にするには歌詞（テキストかLRC）を貼り付けてください。空欄ならTokiが書き起こします。それから「書き起こし」。",
   "editor.lyr.placeholder": "ここに歌詞を貼り付け（任意）",
   "editor.lyr.language": "言語",
   "editor.lyr.listening": "聞き取り中  {pct}%",
   "editor.lyr.cancel": "キャンセル",
   "editor.lyr.transcribe": "書き起こし",
-  "editor.lyr.no_model": "このビルドにはWhisperモデルがありません。scripts/fetch_whisper_model.shを実行して再ビルドしてください。",
+  "editor.lyr.no_model": "このバージョンでは歌詞検出を使えません。単語のタイミングは手動で付けられます。",
   "editor.lyr.clear": {
     "other": "{n}語をクリア"
   },
   "editor.hist.clear_lyrics": "歌詞をクリア",
-  "editor.lyr.err_not_bundled": "このバージョンのToki には自動歌詞タイミングが含まれていません（Mac版はサイズを抑えるため省いています）。単語のタイミングは手動で付けられます。",
+  "editor.lyr.err_not_bundled": "このバージョンでは歌詞検出を使えません。単語のタイミングは手動で付けられます。",
   "editor.lyr.err_phones": "歌詞の自動タイミングはスマートフォンでは使えません。",
   "editor.lyr.err_short": "曲が短すぎて書き起こせません。",
-  "editor.lyr.err_no_words": "Whisperはこの曲で単語を聞き取れませんでした。",
+  "editor.lyr.err_no_words": "この曲から単語を聞き取れませんでした。",
   "editor.lyr.err_stopped": "書き起こしが予期せず停止しました。",
-  "editor.lyr.err_load": "Whisperモデルを読み込めませんでした：{error}",
-  "editor.lyr.err_start": "Whisperを起動できませんでした：{error}",
-  "editor.lyr.err_failed": "Whisperが失敗しました：{error}",
-  "editor.lyr.err_language": "Whisperが言語を判別できませんでした：{error}",
+  "editor.lyr.err_load": "歌詞検出を読み込めませんでした：{error}",
+  "editor.lyr.err_start": "歌詞検出を開始できませんでした：{error}",
+  "editor.lyr.err_failed": "歌詞検出に失敗しました：{error}",
+  "editor.lyr.err_language": "歌詞の言語を判別できませんでした：{error}",
   "editor.val.sev_error": "エラー",
   "editor.val.sev_warning": "警告",
   "editor.val.sev_hint": "ヒント",
@@ -1073,7 +1073,7 @@
   "editor.load.charts": "譜面を読み込み中",
   "editor.load.covers": "カバーアートを読み込み中",
   "editor.load.waveforms": "波形を準備中",
-  "editor.load.whisper": "Whisperモデルを読み込み中",
+  "editor.load.whisper": "歌詞検出を読み込み中",
   "editor.load.audio": "オーディオエンジンを準備中",
   "editor.load.autosaves": "自動保存を復元中",
   "editor.load.explorer": "曲エクスプローラーを開いています",
@@ -1082,7 +1082,7 @@
   "editor.load.nothing": "復元するものはありません",
   "editor.load.ready": "準備完了",
   "editor.load.whisper_model": "歌詞の自動タイミング用の音声モデル",
-  "editor.load.whisper_missing": "歌詞タイミング：モデル未同梱",
+  "editor.load.whisper_missing": "歌詞検出：利用不可",
   "editor.load.explorer_line": "場所 · 詳細 · カバー",
   "editor.load.done": "準備完了",
   "editor.load.n_packages": {
@@ -1110,5 +1110,6 @@
   "editor.unseal.done": "曲フォルダーに{folder}として封印解除しました",
   "editor.unseal.failed": "封印解除できませんでした：{error}",
   "editor.export.title": "レベルパッケージを書き出し",
-  "editor.export.filter": "Tokiレベル"
+  "editor.export.filter": "Tokiレベル",
+  "editor.lyr.err_mac": "Macでは歌詞検出を使えません。単語のタイミングは手動で付けられます。"
 }

@@ -98,7 +98,7 @@ impl Studio {
                 self.lyr.job = Some(Transcription::start(self.p.song.buffer.clone(), &self.lyr.text, LANGS[self.lyr.lang]));
             }
         } else {
-            Self::note_line(ctx, c, t!("editor.lyr.no_model"), AMBER);
+            Self::note_line(ctx, c, if cfg!(target_os = "macos") { t!("editor.lyr.err_mac") } else { t!("editor.lyr.no_model") }, AMBER);
         }
         if let Some(e) = self.lyr.error.clone() {
             Self::note_line(ctx, c, &e, CORAL);

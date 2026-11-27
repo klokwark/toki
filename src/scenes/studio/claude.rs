@@ -543,10 +543,10 @@ impl Studio {
 
     fn mcp_transcribe(&mut self, c: &Call) -> Result<ToolResult, String> {
         if self.lyr.job.is_some() {
-            return Err("Whisper is already running (transcription_status).".into());
+            return Err("Lyric detection is already running (transcription_status).".into());
         }
         if !crate::lyrics::model_bundled() {
-            return Err("This build has no Whisper model.".into());
+            return Err("Lyric detection isn't available in this build (Mac builds leave it out).".into());
         }
         if let Some(t) = c.str("lyrics") {
             self.lyr.text = t.to_string();
