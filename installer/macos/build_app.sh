@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds "Toki Installer.app" (a few hundred KB) and zips it:
-#   installer/macos/build_app.sh   -> dist/packages/Toki-Installer-macOS.zip
+#   installer/macos/build_app.sh   -> dist/packages/TokiInstaller-macOS.zip
 #
 # Runs on Linux or macOS (needs python3 and ImageMagick's `convert` or macOS's `sips` for the
 # icon). The app is just installer/macos/install-toki.sh in an .app bundle, so it runs on Intel
@@ -61,8 +61,8 @@ PLIST
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 mkdir -p "$OUT"
-rm -f "$OUT/Toki-Installer-macOS.zip"
+rm -f "$OUT/TokiInstaller-macOS.zip"
 # -y keeps symlinks, zip keeps the executable bit (Archive Utility restores it).
-(cd "$WORK" && zip -q -r -y -9 "$OUT/Toki-Installer-macOS.zip" "Toki Installer.app")
+(cd "$WORK" && zip -q -r -y -9 "$OUT/TokiInstaller-macOS.zip" "Toki Installer.app")
 rm -rf "$WORK"
-ls -l "$OUT/Toki-Installer-macOS.zip"
+ls -l "$OUT/TokiInstaller-macOS.zip"

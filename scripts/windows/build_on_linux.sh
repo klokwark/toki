@@ -3,7 +3,7 @@
 #
 #   scripts/windows/build_on_linux.sh            -> dist/packages/Toki-Setup-<version>.exe
 #                                                   + Toki-<version>-windows-portable.zip
-#   scripts/windows/build_on_linux.sh --web      -> dist/packages/Toki-Web-Setup.exe (~4 MB; downloads
+#   scripts/windows/build_on_linux.sh --web      -> dist/packages/TokiInstaller.exe (~4 MB; downloads
 #                                                   the latest release from tokigame.com on install,
 #                                                   so it never needs rebuilding for a new version)
 #
@@ -32,7 +32,7 @@ mkdir -p "$OUT"
 if [ "${1:-}" = "--web" ]; then
   echo "==> Inno Setup (Wine): web installer"
   xvfb-run -a wine "$ISCC" /Qp "/DOutputDir=$(winepath -w "$OUT")" "$(winepath -w "$REPO/installer/windows/toki-web.iss")"
-  ls -l "$OUT/Toki-Web-Setup.exe"
+  ls -l "$OUT/TokiInstaller.exe"
   exit 0
 fi
 echo "==> cargo xwin build --profile dist --target $TARGET ${TOKI_FEATURES:+--features $TOKI_FEATURES}"

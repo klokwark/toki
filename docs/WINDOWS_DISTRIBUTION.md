@@ -42,8 +42,8 @@ warning; the game it fetches itself opens without one.
 
 | | Build | What it does |
 |---|---|---|
-| `Toki-Web-Setup.exe` (~4 MB) | `scripts/windows/build_on_linux.sh --web` (or `iscc installer\windows\toki-web.iss`) | the styled installer below, in web mode: download page with progress, then the same folder, shortcuts, file types and uninstaller. `/BETA=1` takes the beta channel; silent switches work too |
-| `Toki-Installer-macOS.zip` (~0.6 MB) | `installer/macos/build_app.sh` (Linux or Mac) | "Toki Installer.app": confirms, downloads the DMG, checks it, installs Toki.app into /Applications (or ~/Applications), offers to open it. The logic is `installer/macos/install-toki.sh`, which also runs on its own (`TOKI_CHANNEL=beta` for betas) |
+| `TokiInstaller.exe` (~4 MB) | `scripts/windows/build_on_linux.sh --web` (or `iscc installer\windows\toki-web.iss`) | the styled installer below, in web mode: download page with progress, then the same folder, shortcuts, file types and uninstaller. `/BETA=1` takes the beta channel; silent switches work too |
+| `TokiInstaller-macOS.zip` (~0.6 MB) | `installer/macos/build_app.sh` (Linux or Mac) | "Toki Installer.app": confirms, downloads the DMG, checks it, installs Toki.app into /Applications (or ~/Applications), offers to open it. The logic is `installer/macos/install-toki.sh`, which also runs on its own (`TOKI_CHANNEL=beta` for betas) |
 
 The Mac installer isn't signed either: the first open is right-click → Open, or on macOS 15+
 System Settings → Privacy & Security → Open Anyway.

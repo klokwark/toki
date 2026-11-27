@@ -42,7 +42,7 @@
   #define AppVersion "latest"
   #define AppVersionNum "1.0.0.0"
   #ifndef OutputName
-    #define OutputName "Toki-Web-Setup"
+    #define OutputName "TokiInstaller"
   #endif
 #else
   #ifndef SourceExe
