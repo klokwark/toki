@@ -743,7 +743,13 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             }
             // Claude's tool calls run here, on the main thread, against the open scene.
             mcp_app.tick(&mut ctx);
+            // Only while an editor is open (the Studio, the Song Builder): never during a song or
+            // in the menus.
             while let Some(call) = mcp::take_call() {
+                if !matches!(scene.name(), "studio" | "builder" | "builderload") {
+                    call.reply(mcp::ToolResult::error("Toki isn't in an editor right now: Claude's tools work while the Studio or the Song Builder is open."));
+                    continue;
+                }
                 if let Some(call) = scene.mcp_call(&mut ctx, call) {
                     mcp_app.call(&mut ctx, scene.name(), call);
                 }

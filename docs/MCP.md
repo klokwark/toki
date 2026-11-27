@@ -27,7 +27,7 @@ server, the last client and recent calls.
 
 ## What Claude can do
 
-`status`, `list_songs`, `open_song` (from any screen), `import_song`; `get_reference` (exact JSON
+`status`, `list_songs`, `open_song`, `import_song`; `get_reference` (exact JSON
 shapes and ranges, built from the game's own tables), `get_level`, `get_balls`, `get_analysis`
 (beats, bars, sections, kicks, snares, energy / bass / mids / highs / pitch curves),
 `validate`, `stats`, `screenshot` (what a player sees at a time), `list_commands`;
@@ -39,6 +39,9 @@ layers); `transport`, `set_view`, `play_test`, `history`, `save`, `revert`, `exp
 Resources: this format reference, docs/LEVEL_V2.md, docs/STUDIO.md and a finished level
 document as an example. Prompts: build a whole level, chart a section, make an easier chart,
 review the level.
+
+Claude's tools only answer while the Studio or the Song Builder is open (never during a song or in
+the menus).
 
 Every change is one undo step named "Claude: …" and shows in the Studio at once; nothing is
 written to the song folder until `save` (song details and added pictures are written right

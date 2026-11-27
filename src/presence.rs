@@ -190,9 +190,8 @@ pub fn shown(st: &State, private: bool, session: i64) -> Shown {
             if *practice {
                 mode.push_str(" - Practice");
             }
-            if *auto {
-                mode.push_str(" - Auto");
-            }
+            // AUTO (the bot) isn't shown: the profile says what you play, not who's at the keys.
+            let _ = auto;
             Shown { details: song_line(song), state: Some(line(&mode)), start: Some(*start), end: *end, small: Some(("lightshow", diff_name(*diff))) }
         }
         State::Results { song, grade, accuracy, full_combo, all_perfect } => {
@@ -480,7 +479,7 @@ mod tests {
         let st = State::Playing { song: song(false), diff: Difficulty::Easy, auto: true, practice: false, start: S, end: Some(S + 90_000) };
         let s = shown(&st, false, 0);
         assert_eq!(s.details, "South Arcade - SplitScreen");
-        assert_eq!(s.state.as_deref(), Some("Easy Mode - Auto"));
+        assert_eq!(s.state.as_deref(), Some("Easy Mode"));
         assert_eq!((s.start, s.end), (Some(S), Some(S + 90_000)));
         assert_eq!(s.small, Some(("lightshow", "Easy".to_string())));
         // Paused: no end, the start stays.

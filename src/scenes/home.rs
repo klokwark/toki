@@ -166,19 +166,22 @@ impl Home {
             Plate { item: Item::Play, r: Rect::new(60.0, 0.0, 680.0, 156.0), size: 92.0 },
             Plate { item: Item::Builder, r: Rect::new(0.0, 196.0, 640.0, 132.0), size: 72.0 },
         ];
-        let row = if self.more_k < 0.5 {
-            vec![
-                Plate { item: Item::Friends, r: Rect::new(40.0, 368.0, 300.0, 112.0), size: 52.0 },
-                Plate { item: Item::More, r: Rect::new(362.0, 368.0, 300.0, 112.0), size: 52.0 },
-            ]
-        } else {
-            [Item::Settings, Item::Tutorial, Item::Credits, Item::Quit]
-                .iter()
-                .enumerate()
-                .map(|(i, it)| Plate { item: *it, r: Rect::new(40.0 + i as f32 * 196.0, 368.0, 182.0, 112.0), size: 34.0 })
-                .collect()
-        };
+        let row = vec![
+            Plate { item: Item::Friends, r: Rect::new(40.0, 368.0, 300.0, 112.0), size: 52.0 },
+            Plate { item: Item::More, r: Rect::new(362.0, 368.0, 300.0, 112.0), size: 52.0 },
+        ];
         (main, row)
+    }
+
+    /// MORE's menu: a column of plates sliding in on the right (absolute positions).
+    fn more_plates(vw: f32, vh: f32) -> Vec<Plate> {
+        let (w, h, gap) = (470.0, 96.0, 22.0);
+        let y0 = vh / 2.0 - (4.0 * h + 3.0 * gap) / 2.0 + 20.0;
+        [Item::Settings, Item::Tutorial, Item::Credits, Item::Quit]
+            .iter()
+            .enumerate()
+            .map(|(i, it)| Plate { item: *it, r: Rect::new(vw - w - 110.0 + i as f32 * 14.0, y0 + i as f32 * (h + gap), w, h), size: 48.0 })
+            .collect()
     }
 
     /// The order the arrows walk: the plates top to bottom, then CONTINUE.
@@ -190,12 +193,10 @@ impl Home {
             }
             return v;
         }
-        let mut v = vec![Item::Play, Item::Builder];
         if self.more {
-            v.extend([Item::Settings, Item::Tutorial, Item::Credits, Item::Quit]);
-        } else {
-            v.extend([Item::Friends, Item::More]);
+            return vec![Item::Settings, Item::Tutorial, Item::Credits, Item::Quit];
         }
+        let mut v = vec![Item::Play, Item::Builder, Item::Friends, Item::More];
         if self.has_continue {
             v.push(Item::Continue);
         }
@@ -263,9 +264,11 @@ impl Home {
         if right {
             self.sel = match self.sel {
                 Item::Friends => Item::More,
-                Item::Settings => Item::Tutorial,
-                Item::Tutorial => Item::Credits,
-                Item::Credits => Item::Quit,
+                Item::More => {
+                    self.set_more(ctx, true);
+                    Item::Settings
+                }
+                s if self.more => s,
                 s if self.has_continue => {
                     let _ = s;
                     Item::Continue
@@ -278,9 +281,11 @@ impl Home {
                 Item::Continue if self.play => Item::Official,
                 Item::Continue => Item::Play,
                 Item::More => Item::Friends,
-                Item::Quit => Item::Credits,
-                Item::Credits => Item::Tutorial,
-                Item::Tutorial => Item::Settings,
+                s if self.more => {
+                    let _ = s;
+                    self.set_more(ctx, false);
+                    Item::More
+                }
                 s => s,
             };
         }
@@ -303,8 +308,16 @@ impl Home {
             return self.choose(ctx, self.sel);
         }
 
-        // ---- mouse (hit areas from the last draw)
-        let hot = if self.t > 0.4 { self.hits.iter().rev().find(|(_, r)| r.contains(ctx.ui.mouse)).map(|(i, _)| *i) } else { None };
+        // ---- mouse (hit areas from the last draw; with MORE open only its menu, and a click
+        // anywhere else closes it)
+        let more_items = [Item::Settings, Item::Tutorial, Item::Credits, Item::Quit];
+        let hot = if self.t > 0.4 { self.hits.iter().rev().filter(|(i, _)| !self.more || more_items.contains(i)).find(|(_, r)| r.contains(ctx.ui.mouse)).map(|(i, _)| *i) } else { None };
+        if self.more && hot.is_none() && ctx.ui.pressed && !ctx.ui.consumed && self.more_k > 0.8 {
+            ctx.ui.consumed = true;
+            ctx.play(Sfx::UiBack);
+            self.set_more(ctx, false);
+            return None;
+        }
         if hot != self.hot {
             if let (Some(h), true) = (hot, ctx.ui.mouse_moved) {
                 self.sel = h;
@@ -376,18 +389,16 @@ impl Home {
             };
             self.draw_plate(ctx, p, o, k, art.as_ref(), &sub, 0.0);
         }
-        // The bottom row: FRIENDS / MORE, or MORE's four, swapping with a drop.
-        let swap = (self.more_k - 0.5).abs() * 2.0;
+        // The bottom row: FRIENDS / MORE (MULTIPLAYER in the PLAY menu).
         for (i, p) in row.iter().enumerate() {
-            let k = self.enter(order + i.min(1)) * ease_out_back(clamp01(swap * 1.2 - i as f32 * 0.08));
+            let k = self.enter(order + i);
             let sub = match p.item {
                 Item::Friends => friends_sub(ctx),
                 Item::More => t!("ui.home.more_sub").to_string(),
                 Item::Multiplayer => t!("ui.home.multi_sub").to_string(),
                 _ => String::new(),
             };
-            let (k, drop) = if self.play { (self.enter(order + i), 0.0) } else { (k, (1.0 - swap) * 30.0) };
-            self.draw_plate(ctx, p, o, k, None, &sub, drop);
+            self.draw_plate(ctx, p, o, k, None, &sub, 0.0);
         }
         order += 2;
         // NEW on PLAY.
@@ -408,6 +419,27 @@ impl Home {
         order += 1;
         if let Some(e) = newest.filter(|_| !self.play) {
             self.draw_newest(ctx, e, vw, vh, self.enter(order));
+        }
+        // MORE: a dark band from the right with its menu, each plate snapping in from the edge.
+        if self.more_k > 0.01 {
+            let mk = self.more_k;
+            let x0 = vw * 0.55;
+            crate::gfx::draw::quad(
+                [vec2(x0, 0.0), vec2(vw, 0.0), vec2(vw, vh), vec2(x0, vh)],
+                [alpha(BG0, 0.0), alpha(BG0, 0.9 * mk), alpha(BG0, 0.9 * mk), alpha(BG0, 0.0)],
+            );
+            let plates = Self::more_plates(vw, vh);
+            if let Some(f) = plates.first() {
+                let g = &ctx.gfx;
+                let hx = f.r.x + 40.0 + (1.0 - mk) * 200.0;
+                draw::diamond(vec2(hx, f.r.y - 34.0), 4.0, alpha(ctx.stage.accent, mk));
+                draw::text_t(g, F::UiBold, &crate::i18n::upper(Item::More.label()), hx + 14.0, f.r.y - 34.0, 15.0, 0.42, alpha(ctx.stage.accent, mk), Align::Left);
+            }
+            for (i, p) in plates.iter().enumerate() {
+                let ki = clamp01(mk * 1.5 - i as f32 * 0.1);
+                let push = vec2((1.0 - ease_out_back(ki)) * 260.0, 0.0);
+                self.draw_plate(ctx, p, push, ki, None, "", 0.0);
+            }
         }
         if !self.play {
             let g = &ctx.gfx;
