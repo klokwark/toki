@@ -497,7 +497,7 @@ impl Onboarding {
                 if acct_kind(ctx) == 2 {
                     let name = ctx.account.user.as_ref().map(|u| u.username.clone()).or_else(|| ctx.settings.account_name.clone()).unwrap_or_default();
                     v.push(plate(Choice::Continue, 60.0, 300.0, 640.0, 132.0, 64.0, t!("core.onboarding.continue"), i18n::upper(&name), acc));
-                    v.push(plate(Choice::Switch, 0.0, 472.0, 560.0, 112.0, 46.0, t!("core.onboarding.account.switch"), t!("core.onboarding.account.switch_sub").into(), SLATE));
+                    v.push(plate(Choice::Switch, 0.0, 472.0, 640.0, 112.0, 46.0, t!("core.onboarding.account.switch"), t!("core.onboarding.account.switch_sub").into(), SLATE));
                 } else {
                     v.push(plate(Choice::LogIn, 60.0, 300.0, 640.0, 132.0, 64.0, t!("core.onboarding.account.log_in"), t!("core.onboarding.account.log_in_sub").into(), acc));
                     v.push(plate(Choice::Guest, 0.0, 472.0, 640.0, 112.0, 46.0, t!("core.onboarding.account.guest"), t!("core.onboarding.account.guest_sub").into(), SLATE));
@@ -547,15 +547,15 @@ impl Onboarding {
             Step::Timing => {
                 if self.calibrated.is_some() {
                     v.push(plate(Choice::Continue, 60.0, 300.0, 640.0, 132.0, 64.0, t!("core.onboarding.continue"), t!("core.calibrate.current", ms = format!("{:+.0}", ctx.settings.audio_offset_ms)), acc));
-                    v.push(plate(Choice::Again, 0.0, 472.0, 560.0, 112.0, 46.0, t!("core.onboarding.timing.again"), t!("core.onboarding.timing.again_sub").into(), SLATE));
+                    v.push(plate(Choice::Again, 0.0, 472.0, 640.0, 112.0, 46.0, t!("core.onboarding.timing.again"), t!("core.onboarding.timing.again_sub").into(), SLATE));
                 } else {
                     v.push(plate(Choice::Calibrate, 60.0, 300.0, 640.0, 132.0, 64.0, t!("core.onboarding.timing.calibrate"), tn!("core.onboarding.timing.calibrate_sub", 20), acc));
-                    v.push(plate(Choice::Skip, 0.0, 472.0, 560.0, 112.0, 46.0, t!("core.onboarding.timing.skip"), t!("core.onboarding.timing.skip_sub").into(), SLATE));
+                    v.push(plate(Choice::Skip, 0.0, 472.0, 640.0, 112.0, 46.0, t!("core.onboarding.timing.skip"), t!("core.onboarding.timing.skip_sub").into(), SLATE));
                 }
             }
             Step::Discord => {
                 v.push(plate(Choice::Yes, 60.0, 300.0, 640.0, 132.0, 64.0, t!("core.onboarding.discord.yes"), t!("core.onboarding.discord.yes_sub").into(), BLUE));
-                v.push(plate(Choice::No, 0.0, 472.0, 560.0, 112.0, 46.0, t!("core.onboarding.discord.no"), t!("core.onboarding.discord.no_sub").into(), SLATE));
+                v.push(plate(Choice::No, 0.0, 472.0, 640.0, 112.0, 46.0, t!("core.onboarding.discord.no"), t!("core.onboarding.discord.no_sub").into(), SLATE));
             }
             Step::Tutorial => {
                 let tut = ctx.lib.songs.iter().find(|s| s.has_tutorial());
@@ -569,7 +569,7 @@ impl Onboarding {
                 };
                 let yes = if self.tut_wait { t!("core.onboarding.tutorial.getting") } else { t!("core.onboarding.tutorial.yes") };
                 v.push(plate(Choice::Yes, 60.0, 300.0, 640.0, 132.0, 64.0, yes, yes_sub, acc));
-                v.push(plate(Choice::No, 0.0, 472.0, 560.0, 112.0, 46.0, t!("core.onboarding.tutorial.no"), t!("core.onboarding.tutorial.no_sub").into(), SLATE));
+                v.push(plate(Choice::No, 0.0, 472.0, 640.0, 112.0, 46.0, t!("core.onboarding.tutorial.no"), t!("core.onboarding.tutorial.no_sub").into(), SLATE));
             }
         }
         v
@@ -1161,7 +1161,8 @@ impl Onboarding {
             Step::Timing => self.calibrated.map(|ms| (t!("core.onboarding.timing.done", ms = format!("{ms:+.0}")), GREEN, None)),
             Step::Tutorial if self.tut_wait => {
                 let dl = &corner_download(ctx);
-                Some((format!("{}  ·  {}", t!("core.onboarding.tutorial.waiting"), i18n::upper(&dl.bytes_line())), ctx.stage.accent, Some(dl.fraction())))
+                let mb = format!("{} / {} MB", crate::song::fmt_mb(dl.bytes_done), crate::song::fmt_mb(dl.bytes_total));
+                Some((format!("{}  ·  {mb}", t!("core.onboarding.tutorial.waiting")), ctx.stage.accent, Some(dl.fraction())))
             }
             Step::Tutorial if self.tut_failed => Some((t!("core.onboarding.tutorial.failed").into(), CORAL, None)),
             _ => None,
