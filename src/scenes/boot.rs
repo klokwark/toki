@@ -239,9 +239,10 @@ impl Scene for Boot {
                     self.left = true;
                     return Some(Box::new(super::title::Title::new(ctx)));
                 }
+                // Not logged in: straight in as a guest (logging in is in the top bar).
                 Status::LoggedOut => {
                     self.left = true;
-                    return Some(Box::new(super::login::Login::new(ctx)));
+                    return Some(Box::new(super::title::Title::new(ctx)));
                 }
                 Status::Idle => ctx.account.start_check(),
                 Status::Checking => {}

@@ -23,11 +23,13 @@ pub mod font_files {
             include_bytes!(concat!("../../assets/fonts/", $p)).as_slice()
         };
     }
-    pub const HERO: &[u8] = font!("Unbounded-ExtraBold.ttf");
-    pub const HERO_B: &[u8] = font!("Unbounded-SemiBold.ttf");
-    pub const UI: &[u8] = font!("MPLUSRounded1c-Medium.ttf");
-    pub const UI_SEMI: &[u8] = font!("MPLUSRounded1c-Bold.ttf");
-    pub const UI_BOLD: &[u8] = font!("MPLUSRounded1c-ExtraBold.ttf");
+    pub const HERO: &[u8] = font!("Exo2-ExtraBold.ttf");
+    pub const HERO_B: &[u8] = font!("Exo2-Bold.ttf");
+    /// Exo 2 Light: the big thin titles of the 0.4.1 menus.
+    pub const LIGHT: &[u8] = font!("Exo2-Light.ttf");
+    pub const UI: &[u8] = font!("Exo2-Medium.ttf");
+    pub const UI_SEMI: &[u8] = font!("Exo2-SemiBold.ttf");
+    pub const UI_BOLD: &[u8] = font!("Exo2-Bold.ttf");
     pub const MONO: &[u8] = font!("ShareTechMono-Regular.ttf");
     pub const ARABIC: &[u8] = font!("display/NotoSansArabic.ttf");
     pub const DISPLAY: [&[u8]; 22] = [
@@ -128,6 +130,8 @@ pub struct Fonts {
     pub hero: Font,
     /// Kanit ExtraBold Italic.
     pub hero_b: Font,
+    /// Exo 2 Light: big thin titles.
+    pub light: Font,
     /// Chakra Petch Medium, SemiBold, Bold: UI text.
     pub ui: Font,
     pub ui_semi: Font,
@@ -159,6 +163,7 @@ impl Fonts {
         Fonts {
             hero: load_font(ff::HERO),
             hero_b: load_font(ff::HERO_B),
+            light: load_font(ff::LIGHT),
             ui: load_font(ff::UI),
             ui_semi: load_font(ff::UI_SEMI),
             ui_bold: load_font(ff::UI_BOLD),

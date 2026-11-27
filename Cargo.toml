@@ -52,7 +52,6 @@ toki-level = { path = "crates/toki-level" }
 
 # Session token storage: macOS Keychain / Windows Credential Manager (falls back to a 0600 file).
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
-keyring = { version = "3", features = ["apple-native", "windows-native"] }
 
 # Desktop only: native file dialogs, background videos (OpenH264, C++ built from source; MP4
 # demuxing is in src/video.rs), the OS certificate store for HTTPS.

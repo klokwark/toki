@@ -15,5 +15,16 @@
   "ui.bar.next": "Następny utwór",
   "ui.bar.friends": "Znajomi",
   "ui.bar.account": "Twoje konto",
-  "ui.bar.guest": "Gość"
+  "ui.bar.guest": "Gość",
+  "ui.login.guest": "GRAJ JAKO GOŚĆ",
+  "ui.bar.log_in": "Zaloguj się",
+  "ui.credits.rights": "Wszelkie prawa zastrzeżone.",
+  "ui.credits.game_design": "PROJEKT GRY",
+  "ui.credits.programming": "PROGRAMOWANIE",
+  "ui.credits.level_design": "PROJEKT POZIOMÓW",
+  "ui.credits.with": "z udziałem: {name}",
+  "ui.credits.direction": "REŻYSERIA I PRODUKCJA",
+  "ui.credits.art": "GRAFIKA I INTERFEJS",
+  "ui.credits.testing": "TESTY",
+  "ui.credits.pages": "STRONY"
 }

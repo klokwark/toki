@@ -15,5 +15,16 @@
   "ui.bar.next": "Siguiente canción",
   "ui.bar.friends": "Amigos",
   "ui.bar.account": "Tu cuenta",
-  "ui.bar.guest": "Invitado"
+  "ui.bar.guest": "Invitado",
+  "ui.login.guest": "JUGAR COMO INVITADO",
+  "ui.bar.log_in": "Iniciar sesión",
+  "ui.credits.rights": "Todos los derechos reservados.",
+  "ui.credits.game_design": "DISEÑO DE JUEGO",
+  "ui.credits.programming": "PROGRAMACIÓN",
+  "ui.credits.level_design": "DISEÑO DE NIVELES",
+  "ui.credits.with": "con {name}",
+  "ui.credits.direction": "DIRECCIÓN Y PRODUCCIÓN",
+  "ui.credits.art": "ARTE E INTERFAZ",
+  "ui.credits.testing": "PRUEBAS",
+  "ui.credits.pages": "PÁGINAS"
 }

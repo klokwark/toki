@@ -15,5 +15,16 @@
   "ui.bar.next": "Sonraki şarkı",
   "ui.bar.friends": "Arkadaşlar",
   "ui.bar.account": "Hesabın",
-  "ui.bar.guest": "Misafir"
+  "ui.bar.guest": "Misafir",
+  "ui.login.guest": "MİSAFİR OLARAK OYNA",
+  "ui.bar.log_in": "Giriş yap",
+  "ui.credits.rights": "Tüm hakları saklıdır.",
+  "ui.credits.game_design": "OYUN TASARIMI",
+  "ui.credits.programming": "PROGRAMLAMA",
+  "ui.credits.level_design": "SEVİYE TASARIMI",
+  "ui.credits.with": "{name} ile birlikte",
+  "ui.credits.direction": "YÖNETİM VE YAPIM",
+  "ui.credits.art": "GÖRSEL TASARIM VE ARAYÜZ",
+  "ui.credits.testing": "TEST",
+  "ui.credits.pages": "SAYFALAR"
 }

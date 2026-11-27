@@ -15,5 +15,16 @@
   "ui.bar.next": "Следующая песня",
   "ui.bar.friends": "Друзья",
   "ui.bar.account": "Твой аккаунт",
-  "ui.bar.guest": "Гость"
+  "ui.bar.guest": "Гость",
+  "ui.login.guest": "ИГРАТЬ КАК ГОСТЬ",
+  "ui.bar.log_in": "Войти",
+  "ui.credits.rights": "Все права защищены.",
+  "ui.credits.game_design": "ГЕЙМДИЗАЙН",
+  "ui.credits.programming": "ПРОГРАММИРОВАНИЕ",
+  "ui.credits.level_design": "ДИЗАЙН УРОВНЕЙ",
+  "ui.credits.with": "при участии: {name}",
+  "ui.credits.direction": "РЕЖИССУРА И ПРОДЮСИРОВАНИЕ",
+  "ui.credits.art": "ГРАФИКА И ИНТЕРФЕЙС",
+  "ui.credits.testing": "ТЕСТИРОВАНИЕ",
+  "ui.credits.pages": "СТРАНИЦЫ"
 }

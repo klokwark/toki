@@ -15,5 +15,16 @@
   "ui.bar.next": "次の曲",
   "ui.bar.friends": "フレンド",
   "ui.bar.account": "アカウント",
-  "ui.bar.guest": "ゲスト"
+  "ui.bar.guest": "ゲスト",
+  "ui.login.guest": "ゲストでプレイ",
+  "ui.bar.log_in": "ログイン",
+  "ui.credits.rights": "無断転載を禁じます。",
+  "ui.credits.game_design": "ゲームデザイン",
+  "ui.credits.programming": "プログラミング",
+  "ui.credits.level_design": "レベルデザイン",
+  "ui.credits.with": "協力：{name}",
+  "ui.credits.direction": "ディレクション・プロデュース",
+  "ui.credits.art": "アート・インターフェース",
+  "ui.credits.testing": "テスト",
+  "ui.credits.pages": "ページ"
 }

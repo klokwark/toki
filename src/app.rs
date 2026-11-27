@@ -316,7 +316,7 @@ impl Ctx {
             self.tags_at = (self.online.studio_rev, self.lib.revision);
         }
         if self.account.poll(self.time as f64) {
-            // Remember the player name for offline mode (the token itself lives in the keychain).
+            // Remember the player name for offline mode (the token itself lives in a private file).
             let name = self.account.user.as_ref().map(|u| u.username.clone());
             if name.is_some() && name != self.settings.account_name {
                 self.settings.account_name = name;

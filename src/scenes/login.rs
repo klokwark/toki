@@ -181,10 +181,9 @@ impl Scene for Login {
             }
         }
 
-        // Keyboard: Tab / Shift+Tab switch fields, Enter logs in, Esc quits.
+        // Keyboard: Tab / Shift+Tab switch fields, Enter logs in, Esc plays as a guest.
         if is_key_pressed(KeyCode::Escape) {
-            ctx.quit = true;
-            return None;
+            return Some(Box::new(super::title::Title::new(ctx)));
         }
         if is_key_pressed(KeyCode::Tab) && !self.busy() {
             let back = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
@@ -228,7 +227,8 @@ impl Scene for Login {
             }
             Some(Click::Forgot) => self.say(t!("menus.login.reset_soon"), ctx.stage.accent, Retry::None),
             Some(Click::Terms) => online::open_in_browser(api::site_url("/terms")),
-            Some(Click::Quit) => ctx.quit = true,
+            // Logging in is optional: play as a guest.
+            Some(Click::Quit) => return Some(Box::new(super::title::Title::new(ctx))),
             Some(Click::Retry) => {
                 let retry = self.msg.as_ref().map(|m| m.retry).unwrap_or(Retry::None);
                 match retry {
@@ -353,7 +353,7 @@ impl Scene for Login {
         // Three buttons share the row: each as wide as its word needs (English keeps 250 / 190 /
         // the rest), squeezed evenly when the words run long.
         let need = |s: &str| draw::measure(&ctx.gfx, F::UiBold, s, bh * 0.4, 0.14) + bh * 0.28 + 40.0;
-        let mut ws = [need(t!("menus.log_in")).max(need(t!("menus.login.logging_in"))), need(t!("menus.login.register")), need(t!("menus.title.quit"))];
+        let mut ws = [need(t!("menus.log_in")).max(need(t!("menus.login.logging_in"))), need(t!("menus.login.register")), need(t!("ui.login.guest"))];
         let sum: f32 = ws.iter().sum();
         if sum > pw - 40.0 {
             ws.iter_mut().for_each(|w| *w *= (pw - 40.0) / sum);
@@ -369,7 +369,7 @@ impl Scene for Login {
         if ctx.ui.button(&ctx.gfx, "login_register", Rect::new(px + ws[0] + 20.0, by, ws[1], bh), t!("menus.login.register"), false) {
             self.click = Some(Click::Register);
         }
-        if ctx.ui.button(&ctx.gfx, "login_quit", Rect::new(px + ws[0] + ws[1] + 40.0, by, ws[2], bh), t!("menus.title.quit"), false) {
+        if ctx.ui.button(&ctx.gfx, "login_quit", Rect::new(px + ws[0] + ws[1] + 40.0, by, ws[2], bh), t!("ui.login.guest"), false) {
             self.click = Some(Click::Quit);
         }
         {
@@ -404,7 +404,7 @@ impl Scene for Login {
         }
 
         let mute_key = if cfg!(target_os = "macos") { "CMD M" } else { "CTRL M" };
-        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[(mute_key, t!("menus.login.mute_music")), ("TAB", t!("menus.login.next_field")), ("ENTER", t!("menus.log_in")), ("ESC", t!("menus.title.quit"))]);
+        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[(mute_key, t!("menus.login.mute_music")), ("TAB", t!("menus.login.next_field")), ("ENTER", t!("menus.log_in")), ("ESC", t!("ui.login.guest"))]);
         draw::text_t(&ctx.gfx, F::Ui, &format!("v{}  ·  {}", api::game_version(), api::CODENAME.to_uppercase()), vw - 40.0, 30.0, 14.0, 0.2, TEXT_FAINT, Align::Right);
 
         // Music on/off (top right): a speaker with waves, or crossed out.

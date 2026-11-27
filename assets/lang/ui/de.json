@@ -15,5 +15,16 @@
   "ui.bar.next": "Nächster Song",
   "ui.bar.friends": "Freunde",
   "ui.bar.account": "Dein Konto",
-  "ui.bar.guest": "Gast"
+  "ui.bar.guest": "Gast",
+  "ui.login.guest": "ALS GAST SPIELEN",
+  "ui.bar.log_in": "Einloggen",
+  "ui.credits.rights": "Alle Rechte vorbehalten.",
+  "ui.credits.game_design": "GAME DESIGN",
+  "ui.credits.programming": "PROGRAMMIERUNG",
+  "ui.credits.level_design": "LEVELDESIGN",
+  "ui.credits.with": "mit {name}",
+  "ui.credits.direction": "REGIE & PRODUKTION",
+  "ui.credits.art": "GRAFIK & INTERFACE",
+  "ui.credits.testing": "TESTS",
+  "ui.credits.pages": "SEITEN"
 }

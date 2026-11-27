@@ -495,7 +495,9 @@ impl SfxBank {
             }
         }
         // Recorded clips (CC0, see assets/sfx/CREDITS.txt): transitions, results.
-        let clips: [(Sfx, &'static [u8], f32); 12] = [
+        let clips: [(Sfx, &'static [u8], f32); 13] = [
+            // The confirm click (supplied for the 0.4.1 menus; replaces the studio-built one).
+            (Sfx::UiSelect, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
             (Sfx::Miss, include_bytes!("../assets/sfx/miss-whiff.mp3"), 0.4),
             (Sfx::Dodge, include_bytes!("../assets/sfx/dodge-swish.mp3"), 0.4),
             (Sfx::Combo, include_bytes!("../assets/sfx/streak-ring.mp3"), 0.7),

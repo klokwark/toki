@@ -15,6 +15,8 @@ pub enum F {
     UiSemi,
     UiBold,
     Mono,
+    /// Exo 2 Light: the menus' big thin titles.
+    Light,
     /// One of the display faces (index wraps).
     Disp(u8),
     Arabic,
@@ -33,6 +35,7 @@ fn font(g: &Gfx, f: F) -> &Font {
     match f {
         F::Hero => &g.fonts.hero,
         F::HeroB => &g.fonts.hero_b,
+        F::Light => &g.fonts.light,
         F::Ui => &g.fonts.ui,
         F::UiSemi => &g.fonts.ui_semi,
         F::UiBold => &g.fonts.ui_bold,
@@ -101,7 +104,7 @@ enum Face {
 }
 
 /// Face slots before the display and gothic faces (`Fonts::coverage`).
-pub const FACE_SLOTS_FIXED: usize = 16;
+pub const FACE_SLOTS_FIXED: usize = 17;
 
 /// The face's coverage slot and file.
 fn slot(face: Face) -> (usize, &'static [u8]) {
@@ -114,6 +117,7 @@ fn slot(face: Face) -> (usize, &'static [u8]) {
         Face::Base(F::UiBold) => (4, ff::UI_BOLD),
         Face::Base(F::Mono) => (5, ff::MONO),
         Face::Base(F::Arabic) => (6, ff::ARABIC),
+        Face::Base(F::Light) => (16, ff::LIGHT),
         Face::Ext(i) => (7 + i as usize, ff::EXT[i as usize]),
         Face::ExtHero(i) => (10 + i as usize, ff::EXT_HERO[i as usize]),
         Face::ExtMono => (12, ff::EXT_MONO),
@@ -152,7 +156,7 @@ fn chain(f: F) -> [Face; 5] {
     match f {
         F::Hero => [Base(f), ExtHero(0), Jp(2), Jp(1), ar],
         F::HeroB => [Base(f), ExtHero(1), Jp(2), Jp(1), ar],
-        F::Ui => [Base(f), Ext(0), Jp(0), Jp(2), ar],
+        F::Ui | F::Light => [Base(f), Ext(0), Jp(0), Jp(2), ar],
         F::UiSemi | F::Arabic | F::Goth(_) => [Base(f), Ext(1), Jp(1), Jp(2), ar],
         F::UiBold => [Base(f), Ext(2), Jp(1), Jp(2), ar],
         F::Mono => [Base(f), ExtMono, Jp(0), Jp(2), ar],
@@ -175,7 +179,7 @@ fn face_metrics(f: F, face: Face) -> (f32, f32, f32) {
     match face {
         Face::Base(_) | Face::Ext(_) => (1.0, 0.0, 0.0),
         // Kanit's capitals are 0.644 em, Exo 2's 0.69.
-        Face::ExtHero(_) => (0.93, 0.0, KANIT_SLANT - EXO_SLANT),
+        Face::ExtHero(_) => (1.0, 0.0, 0.0),
         // Share Tech Mono's capitals are 0.70 em, JetBrains Mono's 0.73.
         Face::ExtMono => (0.96, 0.0, 0.0),
         Face::Jp(i) => {
@@ -183,8 +187,9 @@ fn face_metrics(f: F, face: Face) -> (f32, f32, f32) {
             // Ideographs' centre (em): M PLUS 1p 0.365, Dela Gothic One 0.385. Capitals' centre
             // (size): Kanit 0.322, Chakra Petch 0.35.
             let centre = if i == 2 { 0.385 } else { 0.365 };
-            let caps = if heading { 0.322 } else { 0.35 };
-            let slant = if matches!(f, F::Hero | F::HeroB) { JP_SLANT } else { 0.0 };
+            // Exo 2's capitals' centre: 0.345 size (all weights, upright).
+            let caps = 0.345;
+            let slant = 0.0;
             (k, k * centre - caps, slant)
         }
     }

@@ -849,7 +849,10 @@ impl Title {
         use super::shell::Bar;
         match b {
             Bar::Home => None,
-            Bar::Settings | Bar::Account => Some(Box::new(super::settings::SettingsScene::new(ctx))),
+            Bar::Settings => Some(Box::new(super::settings::SettingsScene::new(ctx))),
+            // Guests log in from here; logged-in players get their account settings.
+            Bar::Account if matches!(ctx.account.status, crate::online::Status::LoggedOut | crate::online::Status::Idle) => Some(Box::new(super::login::Login::new(ctx))),
+            Bar::Account => Some(Box::new(super::settings::SettingsScene::new(ctx))),
             Bar::Friends => Some(Box::new(super::friends::Friends::new(ctx))),
             Bar::Prev => {
                 super::shell::skip_song(ctx, -1);

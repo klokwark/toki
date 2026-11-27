@@ -15,5 +15,16 @@
   "ui.bar.next": "Morceau suivant",
   "ui.bar.friends": "Amis",
   "ui.bar.account": "Ton compte",
-  "ui.bar.guest": "Invité"
+  "ui.bar.guest": "Invité",
+  "ui.login.guest": "JOUER EN INVITÉ",
+  "ui.bar.log_in": "Se connecter",
+  "ui.credits.rights": "Tous droits réservés.",
+  "ui.credits.game_design": "GAME DESIGN",
+  "ui.credits.programming": "PROGRAMMATION",
+  "ui.credits.level_design": "LEVEL DESIGN",
+  "ui.credits.with": "avec {name}",
+  "ui.credits.direction": "DIRECTION & PRODUCTION",
+  "ui.credits.art": "GRAPHISMES & INTERFACE",
+  "ui.credits.testing": "TESTS",
+  "ui.credits.pages": "PAGES"
 }

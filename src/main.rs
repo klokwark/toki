@@ -745,12 +745,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             let now = ctx.time as f64;
             ctx.updater.poll(&ctx.settings, now, menu);
         }
-        // The server rejected the session (401): back to the login screen, but never in the
-        // middle of a song or the editor.
-        if ctx.account.kicked && !ctx.transition.active && matches!(scene.name(), "title" | "select" | "settings" | "credits" | "friends") {
+        // The server rejected the session (401): carry on as a guest (logging in again is in
+        // the top bar); nobody is sent to the login screen.
+        if ctx.account.kicked {
             ctx.account.kicked = false;
-            let login = Box::new(scenes::login::Login::new(&mut ctx));
-            ctx.go(login);
         }
         if let Some(n) = ctx.transition_step() {
             scene = n;
