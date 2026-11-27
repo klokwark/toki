@@ -714,7 +714,7 @@
     "other": "EFFACER {n} MOTS"
   },
   "editor.hist.clear_lyrics": "Effacer les paroles",
-  "editor.lyr.err_not_bundled": "Ce build n'a pas de modèle Whisper : lance scripts/fetch_whisper_model.sh et recompile.",
+  "editor.lyr.err_not_bundled": "Le calage automatique des paroles n'est pas inclus dans cette version de Toki (l'app Mac s'en passe pour rester légère). Tu peux toujours caler les mots à la main.",
   "editor.lyr.err_phones": "Le calage automatique des paroles n'est pas disponible sur téléphone.",
   "editor.lyr.err_short": "Le morceau est trop court pour être transcrit.",
   "editor.lyr.err_no_words": "Whisper n'a entendu aucun mot dans ce morceau.",

@@ -750,7 +750,7 @@
     "other": "УДАЛИТЬ {n} СЛОВ"
   },
   "editor.hist.clear_lyrics": "Очистка текста",
-  "editor.lyr.err_not_bundled": "В этой сборке нет модели Whisper: запустите scripts/fetch_whisper_model.sh и соберите заново.",
+  "editor.lyr.err_not_bundled": "Автоматическая синхронизация текста не входит в эту версию Toki (в приложении для Mac её нет, чтобы оно было меньше). Слова можно расставить вручную.",
   "editor.lyr.err_phones": "Автоматическая расстановка текста недоступна на телефонах.",
   "editor.lyr.err_short": "Песня слишком короткая для распознавания.",
   "editor.lyr.err_no_words": "Whisper не расслышал в этой песне ни слова.",

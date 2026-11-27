@@ -696,7 +696,7 @@
     "other": "{n}語をクリア"
   },
   "editor.hist.clear_lyrics": "歌詞をクリア",
-  "editor.lyr.err_not_bundled": "このビルドにはWhisperモデルがありません。scripts/fetch_whisper_model.shを実行して再ビルドしてください。",
+  "editor.lyr.err_not_bundled": "このバージョンのToki には自動歌詞タイミングが含まれていません（Mac版はサイズを抑えるため省いています）。単語のタイミングは手動で付けられます。",
   "editor.lyr.err_phones": "歌詞の自動タイミングはスマートフォンでは使えません。",
   "editor.lyr.err_short": "曲が短すぎて書き起こせません。",
   "editor.lyr.err_no_words": "Whisperはこの曲で単語を聞き取れませんでした。",

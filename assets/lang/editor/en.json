@@ -714,7 +714,7 @@
     "other": "CLEAR {n} WORDS"
   },
   "editor.hist.clear_lyrics": "Clear lyrics",
-  "editor.lyr.err_not_bundled": "This build has no Whisper model: run scripts/fetch_whisper_model.sh and build again.",
+  "editor.lyr.err_not_bundled": "Automatic lyric timing isn't part of this version of Toki (the Mac app leaves it out to stay small). You can still time the words by hand.",
   "editor.lyr.err_phones": "Automatic lyric timing isn't available on phones.",
   "editor.lyr.err_short": "The song is too short to transcribe.",
   "editor.lyr.err_no_words": "Whisper didn't hear any words in this song.",
