@@ -1,6 +1,7 @@
 # Changelog
 
-Every version up to 1.0 is codename **Zarya** (заря, "dawn").
+Every version up to 1.0 is codename **Zarya** (заря, "dawn"). The release version, **1.0, is
+codename Aioli**, after Jannik's horse.
 
 ## Unreleased
 

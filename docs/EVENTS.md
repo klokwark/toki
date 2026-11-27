@@ -17,6 +17,23 @@ Music source: DJ sets and tracks on SoundCloud (and similar) under Creative Comm
 that allow sharing and modifying (CC BY / CC BY-SA, no NC / ND), so they can be cut into
 snippets and charted.
 
+## Two modes (decided 2026-11-27)
+
+- **Random mode (a normal game mode, any time):** a new random snippet every 90 seconds to
+  2 minutes, picked from the chosen genre / mood. Casual, endless, no prizes.
+- **The event (set by the team):** we choose the order of the songs ourselves, and it is the
+  same for everyone. It **ramps up** the whole way:
+  - each song starts at an easy difficulty, and the run gets faster, harder and more complex
+    as it goes;
+  - the visuals and animations get more and more distracting the further you get.
+- **Pausing is allowed**, but pause time costs score, and pausing for **more than 10 minutes**
+  in total ends the run: you have to start again.
+
+## Music
+
+Jannik is collecting CC BY 3.0 / 4.0 tracks on SoundCloud (about 20 so far) whose licences
+allow modifying, so stem extraction is fine. Keep the licence proof for each one.
+
 ## Notes from the first discussion
 
 - **Same run for everyone** in a ranked event: the sequence of snippets (and their charts)
