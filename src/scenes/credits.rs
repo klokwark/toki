@@ -68,7 +68,7 @@ const STAGGER: f32 = 0.07;
 
 impl Credits {
     pub fn new(ctx: &mut Ctx) -> Credits {
-        let both = "Liliya & Jannik".to_string();
+        let both = "Liliya".to_string();
         let mut pages = vec![
             Page {
                 lines: vec![
@@ -90,8 +90,7 @@ impl Credits {
                     Line::Name("Liliya".into()),
                     Line::Gap(26.0),
                     Line::Role(t!("ui.credits.level_design").into()),
-                    Line::Name("Jannik".into()),
-                    Line::Small(t!("ui.credits.with", name = "Liliya")),
+                    Line::Name("Liliya".into()),
                 ],
                 hold: 5.0,
             },

@@ -18,6 +18,12 @@ codename Aioli**, after Jannik's horse.
 - **PLAY ALL** (or Ctrl+Enter) in song select plays the list from the selected song on (a
   playlist, a genre, a search…); the results show "UP NEXT · 4 / 7" and move on by themselves
   after 8 seconds unless you touch anything.
+- **Volume sliders are faders now** (logarithmic: half way sounds half as loud, not almost
+  as loud); your old settings are converted so nothing gets quieter or louder.
+- **Menu music:** always a loop (the song never runs on, and never moves on to another song by
+  itself); the top bar's progress follows the loop exactly; PAUSE stays paused.
+- **Results** play the song's loop.
+- **Credits:** updated.
 - **Each song remembers** the difficulty and modifiers (No Fail, Mirror, Practice) it was last
   played with.
 

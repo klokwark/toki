@@ -865,6 +865,11 @@ impl Game {
         }
         // Otherwise the (under-water) preview keeps playing behind the READY card.
         ctx.forget_preview();
+        // A song plays: the menu player's pause doesn't carry over.
+        if ctx.shell.music_paused {
+            ctx.shell.music_paused = false;
+            ctx.audio.pause_music(false);
+        }
         ctx.stage.snap_colors(l.entry.accent(), l.entry.accent2());
         ctx.fx.clear();
         let instant = l.return_to.is_some();

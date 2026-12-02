@@ -12,6 +12,9 @@ pub struct Settings {
     pub master_volume: f32,
     pub music_volume: f32,
     pub sfx_volume: f32,
+    /// The volume sliders are faders (dB taper, `audio::fader`); older settings stored linear
+    /// gains and are converted once on load.
+    pub fader_volumes: bool,
     pub hit_sounds: bool,
     /// Positive = notes are judged later (use when hits feel early).
     pub audio_offset_ms: f32,
@@ -110,9 +113,10 @@ pub const BACKGROUND_MUTE_AFTER: f32 = 10.0;
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            master_volume: 0.8,
-            music_volume: 0.85,
-            sfx_volume: 0.6,
+            master_volume: 0.92,
+            music_volume: 0.95,
+            sfx_volume: 0.88,
+            fader_volumes: true,
             hit_sounds: true,
             audio_offset_ms: 0.0,
             note_speed: 1.0,
@@ -186,10 +190,16 @@ impl Settings {
         data_dir().join("settings.json")
     }
     pub fn load() -> Settings {
-        std::fs::read_to_string(Self::path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        let mut s: Settings = std::fs::read_to_string(Self::path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        if !s.fader_volumes {
+            // Same loudness as before: the old linear gains become fader positions.
+            s.master_volume = crate::audio::fader_pos(s.master_volume);
+            s.music_volume = crate::audio::fader_pos(s.music_volume);
+            s.sfx_volume = crate::audio::fader_pos(s.sfx_volume);
+            s.fader_volumes = true;
+            s.save();
+        }
+        s
     }
     pub fn save(&self) {
         if let Ok(s) = serde_json::to_string_pretty(self) {

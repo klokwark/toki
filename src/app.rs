@@ -77,11 +77,13 @@ pub struct Beat {
 pub struct MenuMusic {
     pub song_id: Option<String>,
     /// Preview we want playing as soon as its clip is decoded.
-    pending: Option<String>,
+    pub pending: Option<String>,
     loading: Vec<(String, Receiver<Result<Preview, String>>)>,
     previews: Vec<Arc<Preview>>,
     /// Song time of music position 0 (clip previews start mid-song).
     pub time_base: f64,
+    /// The loop that plays, in song time (start, end): the top bar's progress runs through it.
+    pub span: (f64, f64),
     pub bpm: f64,
     pub offset: f64,
     pub analysis: Option<Arc<Analysis>>,
@@ -195,6 +197,7 @@ impl Ctx {
                 loading: Vec::new(),
                 previews: Vec::new(),
                 time_base: 0.0,
+                span: (0.0, 1.0),
                 bpm: 120.0,
                 offset: 0.0,
                 analysis: None,
@@ -496,6 +499,7 @@ impl Ctx {
         let end = (start + m.preview_length.max(6.0)).min(dur);
         self.audio.play_music(s.buffer.clone(), start, MusicOpts { volume: 1.0, fade_in: 0.5, loop_region: Some((start, end)), rate: 1.0, seamless: false });
         self.music.time_base = 0.0;
+        self.music.span = (start, end);
         self.music.analysis = Some(s.analysis.clone());
         self.after_start(entry);
     }
@@ -505,15 +509,19 @@ impl Ctx {
         let len = if p.seamless { p.buffer.duration() } else { p.buffer.duration().min(entry.meta.preview_length.max(6.0)) };
         self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.4, loop_region: Some((0.0, len)), rate: 1.0, seamless: p.seamless });
         self.music.time_base = p.start;
+        self.music.span = (p.start, p.start + len);
         // Analysis of the clip is in clip time: shift via time_base when sampling.
         self.music.analysis = Some(p.analysis.clone());
         self.after_start(entry);
     }
 
-    /// Boot music: play a clip from the song's very start, no loop.
+    /// Boot music: a clip from the song's very start, looping (into the menus too: the menu
+    /// music never runs on into the rest of the song or on to another one).
     pub fn start_intro_music(&mut self, entry: &SongEntry, p: Arc<Preview>) {
-        self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.05, loop_region: None, rate: 1.0, seamless: false });
+        let len = p.buffer.duration();
+        self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.05, loop_region: Some((0.0, len)), rate: 1.0, seamless: p.seamless });
         self.music.time_base = p.start;
+        self.music.span = (p.start, p.start + len);
         self.music.analysis = Some(p.analysis.clone());
         self.after_start(entry);
     }
@@ -532,7 +540,8 @@ impl Ctx {
     /// Menus call this every frame: if the music died (game quit, fail slowdown,
     /// finished track) restart the preview of the current/last song.
     pub fn keep_music_alive(&mut self, fallback: Option<&SongEntry>) {
-        if self.music.pending.is_some() || self.transition.active {
+        // Paused on purpose (the top bar): it stays paused.
+        if self.music.pending.is_some() || self.transition.active || self.shell.music_paused {
             return;
         }
         let st = self.audio.status();

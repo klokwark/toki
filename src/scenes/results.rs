@@ -145,6 +145,12 @@ impl Results {
 
     fn build(ctx: &mut Ctx, d: ResultData, may_upload: bool) -> Results {
         let e = d.entry.clone();
+        // The song's loop (its prepared loop.ogg, else the preview stretch) plays under the
+        // results, looping; the song itself doesn't run on.
+        if ctx.music.song_id.as_deref() != Some(e.id.as_str()) || !e.has_loop() {
+            ctx.music.song_id = None;
+            ctx.music.pending = None;
+        }
         ctx.preview(&e);
         let (upload, upload_job) = Self::start_upload(ctx, &d, may_upload);
         let share = crate::share::Share::new(ctx);

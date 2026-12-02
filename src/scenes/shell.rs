@@ -232,9 +232,9 @@ pub fn topbar(ctx: &mut Ctx, vis: f32, section: &str) -> Option<Bar> {
         draw::text_t(g, F::UiBold, &t, tx, mid.y + 25.0, 18.0, 0.08, alpha(TEXT, a1), Align::Left);
         let ar = draw::fit(g, F::Ui, &ctx.music.artist, 15.0, 0.02, max_w);
         draw::text_t(g, F::Ui, &ar, tx, mid.y + 46.0, 15.0, 0.02, alpha(TEXT_DIM, a1), Align::Left);
-        // Progress through the loop, on the beat grid of the menu music.
-        let beat = ctx.beat();
-        let p = ((beat.pos / 32.0).rem_euclid(1.0)) as f32;
+        // Where the loop is now (the music's own clock, so it wraps when the loop does).
+        let (s0, s1) = ctx.music.span;
+        let p = ctx.audio.music_time().map(|t| (((t + ctx.music.time_base) - s0) / (s1 - s0).max(0.1)).clamp(0.0, 1.0) as f32).unwrap_or(0.0);
         let (px0, px1, py) = (tx, ctl_x - 18.0, mid.y + h - 9.0);
         draw_rectangle(px0, py, px1 - px0, 3.0, alpha(WHITE, 0.1 * a1));
         draw_rectangle(px0, py, (px1 - px0) * p, 3.0, alpha(acc, a1));
@@ -350,6 +350,9 @@ pub fn skip_song(ctx: &mut Ctx, dir: i32) {
     let cur = ctx.music.song_id.as_ref().and_then(|id| ctx.lib.songs.iter().position(|e| &e.id == id)).unwrap_or(0);
     let i = (cur as i32 + dir).rem_euclid(n as i32) as usize;
     let e = ctx.lib.songs[i].clone();
+    // Skipping plays the next one (a paused player starts again).
+    ctx.shell.music_paused = false;
+    ctx.audio.pause_music(false);
     ctx.preview(&e);
 }
 

@@ -459,8 +459,9 @@ impl Audio {
         self.send(Cmd::CancelSfx(id));
     }
 
+    /// Slider positions (0..1) in; the gains follow the fader curve (`fader`).
     pub fn set_volumes(&self, master: f32, music: f32, sfx: f32) {
-        self.send(Cmd::Volumes { master, music, sfx });
+        self.send(Cmd::Volumes { master: fader(master), music: fader(music), sfx: fader(sfx) });
     }
 
     fn fake_time(&self) -> f64 {
@@ -1540,5 +1541,43 @@ mod limiter_tests {
             peak = peak.max(l.abs());
         }
         assert!(peak <= 0.931, "peak {peak}");
+    }
+}
+
+/// Range of a volume fader: the bottom of the slider is this far down (dB) before it fades to
+/// silence.
+const FADER_DB: f32 = 48.0;
+
+/// A volume slider position (0..1) as a gain: logarithmic (equal steps sound like equal
+/// steps), -48 dB near the bottom, fading to silence in the last 5 %.
+pub fn fader(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if v <= 0.0 {
+        return 0.0;
+    }
+    10f32.powf((v - 1.0) * FADER_DB / 20.0) * (v / 0.05).min(1.0)
+}
+
+/// The slider position for a gain (the inverse of `fader`, for converting old settings).
+pub fn fader_pos(gain: f32) -> f32 {
+    if gain <= 0.0 {
+        return 0.0;
+    }
+    (1.0 + 20.0 * gain.min(1.0).log10() / FADER_DB).clamp(0.05, 1.0)
+}
+
+#[cfg(test)]
+mod fader_tests {
+    use super::*;
+
+    #[test]
+    fn faders_are_logarithmic_and_round_trip() {
+        assert_eq!(fader(0.0), 0.0);
+        assert!((fader(1.0) - 1.0).abs() < 1e-6);
+        // Half way is about -24 dB, not half the gain.
+        assert!((fader(0.5) - 0.063).abs() < 0.005);
+        for g in [0.6f32, 0.8, 0.85, 0.3] {
+            assert!((fader(fader_pos(g)) - g).abs() < 1e-3, "{g}");
+        }
     }
 }
