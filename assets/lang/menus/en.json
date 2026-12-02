@@ -663,5 +663,8 @@
   "menus.title.hi": "HI, @{name}",
   "menus.title.best": "BEST",
   "menus.results.accuracy": "ACCURACY",
-  "menus.results.performance": "PERFORMANCE"
+  "menus.results.performance": "PERFORMANCE",
+  "menus.game.perfect_section": "PERFECT SECTION",
+  "menus.select.hint_random": "RANDOM",
+  "menus.results.up_next": "UP NEXT"
 }

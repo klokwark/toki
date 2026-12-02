@@ -52,6 +52,10 @@ pub struct Results {
     judge_ticks: u8,
     /// The worldwide rank's sting has played.
     rank_sfx: bool,
+    /// UP NEXT: the song ENTER plays from here (same difficulty), decoding in the background.
+    up_next: Option<crate::song::SongEntry>,
+    next_load: Option<crate::song::LoadHandle>,
+    up_next_go: bool,
 }
 
 /// Only runs where something was judged are saved or sent (an empty run is not a clear).
@@ -139,7 +143,9 @@ impl Results {
         let (upload, upload_job) = Self::start_upload(ctx, &d, may_upload);
         let share = crate::share::Share::new(ctx);
         let curve = performance_curve(&d.timeline);
-        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0, share, left: false, curve, judge_ticks: 0, rank_sfx: false }
+        let up_next = pick_next(ctx, &d);
+        let next_load = up_next.as_ref().filter(|e| ctx.cached(&e.id).is_none()).map(crate::song::load_async);
+        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0, share, left: false, curve, judge_ticks: 0, rank_sfx: false, up_next, next_load, up_next_go: false }
     }
 
     /// AUTO and NO FAIL runs are never uploaded (MIRROR is fine); failed runs are, unranked.
@@ -295,8 +301,26 @@ impl Scene for Results {
             ctx.fx.ring(c, 80.0, 560.0, 0.8, WHITE, 8.0);
             ctx.fx.shake(0.3);
         }
+        if let Some(h) = &mut self.next_load {
+            if let Some(r) = h.poll().cloned() {
+                if let Ok(song) = r {
+                    ctx.put_cache(song);
+                }
+                self.next_load = None;
+            }
+        }
         if self.left {
             return None;
+        }
+        // UP NEXT: ENTER (or a click on its card) plays it straight away.
+        let enter = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter);
+        if (enter || std::mem::take(&mut self.up_next_go)) && self.t >= STAMP_T {
+            if let Some(e) = self.up_next.clone() {
+                if let Some(next) = self.play_next(ctx, e) {
+                    self.left = true;
+                    return Some(next);
+                }
+            }
         }
         if (is_key_pressed(KeyCode::R) || self.retry) && !self.d.tutorial && super::game::claim_end(&mut self.left) {
             self.retry = false;
@@ -590,6 +614,7 @@ impl Scene for Results {
             }
         }
 
+        self.draw_up_next(ctx);
         // ---- buttons
         if ui::next_button(&mut ctx.ui, &ctx.gfx, t!("menus.results.next"), acc) {
             self.next_clicked = true;
@@ -871,4 +896,67 @@ fn plate(r: Rect, k: f32, line: Color) {
     draw::poly(&pts.map(|p| p + vec2(5.0, 10.0)), alpha(BLACK, 0.28 * k));
     draw::poly(&pts, alpha(super::shell::PLATE, super::shell::PLATE.a * k));
     draw::poly(&[vec2(r.x + 8.0, r.y + r.h + 4.0), vec2(r.x + r.w * 0.7, r.y + r.h + 4.0), vec2(r.x + r.w * 0.7 - 2.0, r.y + r.h + 8.0), vec2(r.x + 6.0, r.y + r.h + 8.0)], alpha(line, k));
+}
+
+/// The song UP NEXT offers after `d`: an official song with this difficulty, one not played
+/// on it yet if there is any, the closest in tempo.
+fn pick_next(ctx: &Ctx, d: &ResultData) -> Option<crate::song::SongEntry> {
+    if d.tutorial {
+        return None;
+    }
+    let di = d.diff.index();
+    let cands: Vec<&crate::song::SongEntry> = ctx.lib.songs.iter().filter(|e| e.id != d.entry.id && !e.player && e.charts.get(di).is_some_and(|c| c.is_some())).collect();
+    let played = |e: &crate::song::SongEntry| {
+        let pre = format!("{}|{}|", e.id, di);
+        ctx.scores.records.keys().any(|k| k.starts_with(&pre))
+    };
+    let fresh: Vec<&crate::song::SongEntry> = cands.iter().copied().filter(|e| !played(e)).collect();
+    let pool = if fresh.is_empty() { cands } else { fresh };
+    let bpm = d.entry.meta.bpm;
+    pool.into_iter().min_by(|a, b| (a.meta.bpm - bpm).abs().partial_cmp(&(b.meta.bpm - bpm).abs()).unwrap_or(std::cmp::Ordering::Equal)).cloned()
+}
+
+impl Results {
+    /// Start the UP NEXT song: at once when it's decoded, else through the loading card.
+    fn play_next(&mut self, ctx: &mut Ctx, e: crate::song::SongEntry) -> Option<Box<dyn Scene>> {
+        let d = self.d.diff;
+        ctx.stop_preview(0.2);
+        ctx.settings.last_song = Some(e.id.clone());
+        ctx.settings.last_difficulty = d.index();
+        ctx.settings.save();
+        if let (Some(song), Some(chart)) = (ctx.cached(&e.id), e.load_chart(d)) {
+            ctx.audio.set_lowpass(900.0, 0.4);
+            return Some(Box::new(Game::new(ctx, Launch { entry: e, diff: d, chart, song, mods: self.d.mods, start_at: 0.0, return_to: None, tutorial: false })));
+        }
+        ctx.start_loading_music();
+        super::game::LoadThenPlay::song(ctx, &e, d).map(|l| Box::new(l) as Box<dyn Scene>)
+    }
+
+    /// The UP NEXT card, bottom left (click = play).
+    fn draw_up_next(&mut self, ctx: &mut Ctx) {
+        let Some(e) = self.up_next.clone() else { return };
+        let k = clamp01((self.t - STAMP_T - 0.3) / 0.4);
+        if k <= 0.0 {
+            return;
+        }
+        let cover = ctx.cover(&e);
+        let g = &ctx.gfx;
+        let r = Rect::new(90.0 - (1.0 - ease_out_cubic(k)) * 60.0, g.vh - 140.0, 560.0, 64.0);
+        let over = r.contains(ctx.ui.mouse);
+        let pts = super::shell::slant(r, 14.0);
+        draw::poly(&pts, alpha(super::shell::PLATE, super::shell::PLATE.a * k));
+        draw::outline(&pts, 1.5, alpha(e.accent(), (if over { 0.9 } else { 0.45 }) * k), true);
+        if let Some(c) = &cover {
+            draw_texture_ex(c, r.x + 16.0, r.y + 8.0, alpha(WHITE, k), DrawTextureParams { dest_size: Some(vec2(48.0, 48.0)), ..Default::default() });
+        }
+        let ready = ctx.cached(&e.id).is_some();
+        draw::text_t(g, F::UiBold, t!("menus.results.up_next"), r.x + 78.0, r.y + 18.0, 12.0, 0.4, alpha(if ready { e.accent() } else { TEXT_DIM }, k), Align::Left);
+        let title = draw::fit(g, F::UiBold, &format!("{} — {}", e.meta.title, e.meta.artist), 20.0, 0.02, r.w - 170.0);
+        draw::text_t(g, F::UiBold, &title, r.x + 78.0, r.y + 42.0, 20.0, 0.02, alpha(WHITE, k), Align::Left);
+        draw::keycap(g, r.x + r.w - 56.0, r.y + 32.0, "ENTER", 13.0, alpha(WHITE, 0.8 * k));
+        if over && ctx.ui.pressed && !ctx.ui.consumed {
+            ctx.ui.consumed = true;
+            self.up_next_go = true;
+        }
+    }
 }

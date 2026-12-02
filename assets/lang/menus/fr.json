@@ -663,5 +663,8 @@
   "menus.title.hi": "SALUT, @{name}",
   "menus.title.best": "RECORD",
   "menus.results.accuracy": "PRÉCISION",
-  "menus.results.performance": "PERFORMANCE"
+  "menus.results.performance": "PERFORMANCE",
+  "menus.game.perfect_section": "SECTION PARFAITE",
+  "menus.select.hint_random": "ALÉATOIRE",
+  "menus.results.up_next": "ENSUITE"
 }

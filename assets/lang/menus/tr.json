@@ -663,5 +663,8 @@
   "menus.title.hi": "SELAM, @{name}",
   "menus.title.best": "REKOR",
   "menus.results.accuracy": "İSABET",
-  "menus.results.performance": "PERFORMANS"
+  "menus.results.performance": "PERFORMANS",
+  "menus.game.perfect_section": "KUSURSUZ BÖLÜM",
+  "menus.select.hint_random": "RASTGELE",
+  "menus.results.up_next": "SIRADAKİ"
 }

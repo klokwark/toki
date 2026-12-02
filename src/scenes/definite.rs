@@ -1340,6 +1340,14 @@ impl DefLayer {
         self.note_ts.get(i).map(|t| *t > b).unwrap_or(true)
     }
 
+    /// PERFECT SECTION: the blade flares white and the cut bleeds a fountain of drops.
+    pub fn on_perfect_section(&mut self) {
+        self.hit = 1.0;
+        self.flash = self.flash.max(0.35);
+        self.aberr = self.aberr.max(0.4);
+        self.spray(160, 1.5);
+    }
+
     /// A catch: the blade's edges flare and the cut throws a few drops.
     pub fn on_hit(&mut self, x: f32, strength: f32) {
         self.hit = self.hit.max(strength);

@@ -1060,6 +1060,15 @@ impl Viz {
         }
     }
 
+    /// A PERFECT SECTION just ended: the world can celebrate its own way.
+    pub fn on_perfect_section(&mut self) {
+        match self {
+            Viz::Def(v) => v.on_perfect_section(),
+            Viz::Split(v) => v.on_hit(0.0, 1.0),
+            _ => {}
+        }
+    }
+
     /// A catch (strength 0..1, court x): the world reacts.
     pub fn on_hit(&mut self, x: f32, strength: f32) {
         match self {

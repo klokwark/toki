@@ -15,7 +15,6 @@
 use crate::gfx::draw::{self, Align, F};
 use crate::gfx::Gfx;
 use crate::song::SongEntry;
-use crate::util::*;
 use macroquad::prelude::*;
 use sha2::{Digest, Sha256};
 use wasmi::{Caller, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, TypedFunc};

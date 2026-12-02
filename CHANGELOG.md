@@ -3,6 +3,19 @@
 Every version up to 1.0 is codename **Zarya** (заря, "dawn"). The release version, **1.0, is
 codename Aioli**, after Jannik's horse.
 
+## 0.4.4 "Zarya"
+
+- **Straight into the level:** PLAY no longer shows a loading card when the song is ready.
+  The menu warps into the level, the preview keeps playing muffled, and the start prompt is a
+  slim strip at the bottom with the song's world live behind it.
+- **PERFECT SECTION:** finish a build, drop or groove (16+ notes) with nothing below PERFECT
+  and the world slows down and pales for a moment (the song and the balls don't), with a
+  stamp, a sound and a small camera swing when no ball is coming; Definite's blade flares.
+- **Up next:** the results suggest the next song (one you haven't played on this difficulty,
+  close in tempo), already loaded in the background: ENTER plays it.
+- **R** restarts right away from the pause menu and the fail screen.
+- **F2** in song select picks a random song from the list.
+
 ## 0.4.3 "Zarya"
 
 - **Level scripts:** a `.toki` level can carry Rust, compiled to WebAssembly, that draws its

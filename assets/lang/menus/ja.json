@@ -654,5 +654,8 @@
   "menus.title.hi": "こんにちは、@{name}",
   "menus.title.best": "ベスト",
   "menus.results.accuracy": "精度",
-  "menus.results.performance": "パフォーマンス"
+  "menus.results.performance": "パフォーマンス",
+  "menus.game.perfect_section": "パーフェクトセクション",
+  "menus.select.hint_random": "ランダム",
+  "menus.results.up_next": "次の曲"
 }

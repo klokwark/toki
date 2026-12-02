@@ -681,5 +681,8 @@
   "menus.title.hi": "ПРИВЕТ, @{name}",
   "menus.title.best": "РЕКОРД",
   "menus.results.accuracy": "ТОЧНОСТЬ",
-  "menus.results.performance": "ПРОГРЕСС"
+  "menus.results.performance": "ПРОГРЕСС",
+  "menus.game.perfect_section": "ИДЕАЛЬНАЯ ЧАСТЬ",
+  "menus.select.hint_random": "СЛУЧАЙНО",
+  "menus.results.up_next": "ДАЛЕЕ"
 }

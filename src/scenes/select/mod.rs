@@ -651,12 +651,15 @@ impl Select {
         ctx.settings.last_song = Some(e.id.clone());
         ctx.settings.last_difficulty = self.diff;
         ctx.settings.save();
-        // The loading loop plays through loading and the READY card; it's low-passed away
-        // when the player starts the song.
-        ctx.start_loading_music();
+        // Ready to play: the preview keeps going, muffled, behind the start prompt (no loading
+        // music, no loading screen); it sinks away when the song starts.
         if let Some(s) = ctx.cached(&e.id) {
+            ctx.audio.set_lowpass(900.0, 0.4);
+            ctx.audio.set_music_gain(0.75, 0.4);
             return self.launch(ctx, &e, d, s);
         }
+        // Still decoding: the loading loop bridges the wait.
+        ctx.start_loading_music();
         self.loading = Some((load_async(&e), e, self.diff));
         ctx.play(Sfx::Start);
         None
@@ -924,6 +927,17 @@ impl Select {
                 if down && self.sel + 1 < n {
                     self.sel += 1;
                     moved = true;
+                }
+                // F2: a random song from what the list shows (filters and tab included).
+                if is_key_pressed(KeyCode::F2) && n > 1 {
+                    let mut r = crate::util::Rng::new((ctx.time * 1000.0) as u64 ^ 0x9e37);
+                    let mut i = r.index(n);
+                    if i == self.sel {
+                        i = (i + 1) % n;
+                    }
+                    self.sel = i;
+                    moved = true;
+                    ctx.play(Sfx::UiSelect);
                 }
                 if up && self.sel > 0 {
                     self.sel -= 1;
@@ -2287,6 +2301,7 @@ impl Select {
                 ("O", t!("menus.select.hint_sort")),
                 ("G M", t!("menus.select.hint_filter")),
                 ("/", t!("menus.select.hint_search")),
+                ("F2", t!("menus.select.hint_random")),
                 ("F", t!("menus.select.hint_favorite")),
                 ("P", t!("menus.select.hint_add_to")),
             ];

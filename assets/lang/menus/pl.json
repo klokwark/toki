@@ -681,5 +681,8 @@
   "menus.title.hi": "CZEŚĆ, @{name}",
   "menus.title.best": "REKORD",
   "menus.results.accuracy": "CELNOŚĆ",
-  "menus.results.performance": "PRZEBIEG"
+  "menus.results.performance": "PRZEBIEG",
+  "menus.game.perfect_section": "PERFEKCYJNY FRAGMENT",
+  "menus.select.hint_random": "LOSOWO",
+  "menus.results.up_next": "NASTĘPNIE"
 }

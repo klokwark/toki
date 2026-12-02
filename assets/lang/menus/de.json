@@ -663,5 +663,8 @@
   "menus.title.hi": "HALLO, @{name}",
   "menus.title.best": "REKORD",
   "menus.results.accuracy": "GENAUIGKEIT",
-  "menus.results.performance": "VERLAUF"
+  "menus.results.performance": "VERLAUF",
+  "menus.game.perfect_section": "PERFEKTER ABSCHNITT",
+  "menus.select.hint_random": "ZUFALL",
+  "menus.results.up_next": "ALS NÄCHSTES"
 }

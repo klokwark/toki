@@ -100,6 +100,8 @@ pub struct Transition {
     quiet: bool,
     /// Between menus: the screens slide (1 = deeper, -1 = back) instead of the wipe.
     slide: f32,
+    /// From a menu into a song: a quick warp toward the world instead of the wipe.
+    fly: bool,
 }
 
 impl Transition {
@@ -129,6 +131,8 @@ pub struct Ctx {
     pub music: MenuMusic,
     pub quit: bool,
     pub transition: Transition,
+    /// Time scale for the effects this frame (set by the scene, reset every frame).
+    pub fx_scale: f32,
     /// The menus' shared frame (scenes/shell.rs).
     pub shell: crate::scenes::shell::Shell,
     /// The menus' live level backdrop (scenes/world.rs).
@@ -196,7 +200,8 @@ impl Ctx {
                 artist: String::new(),
             },
             quit: false,
-            transition: Transition { t: 0.0, active: false, pending: None, swapped: false, color: IRIS, quiet: false, slide: 0.0 },
+            fx_scale: 1.0,
+            transition: Transition { t: 0.0, active: false, pending: None, swapped: false, color: IRIS, quiet: false, slide: 0.0, fly: false },
             shell: Default::default(),
             menu_world: None,
             fps_avg: 60.0,
@@ -328,7 +333,9 @@ impl Ctx {
         }
         let energy = self.beat().energy;
         self.stage.update(self.dt, energy);
-        self.fx.update(self.dt);
+        // A scene may slow the effects down for a frame (PERFECT SECTION); back to 1 after.
+        self.fx.update(self.dt * self.fx_scale);
+        self.fx_scale = 1.0;
         // Generate at most one cover per frame (before the scene camera is set).
         if let Some(id) = self.cover_queue.pop() {
             self.generate_cover(&id);
@@ -643,9 +650,13 @@ impl Ctx {
         // Home is always back up.
         let dir = if next.name() == "title" { -1.0 } else { dir };
         let slide = if menu { dir } else { 0.0 };
-        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: self.stage.accent, quiet: false, slide };
+        // Into a song: no wipe, the menu warps toward the level's world (the same world).
+        let fly = next.name() == "game";
+        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: self.stage.accent, quiet: false, slide, fly };
         if menu {
             self.play(Sfx::UiSwipe);
+        } else if fly {
+            self.sfx.play_ex(&self.audio, Sfx::WhooshQuick, 0.8, 0.0, 1.15);
         } else {
             self.play_v(Sfx::Glitch, 0.6);
         }
@@ -655,6 +666,8 @@ impl Ctx {
     fn slide_times(&self) -> (f32, f32) {
         if self.transition.slide != 0.0 {
             (0.15, 0.5)
+        } else if self.transition.fly {
+            (0.16, 0.5)
         } else {
             (0.32, 0.75)
         }
@@ -683,7 +696,7 @@ impl Ctx {
             return;
         }
         self.ui.focus = 0;
-        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: crate::scenes::studio::BG, quiet: true, slide: 0.0 };
+        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: crate::scenes::studio::BG, quiet: true, slide: 0.0, fly: false };
     }
 
     /// Advance the transition; returns the new scene at the midpoint.
@@ -718,6 +731,27 @@ impl Ctx {
             return;
         }
         let t = self.transition.t;
+        if self.transition.fly {
+            // Warp: streaks rush out from the middle while the screen dips, then the level is
+            // there (its own camera brings the court in).
+            let (w, h) = (g.vw, g.vh);
+            let cover = if t < 0.16 { ease_in_cubic(t / 0.16) } else { 1.0 - ease_out_cubic(((t - 0.16) / 0.34).min(1.0)) };
+            draw_rectangle(0.0, 0.0, w, h, alpha(BG0, 0.9 * cover));
+            let c = vec2(w / 2.0, h * 0.42);
+            let k = clamp01(t / 0.5);
+            g.additive(true);
+            for i in 0..48u64 {
+                let a = hash01(i, 5) * std::f32::consts::TAU;
+                let d = vec2(a.cos(), a.sin());
+                let r0 = (0.1 + 0.9 * ((hash01(i, 9) + k * 1.8) % 1.0)) * w * 0.7;
+                let len = 60.0 + 260.0 * k;
+                let p0 = c + d * r0;
+                let p1 = c + d * (r0 + len);
+                draw_line(p0.x, p0.y, p1.x, p1.y, 2.0 + 2.0 * hash01(i, 3), alpha(mix(WHITE, self.transition.color, 0.5), 0.5 * (1.0 - k)));
+            }
+            g.additive(false);
+            return;
+        }
         // Cover: 0..0.32, reveal: 0.38..0.75
         let cover = if t < 0.32 { ease_in_out_cubic(t / 0.32) } else { 1.0 - ease_in_out_cubic(((t - 0.38) / 0.37).max(0.0)) };
         if cover <= 0.0 {
@@ -744,7 +778,7 @@ impl Ctx {
     }
 
     pub fn glitch_amount(&self) -> f32 {
-        if !self.transition.active || self.transition.quiet || self.transition.slide != 0.0 {
+        if !self.transition.active || self.transition.quiet || self.transition.slide != 0.0 || self.transition.fly {
             return 0.0;
         }
         let t = self.transition.t;
