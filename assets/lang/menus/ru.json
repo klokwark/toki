@@ -684,5 +684,8 @@
   "menus.results.performance": "ПРОГРЕСС",
   "menus.game.perfect_section": "ИДЕАЛЬНАЯ ЧАСТЬ",
   "menus.select.hint_random": "СЛУЧАЙНО",
-  "menus.results.up_next": "ДАЛЕЕ"
+  "menus.results.up_next": "ДАЛЕЕ",
+  "menus.select.play_all": "ИГРАТЬ ВСЁ",
+  "menus.results.up_next_queue": "ДАЛЕЕ · {i} / {n}",
+  "menus.results.next_in": "ДАЛЕЕ ЧЕРЕЗ {s}"
 }

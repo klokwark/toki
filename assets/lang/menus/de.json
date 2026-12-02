@@ -666,5 +666,8 @@
   "menus.results.performance": "VERLAUF",
   "menus.game.perfect_section": "PERFEKTER ABSCHNITT",
   "menus.select.hint_random": "ZUFALL",
-  "menus.results.up_next": "ALS NÄCHSTES"
+  "menus.results.up_next": "ALS NÄCHSTES",
+  "menus.select.play_all": "ALLE SPIELEN",
+  "menus.results.up_next_queue": "ALS NÄCHSTES · {i} / {n}",
+  "menus.results.next_in": "WEITER IN {s}"
 }

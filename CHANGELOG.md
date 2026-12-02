@@ -15,6 +15,11 @@ codename Aioli**, after Jannik's horse.
   close in tempo), already loaded in the background: ENTER plays it.
 - **R** restarts right away from the pause menu and the fail screen.
 - **F2** in song select picks a random song from the list.
+- **PLAY ALL** (or Ctrl+Enter) in song select plays the list from the selected song on (a
+  playlist, a genre, a search…); the results show "UP NEXT · 4 / 7" and move on by themselves
+  after 8 seconds unless you touch anything.
+- **Each song remembers** the difficulty and modifiers (No Fail, Mirror, Practice) it was last
+  played with.
 
 ## 0.4.3 "Zarya"
 

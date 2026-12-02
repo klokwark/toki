@@ -666,5 +666,8 @@
   "menus.results.performance": "PERFORMANCE",
   "menus.game.perfect_section": "PERFECT SECTION",
   "menus.select.hint_random": "RANDOM",
-  "menus.results.up_next": "UP NEXT"
+  "menus.results.up_next": "UP NEXT",
+  "menus.select.play_all": "PLAY ALL",
+  "menus.results.up_next_queue": "UP NEXT · {i} / {n}",
+  "menus.results.next_in": "NEXT IN {s}"
 }

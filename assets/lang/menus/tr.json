@@ -666,5 +666,8 @@
   "menus.results.performance": "PERFORMANS",
   "menus.game.perfect_section": "KUSURSUZ BÖLÜM",
   "menus.select.hint_random": "RASTGELE",
-  "menus.results.up_next": "SIRADAKİ"
+  "menus.results.up_next": "SIRADAKİ",
+  "menus.select.play_all": "HEPSİNİ OYNA",
+  "menus.results.up_next_queue": "SIRADAKİ · {i} / {n}",
+  "menus.results.next_in": "{s} SN SONRA"
 }

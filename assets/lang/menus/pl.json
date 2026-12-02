@@ -684,5 +684,8 @@
   "menus.results.performance": "PRZEBIEG",
   "menus.game.perfect_section": "PERFEKCYJNY FRAGMENT",
   "menus.select.hint_random": "LOSOWO",
-  "menus.results.up_next": "NASTĘPNIE"
+  "menus.results.up_next": "NASTĘPNIE",
+  "menus.select.play_all": "GRAJ WSZYSTKO",
+  "menus.results.up_next_queue": "NASTĘPNIE · {i} / {n}",
+  "menus.results.next_in": "DALEJ ZA {s}"
 }

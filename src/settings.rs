@@ -29,6 +29,8 @@ pub struct Settings {
     pub background_dim: f32,
     pub last_song: Option<String>,
     pub last_difficulty: usize,
+    /// Per song: the difficulty and modifiers it was last played with (song select restores them).
+    pub song_prefs: HashMap<String, SongPref>,
     pub first_run: bool,
     /// Logo variant (0..3).
     pub logo: usize,
@@ -125,6 +127,7 @@ impl Default for Settings {
             background_dim: 0.0,
             last_song: None,
             last_difficulty: 1,
+            song_prefs: HashMap::new(),
             first_run: true,
             logo: 0,
             render_cap: 1080,
@@ -193,6 +196,17 @@ impl Settings {
             let _ = std::fs::write(Self::path(), s);
         }
     }
+}
+
+/// How a song was last played (song select restores it when the song is picked again).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Default, PartialEq)]
+#[serde(default)]
+pub struct SongPref {
+    pub diff: usize,
+    pub no_fail: bool,
+    pub mirror: bool,
+    /// Practice speed in percent (0 = off).
+    pub practice: u8,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]

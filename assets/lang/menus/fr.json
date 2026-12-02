@@ -666,5 +666,8 @@
   "menus.results.performance": "PERFORMANCE",
   "menus.game.perfect_section": "SECTION PARFAITE",
   "menus.select.hint_random": "ALÉATOIRE",
-  "menus.results.up_next": "ENSUITE"
+  "menus.results.up_next": "ENSUITE",
+  "menus.select.play_all": "TOUT JOUER",
+  "menus.results.up_next_queue": "ENSUITE · {i} / {n}",
+  "menus.results.next_in": "SUITE DANS {s}"
 }

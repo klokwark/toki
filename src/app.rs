@@ -133,6 +133,9 @@ pub struct Ctx {
     pub transition: Transition,
     /// Time scale for the effects this frame (set by the scene, reset every frame).
     pub fx_scale: f32,
+    /// PLAY ALL: the songs still to come (ids) and how many the list had.
+    pub play_queue: std::collections::VecDeque<String>,
+    pub queue_total: usize,
     /// The menus' shared frame (scenes/shell.rs).
     pub shell: crate::scenes::shell::Shell,
     /// The menus' live level backdrop (scenes/world.rs).
@@ -201,6 +204,8 @@ impl Ctx {
             },
             quit: false,
             fx_scale: 1.0,
+            play_queue: std::collections::VecDeque::new(),
+            queue_total: 0,
             transition: Transition { t: 0.0, active: false, pending: None, swapped: false, color: IRIS, quiet: false, slide: 0.0, fly: false },
             shell: Default::default(),
             menu_world: None,

@@ -95,6 +95,8 @@ struct Dialog {
 /// Clicks collected while drawing, handled at the start of the next update.
 #[derive(Clone, Debug, PartialEq)]
 enum Act {
+    /// PLAY ALL: this song and the rest of the list after it.
+    PlayAll,
     Tab(Tab),
     Sort,
     Pop(PopKind),
@@ -406,6 +408,7 @@ impl Select {
         if let Some(pos) = s.items.iter().position(|e| e.id == want) {
             s.sel = pos;
         }
+        s.apply_prefs(ctx);
         s.scroll = s.scroll_target();
         s
     }
@@ -613,6 +616,35 @@ impl Select {
         }
     }
 
+    /// The selected song's remembered difficulty and modifiers (from the last time it was
+    /// played), when it has them.
+    fn apply_prefs(&mut self, ctx: &Ctx) {
+        let Some(e) = self.current() else { return };
+        let Some(p) = ctx.settings.song_prefs.get(&e.id).copied() else { return };
+        if e.charts.get(p.diff).is_some_and(|c| c.is_some()) {
+            self.diff = p.diff;
+        }
+        self.mods.no_fail = p.no_fail;
+        self.mods.mirror = p.mirror;
+        self.mods.practice = p.practice;
+    }
+
+    /// PLAY ALL: play the selected song, then every song after it in the list (that has this
+    /// difficulty), the results moving on by themselves.
+    fn play_all(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
+        let d = self.diff;
+        let n = self.items.len();
+        let ok = |e: &SongEntry| !is_stand_in(e) && e.locked.is_none() && e.charts.get(d).is_some_and(|c| c.is_some());
+        let rest: Vec<String> = (1..n).map(|k| (self.sel + k) % n).filter_map(|i| self.items.get(i)).filter(|e| ok(e)).map(|e| e.id.clone()).collect();
+        ctx.play_queue = rest.into_iter().collect();
+        ctx.queue_total = ctx.play_queue.len() + 1;
+        let r = self.start(ctx);
+        if r.is_none() && self.loading.is_none() {
+            ctx.play_queue.clear();
+        }
+        r
+    }
+
     fn start(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         let e = self.current()?.clone();
         if let Some(l) = e.locked {
@@ -650,6 +682,8 @@ impl Select {
         }
         ctx.settings.last_song = Some(e.id.clone());
         ctx.settings.last_difficulty = self.diff;
+        let m = self.mods;
+        ctx.settings.song_prefs.insert(e.id.clone(), crate::settings::SongPref { diff: self.diff, no_fail: m.no_fail, mirror: m.mirror, practice: m.practice });
         ctx.settings.save();
         // Ready to play: the preview keeps going, muffled, behind the start prompt (no loading
         // music, no loading screen); it sinks away when the song starts.
@@ -985,6 +1019,7 @@ impl Select {
 
     fn on_moved(&mut self, ctx: &mut Ctx) {
         ctx.play(Sfx::UiScroll);
+        self.apply_prefs(ctx);
         // Off an ULTRA song: back to EXPERT.
         if self.diff > self.max_diff() {
             self.diff = self.max_diff();
@@ -1106,7 +1141,11 @@ impl Select {
                     }
                 },
                 Act::Fav => self.toggle_favorite(ctx),
-                Act::Play => return self.start(ctx),
+                Act::Play => {
+                    ctx.play_queue.clear();
+                    return self.start(ctx);
+                }
+                Act::PlayAll => return self.play_all(ctx),
                 Act::UltraGo => {
                     if self.ultra_warn.is_some_and(|t| t > 0.15) {
                         self.ultra_warn = None;
@@ -1470,7 +1509,19 @@ impl Scene for Select {
             ctx.ui.focus = 1;
         }
         let play_col = if self.current().is_some_and(|e| e.locked.is_some()) { LOCKED_BUTTON } else { acc };
-        if ui::next_button(&mut ctx.ui, &ctx.gfx, &play_label, play_col) && self.loading.is_none() {
+        // PLAY ALL: the list from here on, one after another (Ctrl+Enter).
+        let list = !(self.tab == Tab::Playlists && self.open_pl.is_none()) && self.items.len() > 1;
+        if list && !ctx.gfx.mobile_ui {
+            let g = &ctx.gfx;
+            let pw = draw::measure(g, F::Hero, &play_label, 30.0, 0.1) + 120.0;
+            let r = Rect::new(g.vw - 44.0 - pw - 230.0, g.vh - 90.0, 206.0, 52.0);
+            let all = ctx.ui.plate_chip(&ctx.gfx, "sel_play_all", r, t!("menus.select.play_all"), false, acc);
+            let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl) || is_key_down(KeyCode::LeftSuper) || is_key_down(KeyCode::RightSuper);
+            if (all || (enter_ok && ctrl && is_key_pressed(KeyCode::Enter))) && self.loading.is_none() {
+                self.acts.push(Act::PlayAll);
+            }
+        }
+        if ui::next_button(&mut ctx.ui, &ctx.gfx, &play_label, play_col) && self.loading.is_none() && !self.acts.iter().any(|a| matches!(a, Act::PlayAll)) {
             if self.tab == Tab::Playlists && self.open_pl.is_none() {
                 self.acts.push(Act::Tile(self.grid_sel));
             } else {
@@ -2313,7 +2364,9 @@ impl Select {
             v.push(("← →", t!("menus.select.hint_level")));
             v
         };
-        let play_w = 260.0;
+        // PLAY (and PLAY ALL left of it, when a list is showing) keep the bottom right.
+        let list = !(self.tab == Tab::Playlists && self.open_pl.is_none()) && self.items.len() > 1;
+        let play_w = 260.0 + if list && !g.mobile_ui { 250.0 } else { 0.0 };
         ui::hint_bar_fit(g, vw - play_w, vh - 40.0, vw - play_w - 60.0, &hints);
     }
 }

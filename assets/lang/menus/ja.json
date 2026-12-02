@@ -657,5 +657,8 @@
   "menus.results.performance": "パフォーマンス",
   "menus.game.perfect_section": "パーフェクトセクション",
   "menus.select.hint_random": "ランダム",
-  "menus.results.up_next": "次の曲"
+  "menus.results.up_next": "次の曲",
+  "menus.select.play_all": "すべてプレイ",
+  "menus.results.up_next_queue": "次の曲 · {i} / {n}",
+  "menus.results.next_in": "あと{s}秒"
 }

@@ -56,6 +56,8 @@ pub struct Results {
     up_next: Option<crate::song::SongEntry>,
     next_load: Option<crate::song::LoadHandle>,
     up_next_go: bool,
+    /// PLAY ALL: seconds until the next song starts by itself (None: waits for the player).
+    auto_next: Option<f32>,
 }
 
 /// Only runs where something was judged are saved or sent (an empty run is not a clear).
@@ -79,6 +81,10 @@ pub fn debug_results(ctx: &mut Ctx) -> Box<dyn Scene> {
             (i as f32 / 300.0, if r < 0.8 { Judge::Perfect } else if r < 0.93 { Judge::Great } else if r < 0.98 { Judge::Good } else { Judge::Miss })
         })
         .collect();
+    if qa.split(',').any(|f| f.trim() == "queue") {
+        ctx.play_queue = ctx.lib.songs.iter().filter(|s| s.id != id && !s.player).take(4).map(|s| s.id.clone()).collect();
+        ctx.queue_total = ctx.play_queue.len() + 3;
+    }
     let mut r = Results::build(
         ctx,
         ResultData {
@@ -143,9 +149,15 @@ impl Results {
         let (upload, upload_job) = Self::start_upload(ctx, &d, may_upload);
         let share = crate::share::Share::new(ctx);
         let curve = performance_curve(&d.timeline);
-        let up_next = pick_next(ctx, &d);
+        // PLAY ALL: the list's next song (moving on by itself); otherwise a suggestion.
+        while ctx.play_queue.front().is_some_and(|id| ctx.lib.find(id).is_none()) {
+            ctx.play_queue.pop_front();
+        }
+        let queued = ctx.play_queue.front().and_then(|id| ctx.lib.find(id)).cloned();
+        let auto_next = queued.as_ref().map(|_| 8.0f32);
+        let up_next = queued.or_else(|| pick_next(ctx, &d));
         let next_load = up_next.as_ref().filter(|e| ctx.cached(&e.id).is_none()).map(crate::song::load_async);
-        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0, share, left: false, curve, judge_ticks: 0, rank_sfx: false, up_next, next_load, up_next_go: false }
+        Results { d, upload, upload_job, upload_t: 0.0, t: 0.0, shown: 0.0, stamped: false, next_clicked: false, retry: false, sfx_step: 0, share, left: false, curve, judge_ticks: 0, rank_sfx: false, up_next, next_load, up_next_go: false, auto_next }
     }
 
     /// AUTO and NO FAIL runs are never uploaded (MIRROR is fine); failed runs are, unranked.
@@ -312,6 +324,18 @@ impl Scene for Results {
         if self.left {
             return None;
         }
+        // PLAY ALL: the next song starts by itself, unless the player does anything here.
+        if let Some(left) = &mut self.auto_next {
+            let touched = get_last_key_pressed().is_some_and(|k| k != KeyCode::Enter && k != KeyCode::KpEnter) || is_mouse_button_pressed(MouseButton::Left) || mouse_delta_position().length() > 0.002;
+            if touched && self.t > 0.5 {
+                self.auto_next = None;
+            } else if self.t > STAMP_T + 0.5 {
+                *left -= ctx.dt;
+                if *left <= 0.0 {
+                    self.up_next_go = true;
+                }
+            }
+        }
         // UP NEXT: ENTER (or a click on its card) plays it straight away.
         let enter = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter);
         if (enter || std::mem::take(&mut self.up_next_go)) && self.t >= STAMP_T {
@@ -352,6 +376,7 @@ impl Scene for Results {
                 return None;
             }
             self.left = true;
+            ctx.play_queue.clear();
             return Some(Box::new(super::select::Select::new(ctx)));
         }
         None
@@ -920,6 +945,11 @@ impl Results {
     /// Start the UP NEXT song: at once when it's decoded, else through the loading card.
     fn play_next(&mut self, ctx: &mut Ctx, e: crate::song::SongEntry) -> Option<Box<dyn Scene>> {
         let d = self.d.diff;
+        if ctx.play_queue.front() == Some(&e.id) {
+            ctx.play_queue.pop_front();
+        } else {
+            ctx.play_queue.clear();
+        }
         ctx.stop_preview(0.2);
         ctx.settings.last_song = Some(e.id.clone());
         ctx.settings.last_difficulty = d.index();
@@ -950,7 +980,20 @@ impl Results {
             draw_texture_ex(c, r.x + 16.0, r.y + 8.0, alpha(WHITE, k), DrawTextureParams { dest_size: Some(vec2(48.0, 48.0)), ..Default::default() });
         }
         let ready = ctx.cached(&e.id).is_some();
-        draw::text_t(g, F::UiBold, t!("menus.results.up_next"), r.x + 78.0, r.y + 18.0, 12.0, 0.4, alpha(if ready { e.accent() } else { TEXT_DIM }, k), Align::Left);
+        let queued = ctx.play_queue.front() == Some(&e.id);
+        let label = if queued {
+            let i = ctx.queue_total.saturating_sub(ctx.play_queue.len()) + 1;
+            t!("menus.results.up_next_queue", i = i, n = ctx.queue_total)
+        } else {
+            t!("menus.results.up_next").to_string()
+        };
+        draw::text_t(g, F::UiBold, &label, r.x + 78.0, r.y + 18.0, 12.0, 0.4, alpha(if ready { e.accent() } else { TEXT_DIM }, k), Align::Left);
+        if let Some(left) = self.auto_next {
+            let s = t!("menus.results.next_in", s = left.ceil().max(0.0) as u32);
+            draw::text_t(g, F::UiBold, &s, r.x + r.w - 96.0, r.y + 18.0, 11.0, 0.3, alpha(TEXT_DIM, k), Align::Right);
+            let f = clamp01(left / 8.0);
+            draw_rectangle(r.x + 12.0, r.y + r.h - 4.0, (r.w - 40.0) * f, 3.0, alpha(e.accent(), 0.9 * k));
+        }
         let title = draw::fit(g, F::UiBold, &format!("{} — {}", e.meta.title, e.meta.artist), 20.0, 0.02, r.w - 170.0);
         draw::text_t(g, F::UiBold, &title, r.x + 78.0, r.y + 42.0, 20.0, 0.02, alpha(WHITE, k), Align::Left);
         draw::keycap(g, r.x + r.w - 56.0, r.y + 32.0, "ENTER", 13.0, alpha(WHITE, 0.8 * k));

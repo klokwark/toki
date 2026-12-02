@@ -666,5 +666,8 @@
   "menus.results.performance": "RENDIMIENTO",
   "menus.game.perfect_section": "SECCIÓN PERFECTA",
   "menus.select.hint_random": "ALEATORIO",
-  "menus.results.up_next": "A CONTINUACIÓN"
+  "menus.results.up_next": "A CONTINUACIÓN",
+  "menus.select.play_all": "JUGAR TODO",
+  "menus.results.up_next_queue": "A CONTINUACIÓN · {i} / {n}",
+  "menus.results.next_in": "SIGUIENTE EN {s}"
 }
