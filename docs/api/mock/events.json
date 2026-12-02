@@ -1,0 +1,20 @@
+{
+  "events": [
+    {
+      "id": "marathon-1",
+      "kind": "marathon",
+      "title": "Marathon #1: Night Drive",
+      "description": "40 minutes of CC BY electronic, 90-second cuts, rewinds between them, getting harder and louder. Best 5 win.",
+      "state": "upcoming",
+      "startsAt": "2027-01-09T18:00:00Z",
+      "endsAt": "2027-01-11T18:00:00Z",
+      "durationSeconds": 2400,
+      "genre": "electronic",
+      "mood": "night",
+      "attempts": 3,
+      "winners": 5,
+      "cover": "/events/marathon-1.png",
+      "entrants": 0
+    }
+  ]
+}

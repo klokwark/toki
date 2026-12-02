@@ -757,6 +757,12 @@ fn world_only() -> bool {
     *W.get_or_init(|| std::env::var("TOKI_SHOT_WORLD").is_ok())
 }
 
+/// QA: TOKI_SHOT_CLEAN=1 hides the AUTO tag on the HUD (store / website screenshots).
+fn shot_clean() -> bool {
+    static C: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *C.get_or_init(|| std::env::var("TOKI_SHOT_CLEAN").is_ok())
+}
+
 /// QA: `--shot gamestudio <out.png>` takes the Studio's preview path: the game at
 /// TOKI_SHOT_START (TOKI_SHOT_SONG / TOKI_SHOT_DIFF as for `game`; TOKI_SHOT_PLAY=1 plays on from
 /// there) rendered with `studio_render` into a smaller viewport with a border, a circle on every
@@ -4407,7 +4413,7 @@ impl Scene for Game {
             draw::skew(Rect::new(148.0 + sl, 84.0, pw, 30.0), 8.0, self.diff.color());
             draw::text_t(g, F::HeroB, &label, 148.0 + sl + pw / 2.0 + 4.0, 99.0, 18.0, 0.04, BG0, Align::Center);
             let practice = (self.mods.practice > 0).then(|| if self.mods.practice == 100 { t!("menus.mods.practice").to_string() } else { t!("menus.mods.practice_pct", p = self.mods.practice) });
-            let mut mods: Vec<String> = [(self.mods.auto, t!("menus.mods.auto")), (self.mods.no_fail && practice.is_none(), t!("menus.mods.no_fail")), (self.mods.mirror, t!("menus.mods.mirror"))].iter().filter(|m| m.0).map(|m| m.1.to_string()).collect();
+            let mut mods: Vec<String> = [(self.mods.auto && !shot_clean(), t!("menus.mods.auto")), (self.mods.no_fail && practice.is_none(), t!("menus.mods.no_fail")), (self.mods.mirror, t!("menus.mods.mirror"))].iter().filter(|m| m.0).map(|m| m.1.to_string()).collect();
             if let Some(p) = practice {
                 mods.insert(0, p);
             }

@@ -1,0 +1,17 @@
+{
+  "updateAvailable": true,
+  "latest": {
+    "version": "0.4.4",
+    "tag": "v0.4.4",
+    "name": "Toki 0.4.4",
+    "notes": "Into the level without a loading card, PERFECT SECTION, up next, PLAY ALL…",
+    "prerelease": false,
+    "publishedAt": "2026-12-02T12:00:00Z"
+  },
+  "download": {
+    "url": "/api/downloads/releases/v0.4.4/Toki-0.4.4-windows.zip",
+    "name": "Toki-0.4.4-windows.zip",
+    "size": 0,
+    "sha256": ""
+  }
+}

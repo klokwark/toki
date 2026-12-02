@@ -1,0 +1,166 @@
+{
+  "player": {
+    "username": "vexa",
+    "displayName": "Vexa",
+    "image": "/avatars/vexa.png",
+    "bio": "ULTRA or nothing.",
+    "joinedAt": "2026-03-01T12:00:00Z",
+    "favoriteSong": {
+      "id": "77f3901b-0b60-58f6-8236-249f4f6a4a9d",
+      "slug": "nasko-definite",
+      "kind": "official",
+      "title": "Definite",
+      "artist": "Nasko",
+      "bpm": 150.0,
+      "durationMs": 218540,
+      "coverUrl": "/api/downloads/songs/nasko-definite/cover.png",
+      "difficulties": [
+        "easy",
+        "normal",
+        "hard",
+        "expert",
+        "ultra"
+      ],
+      "plays": 78,
+      "showcase": true,
+      "charter": null,
+      "download": {
+        "manifest": "/api/downloads/songs/manifest.json",
+        "folder": "nasko-definite",
+        "base": "/api/downloads/songs/nasko-definite/",
+        "files": [],
+        "package": "/api/downloads/songs/levels/nasko-definite.toki"
+      },
+      "genre": "electronic",
+      "moods": [
+        "epic",
+        "energetic"
+      ],
+      "createdAt": "2026-11-28T20:00:00Z",
+      "status": "approved",
+      "license": "CC-BY-3.0",
+      "ranked": true
+    },
+    "country": "DE",
+    "level": 18,
+    "xp": 33148,
+    "title": "DROP SURVIVOR",
+    "medals": {
+      "clear": 14,
+      "a": 14,
+      "s": 11,
+      "fc": 5,
+      "ap": 1
+    },
+    "stats": {
+      "globalRank": 5,
+      "totalScore": 9100937,
+      "sRanks": 11,
+      "fullCombos": 5,
+      "songsPlayed": 5,
+      "avgAccuracy": 97.18,
+      "allPerfects": 1,
+      "clears": 14,
+      "playTimeSeconds": 4638
+    },
+    "friendCount": 4,
+    "recentClears": [
+      {
+        "song": {
+          "id": "7a932b82-a2c2-5b1e-b4fc-c49ac5ee2506",
+          "slug": "juno-late-bus-home",
+          "title": "Late Bus Home",
+          "coverUrl": "/covers/juno-late-bus-home.png"
+        },
+        "difficulty": "expert",
+        "score": 796444,
+        "grade": "S",
+        "fullCombo": false,
+        "at": "2026-12-02T17:05:00Z"
+      },
+      {
+        "song": {
+          "id": "d0d70619-ca05-521b-b3fd-45318acbdbd2",
+          "slug": "nori-paper-comet",
+          "title": "Paper Comet",
+          "coverUrl": "/covers/nori-paper-comet.png"
+        },
+        "difficulty": "easy",
+        "score": 274660,
+        "grade": "S",
+        "fullCombo": true,
+        "at": "2026-12-01T22:40:00Z"
+      },
+      {
+        "song": {
+          "id": "04459106-abe4-547c-a47f-622bd97ac4db",
+          "slug": "pixl-neon-teeth",
+          "title": "Neon Teeth",
+          "coverUrl": "/covers/pixl-neon-teeth.png"
+        },
+        "difficulty": "easy",
+        "score": 244280,
+        "grade": "S",
+        "fullCombo": true,
+        "at": "2026-12-01T18:33:00Z"
+      },
+      {
+        "song": {
+          "id": "d0d70619-ca05-521b-b3fd-45318acbdbd2",
+          "slug": "nori-paper-comet",
+          "title": "Paper Comet",
+          "coverUrl": "/covers/nori-paper-comet.png"
+        },
+        "difficulty": "normal",
+        "score": 509562,
+        "grade": "S",
+        "fullCombo": false,
+        "at": "2026-12-01T18:03:00Z"
+      },
+      {
+        "song": {
+          "id": "77f3901b-0b60-58f6-8236-249f4f6a4a9d",
+          "slug": "nasko-definite",
+          "title": "Definite",
+          "coverUrl": "/api/downloads/songs/nasko-definite/cover.png"
+        },
+        "difficulty": "normal",
+        "score": 376262,
+        "grade": "S",
+        "fullCombo": false,
+        "at": "2026-12-01T10:40:00Z"
+      },
+      {
+        "song": {
+          "id": "77f3901b-0b60-58f6-8236-249f4f6a4a9d",
+          "slug": "nasko-definite",
+          "title": "Definite",
+          "coverUrl": "/api/downloads/songs/nasko-definite/cover.png"
+        },
+        "difficulty": "expert",
+        "score": 1150100,
+        "grade": "S",
+        "fullCombo": false,
+        "at": "2026-11-28T23:19:00Z"
+      }
+    ],
+    "maps": [],
+    "season": {
+      "user": {
+        "id": "290c1598-eea6-568c-9393-5dafb3f90228",
+        "username": "vexa",
+        "displayName": "Vexa",
+        "image": "/avatars/vexa.png"
+      },
+      "rating": 84353.98,
+      "division": "toki",
+      "played": 4,
+      "peakRating": 86884.6,
+      "rank": 5
+    }
+  },
+  "relationship": {
+    "state": "friends",
+    "friendshipId": "de928233-b556-573b-881a-677b70a97c54"
+  }
+}

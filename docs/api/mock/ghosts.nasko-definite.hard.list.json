@@ -1,0 +1,144 @@
+{
+  "ghosts": [
+    {
+      "user": {
+        "id": "ed7692bc-bfe1-5d86-a29c-4fc1758e6468",
+        "username": "nori",
+        "displayName": "nori",
+        "image": "/avatars/nori.png"
+      },
+      "rank": 1,
+      "score": 775331,
+      "accuracy": 96.5,
+      "mods": [
+        "hd"
+      ],
+      "friend": true,
+      "outdated": false
+    },
+    {
+      "user": {
+        "id": "290c1598-eea6-568c-9393-5dafb3f90228",
+        "username": "vexa",
+        "displayName": "Vexa",
+        "image": "/avatars/vexa.png"
+      },
+      "rank": 2,
+      "score": 745860,
+      "accuracy": 98.26,
+      "mods": [],
+      "friend": false,
+      "outdated": false
+    },
+    {
+      "user": {
+        "id": "e677316f-1a2c-5ce5-9c9f-f0ab7bf51ba0",
+        "username": "kaito",
+        "displayName": "Kaito",
+        "image": "/avatars/kaito.png"
+      },
+      "rank": 3,
+      "score": 744771,
+      "accuracy": 93.05,
+      "mods": [
+        "hd"
+      ],
+      "friend": true,
+      "outdated": false
+    },
+    {
+      "user": {
+        "id": "c59d2bb8-133e-539c-9d5a-597755a6c44e",
+        "username": "pixl",
+        "displayName": "PIXL",
+        "image": "/avatars/pixl.png"
+      },
+      "rank": 4,
+      "score": 731463,
+      "accuracy": 91.54,
+      "mods": [
+        "hd"
+      ],
+      "friend": false,
+      "outdated": false
+    },
+    {
+      "user": {
+        "id": "b2fc2ace-c41e-5b98-8b03-07d55177e023",
+        "username": "juno",
+        "displayName": "juno",
+        "image": "/avatars/juno.png"
+      },
+      "rank": 5,
+      "score": 703861,
+      "accuracy": 88.35,
+      "mods": [
+        "hd"
+      ],
+      "friend": false,
+      "outdated": false
+    },
+    {
+      "user": {
+        "id": "73807623-5df1-56d4-a9ee-94ec109faa16",
+        "username": "mira",
+        "displayName": "Mira",
+        "image": "/avatars/mira.png"
+      },
+      "rank": 6,
+      "score": 678435,
+      "accuracy": 90.17,
+      "mods": [],
+      "friend": false,
+      "outdated": false
+    },
+    {
+      "user": {
+        "id": "d243d299-c8d2-583d-aedf-34fc2ea2ceb4",
+        "username": "tide",
+        "displayName": "tide",
+        "image": "/avatars/tide.png"
+      },
+      "rank": 7,
+      "score": 635841,
+      "accuracy": 80.4,
+      "mods": [
+        "hd"
+      ],
+      "friend": true,
+      "outdated": false
+    },
+    {
+      "user": {
+        "id": "24898dc6-dea4-5cd0-8ed9-1df5626758c6",
+        "username": "ember",
+        "displayName": "Ember",
+        "image": "/avatars/ember.png"
+      },
+      "rank": 8,
+      "score": 614730,
+      "accuracy": 82.51,
+      "mods": [
+        "mr"
+      ],
+      "friend": false,
+      "outdated": false
+    },
+    {
+      "user": {
+        "id": "b2ad9ce0-7ff1-5a50-a72c-c11af7d5d842",
+        "username": "sora",
+        "displayName": "Sora",
+        "image": "/avatars/sora.png"
+      },
+      "rank": 9,
+      "score": 608685,
+      "accuracy": 81.72,
+      "mods": [
+        "mr"
+      ],
+      "friend": false,
+      "outdated": false
+    }
+  ]
+}

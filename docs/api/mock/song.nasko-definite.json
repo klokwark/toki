@@ -1,0 +1,49 @@
+{
+  "song": {
+    "id": "77f3901b-0b60-58f6-8236-249f4f6a4a9d",
+    "slug": "nasko-definite",
+    "kind": "official",
+    "title": "Definite",
+    "artist": "Nasko",
+    "bpm": 150.0,
+    "durationMs": 218540,
+    "coverUrl": "/api/downloads/songs/nasko-definite/cover.png",
+    "difficulties": [
+      "easy",
+      "normal",
+      "hard",
+      "expert",
+      "ultra"
+    ],
+    "plays": 78,
+    "showcase": true,
+    "charter": null,
+    "download": {
+      "manifest": "/api/downloads/songs/manifest.json",
+      "folder": "nasko-definite",
+      "base": "/api/downloads/songs/nasko-definite/",
+      "files": [],
+      "package": "/api/downloads/songs/levels/nasko-definite.toki"
+    },
+    "genre": "electronic",
+    "moods": [
+      "epic",
+      "energetic"
+    ],
+    "createdAt": "2026-11-28T20:00:00Z",
+    "status": "approved",
+    "license": "CC-BY-3.0",
+    "ranked": true
+  },
+  "credit": "Nasko - Definite, licensed under CC BY 3.0",
+  "source": "https://soundcloud.com/iamnasko/definite",
+  "license": "CC-BY-3.0",
+  "noteCounts": {
+    "easy": 166,
+    "normal": 341,
+    "hard": 545,
+    "expert": 727,
+    "ultra": 913
+  },
+  "previewUrl": "/api/downloads/songs/nasko-definite/preview.ogg"
+}

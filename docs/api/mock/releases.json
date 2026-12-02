@@ -1,0 +1,25 @@
+{
+  "releases": [
+    {
+      "version": "0.4.4",
+      "codename": null,
+      "publishedAt": "2026-12-02T12:00:00Z",
+      "notes": "See CHANGELOG.md, 0.4.4",
+      "assets": []
+    },
+    {
+      "version": "0.4.3",
+      "codename": null,
+      "publishedAt": "2026-12-01T20:00:00Z",
+      "notes": "See CHANGELOG.md, 0.4.3",
+      "assets": []
+    },
+    {
+      "version": "0.4.2",
+      "codename": null,
+      "publishedAt": "2026-11-27T19:00:00Z",
+      "notes": "See CHANGELOG.md, 0.4.2",
+      "assets": []
+    }
+  ]
+}

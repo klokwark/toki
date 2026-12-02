@@ -1,0 +1,85 @@
+{
+  "friends": [
+    {
+      "id": "de928233-b556-573b-881a-677b70a97c54",
+      "username": "nori",
+      "displayName": "nori",
+      "image": "/avatars/nori.png",
+      "online": false,
+      "lastPlayed": {
+        "at": "2026-12-01T23:58:00Z",
+        "song": {
+          "id": "0d232408-8817-543c-9700-8a2a6258448e",
+          "title": "Glass Hours",
+          "slug": "mira-glass-hours",
+          "coverUrl": "/covers/mira-glass-hours.png"
+        },
+        "score": 403000
+      }
+    },
+    {
+      "id": "8ab8733d-c91f-59bc-bae6-ef3bb32a31da",
+      "username": "kaito",
+      "displayName": "Kaito",
+      "image": "/avatars/kaito.png",
+      "online": true,
+      "lastPlayed": {
+        "at": "2026-12-02T12:44:00Z",
+        "song": {
+          "id": "7a932b82-a2c2-5b1e-b4fc-c49ac5ee2506",
+          "title": "Late Bus Home",
+          "slug": "juno-late-bus-home",
+          "coverUrl": "/covers/juno-late-bus-home.png"
+        },
+        "score": 330537
+      }
+    },
+    {
+      "id": "13e80548-4743-5f7a-bf14-469624d819d6",
+      "username": "lumen",
+      "displayName": "Lumen",
+      "image": "/avatars/lumen.png",
+      "online": false,
+      "lastPlayed": {
+        "at": "2026-12-01T23:56:00Z",
+        "song": {
+          "id": "77f3901b-0b60-58f6-8236-249f4f6a4a9d",
+          "title": "Definite",
+          "slug": "nasko-definite",
+          "coverUrl": "/api/downloads/songs/nasko-definite/cover.png"
+        },
+        "score": 359987
+      }
+    },
+    {
+      "id": "d128e3ed-1887-5395-ad3a-6d59ed3d68c7",
+      "username": "tide",
+      "displayName": "tide",
+      "image": "/avatars/tide.png",
+      "online": false,
+      "lastPlayed": {
+        "at": "2026-12-01T23:46:00Z",
+        "song": {
+          "id": "77f3901b-0b60-58f6-8236-249f4f6a4a9d",
+          "title": "Definite",
+          "slug": "nasko-definite",
+          "coverUrl": "/api/downloads/songs/nasko-definite/cover.png"
+        },
+        "score": 930930
+      }
+    }
+  ],
+  "incoming": [
+    {
+      "id": "8c65efdc-d5d0-5259-9ddd-6fe1ed4f4f3c",
+      "createdAt": "2026-12-01T21:00:00Z",
+      "from": {
+        "id": "24898dc6-dea4-5cd0-8ed9-1df5626758c6",
+        "username": "ember",
+        "displayName": "Ember",
+        "image": "/avatars/ember.png"
+      }
+    }
+  ],
+  "outgoing": []
+}
