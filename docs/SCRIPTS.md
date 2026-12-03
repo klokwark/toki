@@ -1,7 +1,7 @@
 # Level scripts (Rust in `.toki` levels)
 
 A level can carry a script: Rust compiled to WebAssembly (`script.wasm`) that draws the
-level's decorations. The game runs it **only if both Toki script keys signed it**
+level's decorations. The game runs it **only if both Euphonia script keys signed it**
 (`script.sig`). Unsigned, wrongly signed or changed scripts don't run: the level plays
 without its decorations.
 

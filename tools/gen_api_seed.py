@@ -16,13 +16,13 @@ players = [
   ('juno', 'juno', 'US', 'drop survivor'), ('pixl', 'PIXL', 'PL', ''),
   ('sora', 'Sora', 'TR', 'I play with a controller'), ('ember', 'Ember', 'GB', ''),
   ('lumen', 'Lumen', 'RU', 'full combo hunter'), ('tide', 'tide', 'ES', ''),
-  ('toki', 'Toki Team', None, 'Official account.'),
+  ('euphonia', 'Euphonia Team', None, 'Official account.'),
 ]
 users = []
 for i, (u, dn, c, bio) in enumerate(players):
     users.append(dict(id=U('user/' + u), username=u, displayName=dn, country=c, bio=bio,
                       image=f'/avatars/{u}.png', joinedAt=day(f'{(i % 9) + 3:02d}-{(i * 3) % 27 + 1:02d}', 12),
-                      role='admin' if u == 'toki' else 'player', xp=0, level=1))
+                      role='admin' if u == 'euphonia' else 'player', xp=0, level=1))
 byname = {u['username']: u for u in users}
 ref = lambda u: dict(id=u['id'], username=u['username'], displayName=u['displayName'], image=u['image'])
 
@@ -146,7 +146,7 @@ pls.append(dict(id=U('pl/nori/dnb'), kind='user', owner='nori', title='dnb only'
                 songs=['nori-paper-comet', 'pixl-neon-teeth']))
 sbyslug = {s['slug']: s for s in songs}
 def pl_json(p):
-    o = byname.get(p['owner']) if p['owner'] else byname['toki']
+    o = byname.get(p['owner']) if p['owner'] else byname['euphonia']
     return dict(id=p['id'], kind=p['kind'], title=p['title'], description=p['description'], songCount=len(p['songs']),
                 covers=[sbyslug[x]['coverUrl'] for x in p['songs'][:4]], isPublic=p['isPublic'], owner=ref(o),
                 url=f'/playlists/{p["id"]}', followers=R.randint(0, 40) if p['isPublic'] else 0)
@@ -222,7 +222,7 @@ attrs = {k: attributes(json.load(open(os.path.join(d, k + '.json')))['notes'], s
 W('song.nasko-definite.json', dict(song=song_json(songs[0]), credit=sj['credit'], source=sj['source'], license='CC-BY-3.0',
                                    noteCounts=counts, previewUrl='/api/downloads/songs/nasko-definite/preview.ogg',
                                    previewStart=sj.get('preview_start', 0),
-                                   summary='Definite by Nasko came to Toki on November 28, 2026 with its own hand-made world, licensed under CC BY 3.0.',
+                                   summary='Definite by Nasko came to Euphonia on November 28, 2026 with its own hand-made world, licensed under CC BY 3.0.',
                                    colors=dict(accent='#e38384', dark='#150809', light='#ffaea3'), attributes=attrs))
 b = board('nasko-definite', 'hard')
 W('leaderboard.nasko-definite.hard.json', dict(total=len(b), me=dict(rank=b[2]['rank'], score=b[2]['score']), entries=b))

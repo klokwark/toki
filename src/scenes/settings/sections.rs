@@ -561,7 +561,7 @@ impl SettingsScene {
             Some(why) => (t!("menus.settings.upd_disabled", why = why), TEXT_DIM),
             None => (status, scol),
         };
-        let version = format!("TOKI {}", crate::update::current_version());
+        let version = format!("EUPHONIA {}", crate::update::current_version());
         let busy = ctx.updater.busy();
         let available = matches!(ctx.updater.state, State::Available(_));
         let ver = it(Icon::Download, &version, &status.0, "version update check");

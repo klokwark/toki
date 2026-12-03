@@ -5,8 +5,8 @@
 //! marker anywhere, saved locally and uploaded like any other score.
 //!
 //! Because of that the console only opens on the dev's machine: a debug build, `TOKI_DEV=1`,
-//! or an empty file named `dev-console` in Toki's data folder
-//! (macOS `~/Library/Application Support/Toki/`, Windows `%APPDATA%\Toki\`).
+//! or an empty file named `dev-console` in the game's data folder
+//! (macOS `~/Library/Application Support/Euphonia/`, Windows `%APPDATA%\Euphonia\`).
 
 use crate::app::Ctx;
 use crate::gfx::draw::{self, Align, F};
@@ -54,7 +54,7 @@ impl DevConsole {
             d.open = !d.open;
             ctx.ui.focus = if d.open { crate::ui::id(INPUT) } else { 0 };
             if d.open && d.log.is_empty() {
-                d.say("Toki dev console — type `help`", TEXT_DIM);
+                d.say("Euphonia dev console — type `help`", TEXT_DIM);
             }
             return d.open;
         }

@@ -607,7 +607,7 @@ impl Studio {
             (None, Some(d)) => mcp::base64_decode(d).ok_or("data isn't valid base64")?,
             (None, None) => return Err("give a path or base64 data".into()),
         };
-        let img = image::load_from_memory(&bytes).map_err(|e| format!("not a picture Toki can read: {e}"))?;
+        let img = image::load_from_memory(&bytes).map_err(|e| format!("not a picture Euphonia can read: {e}"))?;
         std::fs::write(self.p.entry.dir.join(name), &bytes).map_err(|e| e.to_string())?;
         Ok(ToolResult::text(format!("{name} ({}×{}) is in the song folder: use it as an image layer's asset.", img.width(), img.height())))
     }
@@ -1007,8 +1007,8 @@ fn server_on(_: &Studio) -> bool {
 
 /// `claude mcp add` for Claude Code: the bridge is this very executable.
 fn code_command() -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "Toki".into());
-    format!("claude mcp add --scope user toki -- \"{exe}\" --mcp")
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "Euphonia".into());
+    format!("claude mcp add --scope user euphonia -- \"{exe}\" --mcp")
 }
 
 /// Claude Desktop's config file on this computer.
@@ -1022,7 +1022,8 @@ fn desktop_config() -> Option<std::path::PathBuf> {
     }
 }
 
-/// Adds (or updates) `mcpServers.toki` in Claude Desktop's config, keeping a backup.
+/// Adds (or updates) `mcpServers.euphonia` in Claude Desktop's config (and drops the `toki`
+/// entry from before the rename), keeping a backup.
 fn setup_desktop() -> Result<String, String> {
     let path = desktop_config().ok_or("can't find the config folder")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -1039,7 +1040,10 @@ fn setup_desktop() -> Result<String, String> {
     if !cfg["mcpServers"].is_object() {
         cfg["mcpServers"] = json!({});
     }
-    cfg["mcpServers"]["toki"] = json!({ "command": exe.display().to_string(), "args": ["--mcp"] });
+    if let Some(m) = cfg["mcpServers"].as_object_mut() {
+        m.remove("toki");
+    }
+    cfg["mcpServers"]["euphonia"] = json!({ "command": exe.display().to_string(), "args": ["--mcp"] });
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
@@ -1079,7 +1083,7 @@ pub(super) fn commands() -> Vec<Command> {
         .icon(Icon::Duplicate)
         .sep(),
         Command::new("claude_desktop", "Set up Claude Desktop", Menu::Claude, "", |s, _| match setup_desktop() {
-            Ok(p) => s.say(format!("Added Toki to {p}: restart Claude Desktop"), MINT),
+            Ok(p) => s.say(format!("Added Euphonia to {p}: restart Claude Desktop"), MINT),
             Err(e) => s.say(format!("Claude Desktop: {e}"), CORAL),
         })
         .icon(Icon::Export),
@@ -1118,7 +1122,7 @@ impl Studio {
         };
         let (state, col) = match mcp::running() {
             Some(p) => (format!("Server on 127.0.0.1:{p}  ·  edits {}", if mcp::edits_allowed() { "allowed" } else { "off" }), MINT),
-            None => ("Server off: Claude → MCP server turns it on (it comes back with Toki)".to_string(), AMBER),
+            None => ("Server off: Claude → MCP server turns it on (it comes back with Euphonia)".to_string(), AMBER),
         };
         line(&mut y, &state, col, F::UiSemi, 15.0);
         let who = mcp::client();
@@ -1128,7 +1132,7 @@ impl Studio {
         y += 6.0;
         line(&mut y, "CONNECT", acc, F::UiBold, 12.0);
         line(&mut y, "Claude Code: Claude → Copy the Claude Code setup command, paste it in a terminal once, then start claude and ask it to work on a level.", TEXT, F::Ui, 14.0);
-        line(&mut y, "Claude Desktop: Claude → Set up Claude Desktop, then restart Claude Desktop. Both start Toki's bridge (Toki --mcp), which finds this running game.", TEXT, F::Ui, 14.0);
+        line(&mut y, "Claude Desktop: Claude → Set up Claude Desktop, then restart Claude Desktop. Both start Euphonia's bridge (Euphonia --mcp), which finds this running game.", TEXT, F::Ui, 14.0);
         y += 6.0;
         line(&mut y, "ACTIVITY", acc, F::UiBold, 12.0);
         let log = mcp::log_lines();

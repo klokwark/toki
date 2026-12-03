@@ -151,7 +151,7 @@ pub fn topbar(ctx: &mut Ctx, vis: f32, section: &str) -> Option<Bar> {
     let g = &ctx.gfx;
     let sec = crate::i18n::upper(section);
     let sw = draw::measure(g, F::UiBold, &sec, 14.0, 0.3);
-    let left = Rect::new(40.0, BAR_Y + dy0, 26.0 + 34.0 + 16.0 + 92.0 + 26.0 + sw + 30.0, h);
+    let left = Rect::new(40.0, BAR_Y + dy0, 26.0 + 34.0 + 16.0 + crate::logo::BAR_WORD_W + 26.0 + sw + 30.0, h);
     island(left, a0);
     items.push((Bar::Home, Rect::new(left.x, left.y, 160.0, h)));
 
@@ -209,10 +209,8 @@ pub fn topbar(ctx: &mut Ctx, vis: f32, section: &str) -> Option<Bar> {
     let g = &ctx.gfx;
     let lc = vec2(left.x + 26.0 + 17.0, left.y + h / 2.0);
     let hh = hk(Bar::Home);
-    crate::logo::orb_ring(g, lc, 17.0 * (1.0 + 0.08 * hh), ctx.time * 0.2, a0);
-    circle(lc, 6.5, alpha(WHITE, a0));
-    draw::text_t(g, F::UiBold, "TOKI", lc.x + 30.0, lc.y, 25.0, 0.34, alpha(mix(TEXT, WHITE, hh), a0), Align::Left);
-    let sx = lc.x + 30.0 + 92.0 + 8.0;
+    crate::logo::bar_logo(g, lc, mix(TEXT, WHITE, hh), a0);
+    let sx = lc.x + 30.0 + crate::logo::BAR_WORD_W + 8.0;
     draw_line(sx, lc.y - 15.0, sx, lc.y + 15.0, 1.0, alpha(WHITE, 0.14 * a0));
     draw::text_t(g, F::UiBold, &sec, sx + 18.0, lc.y, 14.0, 0.3, alpha(TEXT_DIM, a0), Align::Left);
 
@@ -395,13 +393,6 @@ pub fn back_button(ctx: &mut Ctx, vis: f32) -> bool {
         return true;
     }
     false
-}
-
-/// A smooth filled circle (macroquad's own has only 20 sides).
-pub fn circle(c: Vec2, r: f32, col: Color) {
-    if r > 0.0 && col.a > 0.002 {
-        draw_poly(c.x, c.y, (r * 0.8).clamp(24.0, 96.0) as u8, r, 0.0, col);
-    }
 }
 
 /// A filled rounded rectangle.

@@ -677,7 +677,7 @@ pub fn record_game(ctx: &mut Ctx, song_id: &str, diff: usize) -> Box<dyn Scene> 
 }
 
 /// `toki --play <song folder | level.toki> [--diff 0-4] [--at seconds]`: straight into the
-/// level as a practice run (nothing saved or uploaded). The Toki Editor's "Play in Toki".
+/// level as a practice run (nothing saved or uploaded). The Toki Editor's "Play in Euphonia".
 pub fn play_direct(ctx: &mut Ctx, e: SongEntry, diff: Difficulty, at: f64) -> Box<dyn Scene> {
     let (buf, _) = e.decode_audio().unwrap_or_else(|err| panic!("--play: {err}"));
     let a = crate::analysis::analyze(&buf, &|_| {});
@@ -4899,7 +4899,8 @@ impl LoadThenPlay {
 /// anything newer shows as written.
 fn caption_words(title: &str, sub: &str) -> (String, String) {
     let (t, keys): (&str, &[(&str, &str)]) = match title {
-        "WELCOME TO TOKI" => (t!("menus.tut.welcome"), &[("Balls fly at you on the beat. Send every one of them back.", t!("menus.tut.welcome_sub")), ("Balls fly at you on the beat. Send every one back - this time with your controller.", t!("menus.tut.welcome_sub_pad"))]),
+        // Tutorial songs from before the rename say TOKI.
+        "WELCOME TO EUPHONIA" | "WELCOME TO TOKI" => (t!("menus.tut.welcome"), &[("Balls fly at you on the beat. Send every one of them back.", t!("menus.tut.welcome_sub")), ("Balls fly at you on the beat. Send every one back - this time with your controller.", t!("menus.tut.welcome_sub_pad"))]),
         "MOVE YOUR PADDLE" => (t!("menus.tut.move"), &[("Mouse - or the arrow keys / A and D. Hold SHIFT to dash.", t!("menus.tut.move_sub")), ("Left stick: the paddle follows it 1:1. All the way right = the right edge.", t!("menus.tut.move_sub_pad"))]),
         "FOLLOW THE LIGHT" => (t!("menus.tut.light"), &[("A pool of light marks where each ball lands. Line your paddle's ticks up with it.", t!("menus.tut.light_sub"))]),
         "HERE COMES THE DROP" => (t!("menus.tut.drop"), &[]),
@@ -4923,7 +4924,7 @@ fn caption_words(title: &str, sub: &str) -> (String, String) {
 pub fn pad_captions(caps: &mut [crate::chart::Caption]) {
     for c in caps.iter_mut() {
         let sub = match c.title.as_str() {
-            "WELCOME TO TOKI" => Some("Balls fly at you on the beat. Send every one back - this time with your controller."),
+            "WELCOME TO EUPHONIA" | "WELCOME TO TOKI" => Some("Balls fly at you on the beat. Send every one back - this time with your controller."),
             "MOVE YOUR PADDLE" => Some("Left stick: the paddle follows it 1:1. All the way right = the right edge."),
             "SMASH!" => Some("Pink balls: catch them AND press A the moment they land."),
             "TUTORIAL COMPLETE" => Some("You're ready. MENU pauses any song. Pick one and go."),

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Build dist/Toki.app — a universal (Apple Silicon + Intel) macOS app bundle.
+# Build dist/Euphonia.app — a universal (Apple Silicon + Intel) macOS app bundle.
+# (The executable inside stays `toki`, like the bundle id com.klokwark.toki: internal names that
+# keep updates, settings and file associations working across the rename.)
 #
 #   scripts/bundle_macos.sh                # universal build, no songs inside
 #   scripts/bundle_macos.sh --with-songs   # also copy ./songs into the app (private builds only!)
@@ -17,8 +19,8 @@ for a in "$@"; do
 done
 
 VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-APP=dist/Toki.app
-rm -rf "$APP" dist/toki
+APP=dist/Euphonia.app
+rm -rf "$APP" dist/Toki.app dist/toki
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 if [ "$NATIVE" = 1 ]; then
@@ -36,13 +38,13 @@ fi
 cp dist/toki "$APP/Contents/MacOS/toki"
 
 # Icon (.icns) from the 1024px master.
-ICONSET=dist/Toki.iconset
+ICONSET=dist/Euphonia.iconset
 rm -rf "$ICONSET" && mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
-  sips -z $s $s assets/icon/toki-1024.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
-  sips -z $((s*2)) $((s*2)) assets/icon/toki-1024.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+  sips -z $s $s assets/icon/euphonia-macos.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s*2)) $((s*2)) assets/icon/euphonia-macos.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Toki.icns"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Euphonia.icns"
 rm -rf "$ICONSET"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -50,11 +52,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Toki</string>
-  <key>CFBundleDisplayName</key><string>Toki</string>
+  <key>CFBundleName</key><string>Euphonia</string>
+  <key>CFBundleDisplayName</key><string>Euphonia</string>
   <key>CFBundleIdentifier</key><string>com.klokwark.toki</string>
   <key>CFBundleExecutable</key><string>toki</string>
-  <key>CFBundleIconFile</key><string>Toki</string>
+  <key>CFBundleIconFile</key><string>Euphonia</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>${VERSION}</string>
@@ -62,14 +64,22 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.music-games</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>© 2026 Liliya · klokwark.com</string>
-  <!-- .toki level packages open with Toki (double-click, Open With, drop on the Dock icon);
+  <!-- euphonia:// links (website "Play in Euphonia" buttons) start or bring up the game. -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>com.klokwark.toki.link</string>
+      <key>CFBundleURLSchemes</key><array><string>euphonia</string></array>
+    </dict>
+  </array>
+  <!-- .toki level packages open with Euphonia (double-click, Open With, drop on the Dock icon);
        the game takes them in src/macos_open.rs. -->
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
-      <key>CFBundleTypeName</key><string>Toki level</string>
+      <key>CFBundleTypeName</key><string>Euphonia level</string>
       <key>CFBundleTypeRole</key><string>Viewer</string>
-      <key>CFBundleTypeIconFile</key><string>Toki</string>
+      <key>CFBundleTypeIconFile</key><string>Euphonia</string>
       <key>LSHandlerRank</key><string>Owner</string>
       <key>LSItemContentTypes</key><array><string>com.klokwark.toki.level</string></array>
     </dict>
@@ -78,8 +88,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <array>
     <dict>
       <key>UTTypeIdentifier</key><string>com.klokwark.toki.level</string>
-      <key>UTTypeDescription</key><string>Toki level</string>
-      <key>UTTypeIconFile</key><string>Toki</string>
+      <key>UTTypeDescription</key><string>Euphonia level</string>
+      <key>UTTypeIconFile</key><string>Euphonia</string>
       <key>UTTypeConformsTo</key><array><string>public.data</string></array>
       <key>UTTypeTagSpecification</key>
       <dict>

@@ -1,4 +1,4 @@
-# Toki Studio
+# Euphonia Studio
 
 The level editor built into the game (Builder > a song > Studio). One level open at a time,
 edited live in the real game renderer. Everything is saved as plain files in the song folder

@@ -541,11 +541,11 @@ fn shrink(src: &[u8], w: usize, h: usize, ch_in: usize, f: usize, out_ch: usize)
     out
 }
 
-/// Where cards go: Pictures/Toki, or the data folder when there is no Pictures folder.
+/// Where cards go: Pictures/Euphonia, or the data folder when there is no Pictures folder.
 fn card_dirs() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(p) = dirs::picture_dir() {
-        v.push(p.join("Toki"));
+        v.push(p.join("Euphonia"));
     }
     v.push(crate::song::data_dir().join("cards"));
     v
@@ -1145,7 +1145,7 @@ mod tests {
 
         let home = Path::new("/home/lili");
         if !cfg!(windows) {
-            assert_eq!(pretty_dir(Path::new("/home/lili/Pictures/Toki"), Some(home)), "~/Pictures/Toki");
+            assert_eq!(pretty_dir(Path::new("/home/lili/Pictures/Euphonia"), Some(home)), "~/Pictures/Euphonia");
         }
         assert_eq!(pretty_dir(Path::new("/data/Toki/cards"), Some(home)), Path::new("/data/Toki/cards").display().to_string());
     }

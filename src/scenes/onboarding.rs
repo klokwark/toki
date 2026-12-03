@@ -1057,13 +1057,11 @@ impl Onboarding {
         let dy = -(1.0 - ease_out_back(vis)) * 110.0;
         let sec = i18n::upper(t!("core.onboarding.welcome"));
         let sw = draw::measure(g, F::UiBold, &sec, 14.0, 0.3);
-        let r = Rect::new(40.0, super::shell::BAR_Y + dy, 26.0 + 34.0 + 16.0 + 92.0 + 26.0 + sw + 30.0, super::shell::BAR_ISLAND_H);
+        let r = Rect::new(40.0, super::shell::BAR_Y + dy, 26.0 + 34.0 + 16.0 + crate::logo::BAR_WORD_W + 26.0 + sw + 30.0, super::shell::BAR_ISLAND_H);
         island(r, vis);
         let lc = vec2(r.x + 26.0 + 17.0, r.y + r.h / 2.0);
-        crate::logo::orb_ring(g, lc, 17.0, ctx.time * 0.2, vis);
-        super::shell::circle(lc, 6.5, alpha(WHITE, vis));
-        draw::text_t(g, F::UiBold, "TOKI", lc.x + 30.0, lc.y, 25.0, 0.34, alpha(TEXT, vis), Align::Left);
-        let sx = lc.x + 30.0 + 92.0 + 8.0;
+        crate::logo::bar_logo(g, lc, TEXT, vis);
+        let sx = lc.x + 30.0 + crate::logo::BAR_WORD_W + 8.0;
         draw_line(sx, lc.y - 15.0, sx, lc.y + 15.0, 1.0, alpha(WHITE, 0.14 * vis));
         draw::text_t(g, F::UiBold, &sec, sx + 18.0, lc.y, 14.0, 0.3, alpha(DIM, vis), Align::Left);
 
@@ -1615,15 +1613,14 @@ impl Onboarding {
         draw::poly(&pts, alpha(PLATE, PLATE.a * al));
         draw::outline(&pts, 1.5, alpha(BLUE, 0.6 * al), true);
         draw::text_t(g, F::UiBold, t!("core.onboarding.discord.card"), r.x + 52.0, r.y + 40.0, 13.0, 0.34, alpha(DIM, al), Align::Left);
-        // The big image: Toki's mark, flat (the ball-O in a diamond).
+        // The big image: the app icon (the mark on an ink tile).
         let ic = vec2(r.x + 112.0, r.y + 150.0);
-        draw::diamond(ic, 66.0, alpha(WHITE, 0.9 * al));
-        draw::diamond(ic, 62.0, alpha(Color::new(0.05, 0.05, 0.08, 1.0), al));
-        draw::aa_ring(ic, 24.0, 7.0, alpha(BLUE, al));
-        super::shell::circle(ic, 9.0, alpha(WHITE, al));
+        draw::chamfer(Rect::new(ic.x - 60.0, ic.y - 60.0, 120.0, 120.0), 18.0, alpha(crate::logo::INK, al));
+        draw::chamfer_line(Rect::new(ic.x - 60.0, ic.y - 60.0, 120.0, 120.0), 18.0, 1.5, alpha(WHITE, 0.18 * al));
+        crate::logo::draw_logo(g, 1, ic, 0.5, 1.0, 0.0, 0.0, crate::logo::PINK, crate::logo::PINK);
         let tx = r.x + 206.0;
         let tw = r.w - 250.0;
-        draw::text_t(g, F::UiBold, "Toki", tx, r.y + 104.0, 26.0, 0.02, alpha(WHITE, al), Align::Left);
+        draw::text_t(g, F::UiBold, "Euphonia", tx, r.y + 104.0, 26.0, 0.02, alpha(WHITE, al), Align::Left);
         let d = draw::fit(g, F::UiSemi, &s.details, 19.0, 0.0, tw);
         draw::text_t(g, F::UiSemi, &d, tx, r.y + 140.0, 19.0, 0.0, alpha(TEXT, al), Align::Left);
         if let Some(state) = &s.state {

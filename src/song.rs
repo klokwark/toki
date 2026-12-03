@@ -195,7 +195,9 @@ impl SongEntry {
     pub fn refresh_charts(&mut self) {
         for d in Difficulty::WITH_ULTRA {
             let c = self.load_chart(d);
-            self.authors[d.index()] = c.as_ref().filter(|c| !c.author.is_empty()).map(|c| c.author.clone());
+            // The official charts say "Toki" (the game's old name); the files keep it so their
+            // hashes (scores, leaderboards) stay the same.
+            self.authors[d.index()] = c.as_ref().filter(|c| !c.author.is_empty()).map(|c| if c.author == "Toki" { "Euphonia".to_string() } else { c.author.clone() });
             self.charts[d.index()] = c.map(|c| ChartInfo {
                 level: c.level,
                 notes: c.notes.len(),
@@ -418,14 +420,24 @@ pub struct Library {
 }
 
 pub fn data_dir() -> PathBuf {
-    let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
-    let d = base.join("Toki");
-    // One-time migration from the working title.
-    let old = base.join("Backbeat");
-    if !d.exists() && old.exists() {
-        let _ = std::fs::rename(&old, &d);
-    }
+    let d = app_dir(&dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")));
     let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+/// `<base>/Euphonia`. The first start after the rename moves `<base>/Toki` there (or the
+/// working title's `<base>/Backbeat`), so songs, settings, scores and the login carry over.
+/// On macOS and Windows the data and config folders are the same, so this runs once for both.
+pub fn app_dir(base: &Path) -> PathBuf {
+    let d = base.join("Euphonia");
+    if !d.exists() {
+        for old in ["Toki", "Backbeat"] {
+            let o = base.join(old);
+            if o.is_dir() && std::fs::rename(&o, &d).is_ok() {
+                break;
+            }
+        }
+    }
     d
 }
 
@@ -1713,7 +1725,7 @@ impl Library {
                 // It must open here (a key this build lacks, a damaged file): else say so now.
                 if SongEntry::load_package(&dest).is_none() {
                     let _ = std::fs::remove_file(&dest);
-                    return Err("this song's package can't be opened by this version of Toki".into());
+                    return Err("this song's package can't be opened by this version of Euphonia".into());
                 }
                 let old = root.join(&id);
                 if old.is_dir() {

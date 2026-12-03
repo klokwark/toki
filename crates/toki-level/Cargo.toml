@@ -2,7 +2,7 @@
 name = "toki-level"
 version = "1.0.0"
 edition = "2021"
-description = "Toki level packages (.toki): one file per level, its media encrypted so it can't be pulled out with an archive tool"
+description = "Euphonia level packages (.toki): one file per level, its media encrypted so it can't be pulled out with an archive tool"
 publish = false
 
 [dependencies]

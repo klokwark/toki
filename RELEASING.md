@@ -1,19 +1,23 @@
-# Releasing Toki
+# Releasing Euphonia
+
+(Formerly Toki. Internal names stay: the `toki` binary inside the app, the bundle id
+`com.klokwark.toki`, the `.toki` level format, the `TOKI_*` variables and secrets.)
 
 Nothing runs on GitHub by itself while you develop.
 
-- **Test build:** Actions → **build** → Run workflow → artifacts `Toki-macOS` (Toki.dmg) and
-  `Toki-Windows` (Toki.exe).
+- **Test build:** Actions → **build** → Run workflow → artifacts `Euphonia-macOS` (Euphonia.dmg)
+  and `Euphonia-Windows` (Euphonia.exe).
 - **Release:** Actions → **release** → Run workflow. Type the version (e.g. `0.1.3`) or leave it
   empty to use the one in `Cargo.toml`. The workflow sets `Cargo.toml` to that version before
   building (so the game knows its own version), builds both platforms and publishes a GitHub
-  Release `vX.Y.Z` with two assets: `Toki.dmg` and `Toki.exe`. Pushing a tag `vX.Y.Z` does the same.
+  Release `Euphonia vX.Y.Z` with `Euphonia.dmg` and `Euphonia.exe`, plus the same two files as
+  `Toki.dmg` and `Toki.exe` (see *The rename bridge*). Pushing a tag `vX.Y.Z` does the same.
   Versions with a `-` (`0.2.0-beta.1`) become pre-releases (the game's beta channel).
   Versions with `-test` (`0.3.7-test.1`) are test builds for testers: built with the `testbuild`
   feature (no unlicensed songs, a watermark, no capture, pre-release updates only, no dev
   console; see `src/testbuild.rs`).
 - **Android test build (APK):** `scripts/build_apk.sh` on a Linux machine with the Android
-  NDK + SDK (see the script's header; no CI minutes). Writes `dist/Toki.apk` (arm64, Android 8+,
+  NDK + SDK (see the script's header; no CI minutes). Writes `dist/Euphonia.apk` (arm64, Android 8+,
   debug-signed). Phone-only code: `src/mobile.rs`, `src/android.rs`, `scripts/android/`.
 - **Release + test build together:** Actions → **release-all** → Run workflow (version, e.g.
   `0.3.8`, and the test build number). Publishes `v0.3.8` (latest) and `v0.3.8-test.1`
@@ -27,6 +31,21 @@ here and serves them; the game itself never talks to GitHub and contains no toke
 Repo → Settings → Actions → General → *Workflow permissions* should be **Read and write** so the
 workflow can create the release.
 
+## The rename bridge (Toki → Euphonia)
+
+Games up to 0.4.4 update themselves by asking tokigame.com, which serves the release assets it
+finds on GitHub, and on macOS they copy `Toki.app` out of the DMG. So until the new API serves
+the Euphonia names and players are past 0.4.4:
+
+- every release carries `Toki.dmg` / `Toki.exe` next to `Euphonia.dmg` / `Euphonia.exe` (same
+  files), whichever name the server picks;
+- the DMG holds a hidden `Toki.app` (hard links to `Euphonia.app`, so no extra size);
+- the first update moves a `Toki.app` install to `Euphonia.app` (a Dock item pointing at the old
+  name has to be pinned again), and the data folder `Toki` → `Euphonia` (songs, settings, scores,
+  login) on the first start.
+
+To end it: drop the `Toki.*` lines in `release.yml` and the hidden copy in `scripts/sign_macos.sh`.
+
 ## How the game updates itself
 
 1. On start (background thread) and every 6 h while on menus it asks
@@ -38,13 +57,15 @@ workflow can create the release.
 3. UPDATE downloads `https://tokigame.com<download.url>` next to the install (resumes with
    `Range` if interrupted) and checks size + SHA-256 from the answer. Mismatch → deleted, error,
    nothing installed.
-4. macOS: Toki.app is copied out of the DMG to `.Toki.app.new`, quarantine is cleared, the running
-   app becomes `.Toki.app.old`, the new one takes its place and starts (`open -n`). Windows:
-   `Toki.exe.new` replaces the running `Toki.exe` (renamed to `Toki.exe.old`) and starts with the
-   same arguments. Leftovers are deleted on the next start.
+4. macOS: Euphonia.app (older DMGs: Toki.app) is copied out of the DMG to `.Euphonia.app.new`,
+   quarantine is cleared, the running app becomes `.Euphonia.app.old`, the new one takes its place
+   and starts (`open -n`); an app still called Toki.app becomes Euphonia.app. Windows:
+   `Euphonia.exe.new` replaces the running exe (renamed to `Euphonia.exe.old`; the exe keeps its
+   file name, so shortcuts stay valid) and starts with the same arguments. Leftovers (also the
+   Toki-named ones) are deleted on the next start.
 5. If the folder isn't writable the game says "download the new version from tokigame.com"; if
    macOS runs the app from a translocated copy (never moved out of Downloads) it says
-   "move Toki to Applications to enable updates".
+   "move Euphonia to Applications to enable updates".
 
 The game does not self-update when it runs under Steam (`SteamAppId` / `SteamGameId`,
 `steam_appid.txt` next to the exe), from the itch.io app (`.itch` folder next to the game), as a
@@ -86,8 +107,8 @@ itself don't trigger those prompts again.
 
 `scripts/sign_macos.sh` imports the certificate into a temporary keychain, signs the binary and
 then the bundle with the hardened runtime and a secure timestamp (no entitlements: the game needs
-none), notarizes with `xcrun notarytool submit --wait`, staples, and puts the app into `Toki.dmg`
-(signed, notarized and stapled too).
+none), notarizes with `xcrun notarytool submit --wait`, staples, and puts the app into `Euphonia.dmg`
+(signed, notarized and stapled too; with a hidden `Toki.app`, see *The rename bridge*).
 
 ### Optional — Windows code signing, one of the two
 
@@ -116,4 +137,5 @@ tokens / cloud HSMs and can't be exported — then use (a) or your CA's cloud si
 | `WINDOWS_CERT_PFX_BASE64` | the .pfx, base64 (`[Convert]::ToBase64String([IO.File]::ReadAllBytes("cert.pfx"))`) |
 | `WINDOWS_CERT_PASSWORD` | its password |
 
-Signing uses SHA-256 with an RFC 3161 timestamp. Both `Toki.exe` and `Toki.exe` is signed (it carries the Toki icon and version info).
+Signing uses SHA-256 with an RFC 3161 timestamp. `Euphonia.exe` is signed (it carries the Euphonia icon and
+version info); `Toki.exe` is a copy of it.

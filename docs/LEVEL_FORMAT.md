@@ -3,9 +3,9 @@
 A level package is one file that holds a whole level: the song, every chart, the show, lyrics,
 cover art and the menu loop. Everything inside is encrypted, so the file can be downloaded,
 shared on Discord or passed around on a USB stick without the music being pulled out of it with
-WinRAR, 7-Zip, a hex editor or `strings`. Any copy of Toki 0.3.7 or newer opens it offline.
+WinRAR, 7-Zip, a hex editor or `strings`. Any copy of the game from Toki 0.3.7 on (Euphonia now) opens it offline.
 
-Made by the Toki Editor (`klokwark/toki-editor`, *Build → Export level package*) or on the
+Made by the Euphonia Editor (`klokwark/toki-editor`, *Build → Export level package*) or on the
 command line:
 
 ```bash
@@ -31,10 +31,10 @@ of the repository and masked inside the binary, so it takes real effort, not a t
 * **Downloaded levels** arrive with the song sync (`<data>/levels/<id>.toki`).
 * **Shared levels:** double-click a `.toki` file (the macOS app declares the file type in its
   Info.plist; on Windows the game registers it for the current user at start), drop it onto the
-  game window, open it with Toki (`toki path/to/level.toki`), or put it in a songs folder. It's
+  game window, open it with Euphonia (`toki path/to/level.toki`), or put it in a songs folder. It's
   copied to `<data>/levels/` and shows up in song select.
 * A package the game can't play still goes into the library, greyed out with the reason
-  (`level::Lock`): *update Toki* (a newer format, or a key id the game doesn't carry), *invalid
+  (`level::Lock`): *update Euphonia* (a newer format, or a key id the game doesn't carry), *invalid
   signature* (it names one of our key ids but doesn't open with it: forged, or sealed by someone
   else), or *damaged*. It never replaces a copy of the same level that plays.
 
@@ -101,7 +101,7 @@ Header:
   "id": "south-arcade-splitscreen",
   "package": "73ea432464aaff1a460a33222b671947",
   "created": 1794950000,
-  "generator": "Toki Editor 0.1.0",
+  "generator": "Euphonia Editor 0.1.0",
   "info": { "title": "SplitScreen", "artist": "South Arcade", "duration": 192.5, "bpm": 126.25, "hue": 0.6,
             "difficulties": ["easy", "normal", "hard", "expert", "ultra"] },
   "key": { "alg": "xchacha20poly1305", "kid": "k1", "nonce": "<base64, 24 bytes>", "wrapped": "<base64, 48 bytes>" },

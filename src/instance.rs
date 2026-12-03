@@ -1,12 +1,14 @@
-//! One Toki for opened levels: double-clicking a `.toki` while Toki is running hands the file to
-//! the running game (it imports it and comes to the front) instead of starting a second copy
-//! at the intro and loading screen.
+//! One game for opened levels and links: double-clicking a `.toki` (or a `euphonia://` link)
+//! while the game is running hands it to the running game (it imports the level / takes the
+//! link and comes to the front) instead of starting a second copy at the intro and loading
+//! screen.
 //!
 //! The running game listens on a localhost port it picks itself and writes it, with a random
-//! token, to `<data dir>/instance.json`; a new Toki started with level files connects, sends the
-//! token and the paths, and quits once the running one answers. Nothing else on the machine can
+//! token, to `<data dir>/instance.json`; a new copy started with level files or links connects, sends
+//! the token and the paths / links, and quits once the running one answers. Nothing else on the machine can
 //! push files at the game without the token, and a stale file (the game crashed) just means the
-//! connection fails and the new Toki starts normally.
+//! connection fails and the new copy starts normally.
+//! (The `TOKI-OPEN` hello stays as it was, so copies from before the rename still find each other.)
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -20,9 +22,9 @@ fn file() -> PathBuf {
     crate::song::data_dir().join("instance.json")
 }
 
-/// Start-up, before the window opens: when another Toki is running, give it these files and
-/// return true (this process then quits). False: start normally.
-pub fn hand_over(paths: &[PathBuf]) -> bool {
+/// Start-up, before the window opens: when another copy is running, give it these files and
+/// links and return true (this process then quits). False: start normally.
+pub fn hand_over(paths: &[PathBuf], links: &[String]) -> bool {
     let Ok(text) = std::fs::read_to_string(file()) else { return false };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return false };
     let (Some(port), Some(token)) = (v["port"].as_u64().and_then(|p| u16::try_from(p).ok()), v["token"].as_str()) else { return false };
@@ -34,6 +36,11 @@ pub fn hand_over(paths: &[PathBuf]) -> bool {
     let mut msg = format!("TOKI-OPEN {token}\n");
     for p in paths {
         msg.push_str(&format!("{}\n", absolute(p).display()));
+    }
+    for l in links {
+        if !l.contains(['\r', '\n']) {
+            msg.push_str(&format!("{l}\n"));
+        }
     }
     msg.push('\n');
     if s.write_all(msg.as_bytes()).is_err() {
@@ -63,7 +70,7 @@ pub fn serve() {
     }
     let hello = format!("TOKI-OPEN {token}");
     std::thread::Builder::new()
-        .name("toki-instance".into())
+        .name("euphonia-instance".into())
         .spawn(move || {
             for c in listener.incoming().flatten() {
                 let _ = c.set_read_timeout(Some(Duration::from_secs(3)));
@@ -83,7 +90,11 @@ pub fn serve() {
                     if line.is_empty() {
                         break;
                     }
-                    crate::level::queue_open(PathBuf::from(line));
+                    if crate::links::is_link(line) {
+                        crate::links::queue(line);
+                    } else {
+                        crate::level::queue_open(PathBuf::from(line));
+                    }
                     n += 1;
                 }
                 if n > 0 {

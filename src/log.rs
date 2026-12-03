@@ -184,15 +184,15 @@ mod tests {
 
     #[test]
     fn report_text_hides_home_and_secrets() {
-        let log = "[account] loaded /home/al/.local/share/Toki/settings.json\nsee /home/alice/x and /home/al\nAuthorization: Bearer tok_abc123 sent\nsecret tok_live_0123456789 here";
+        let log = "[account] loaded /home/al/.local/share/Euphonia/settings.json\nsee /home/alice/x and /home/al\nAuthorization: Bearer tok_abc123 sent\nsecret tok_live_0123456789 here";
         let c = clean(log, Some("/home/al/"), &["tok_live_0123456789", "short"], 10_000);
-        assert!(c.contains("loaded ~/.local/share/Toki/settings.json"), "{c}");
+        assert!(c.contains("loaded ~/.local/share/Euphonia/settings.json"), "{c}");
         assert!(c.contains("/home/alice/x and ~"), "{c}");
         assert!(c.contains("Bearer <redacted> sent") && !c.contains("tok_abc123"), "{c}");
         assert!(c.contains("secret <redacted> here"), "{c}");
         // Windows: either slash.
-        let w = clean(r"C:\Users\Zoe\AppData\Roaming\Toki and C:/Users/Zoe/Music", Some(r"C:\Users\Zoe"), &[], 10_000);
-        assert_eq!(w, r"~\AppData\Roaming\Toki and ~/Music");
+        let w = clean(r"C:\Users\Zoe\AppData\Roaming\Euphonia and C:/Users/Zoe/Music", Some(r"C:\Users\Zoe"), &[], 10_000);
+        assert_eq!(w, r"~\AppData\Roaming\Euphonia and ~/Music");
         // No home folder known: untouched.
         assert_eq!(clean("a /x b", None, &[], 100), "a /x b");
     }

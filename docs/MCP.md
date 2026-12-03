@@ -1,7 +1,7 @@
 # Claude in the Studio (MCP)
 
-Dev machines only (a debug build, `TOKI_DEV=1`, or an empty `dev-console` file in Toki's data
-folder). Toki runs an MCP server that lets Claude Code or Claude Desktop build levels in the
+Dev machines only (a debug build, `TOKI_DEV=1`, or an empty `dev-console` file in Euphonia's data
+folder). Euphonia runs an MCP server that lets Claude Code or Claude Desktop build levels in the
 Studio: balls, timing, sections, visuals (the level document), lyrics, song details, with
 screenshots of the live preview to check its work. Code: `src/mcp/` (server, protocol, tool
 definitions, reference) and `src/scenes/studio/claude.rs` (the tools run against the open level,
@@ -12,11 +12,11 @@ and the Claude menu).
 In the Studio: **Claude → MCP server** (it stays on across restarts), then either
 
 * **Claude → Copy the Claude Code setup command** and run it once in a terminal
-  (`claude mcp add --scope user toki -- "<path to Toki>" --mcp`), or
-* **Claude → Set up Claude Desktop** (adds `mcpServers.toki` to `claude_desktop_config.json`,
+  (`claude mcp add --scope user euphonia -- "<path to Euphonia>" --mcp`), or
+* **Claude → Set up Claude Desktop** (adds `mcpServers.euphonia` and removes an old `mcpServers.toki` to `claude_desktop_config.json`,
   keeping a `.bak`), then restart Claude Desktop.
 
-Both start `Toki --mcp`, a stdio bridge that finds the running game through
+Both start `Euphonia --mcp`, a stdio bridge that finds the running game through
 `<data dir>/mcp.json` (port and a token made once; the token never goes into a client's
 config). Without a running game the bridge still lists the tools and says how to start it.
 Direct HTTP also works: `POST http://127.0.0.1:<port>/mcp` with `Authorization: Bearer <token>`

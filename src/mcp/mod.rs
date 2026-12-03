@@ -6,7 +6,7 @@
 //!
 //! * Transport: MCP's Streamable HTTP (JSON-RPC 2.0 POSTed to `http://127.0.0.1:<port>/mcp`,
 //!   plain JSON answers, no server-sent events), localhost only, `Authorization: Bearer <token>`.
-//!   Port and token live in `<data dir>/mcp.json` (created once). `Toki --mcp` is a stdio bridge
+//!   Port and token live in `<data dir>/mcp.json` (created once). `Euphonia --mcp` is a stdio bridge
 //!   to it, which is what the Claude menu sets up: Claude Desktop and Claude Code start the bridge
 //!   and the bridge finds the running game, so no token ever goes into a config file.
 //! * Threads: the server answers on its own threads; every tool call is queued for the main
@@ -180,7 +180,7 @@ fn submit(tool: &str, args: Value) -> ToolResult {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(Call { tool: tool.to_string(), args, reply: tx });
     match rx.recv_timeout(CALL_TIMEOUT) {
         Ok(r) => r,
-        Err(_) => ToolResult::error("Toki didn't answer in time (is it stuck on a loading screen?)."),
+        Err(_) => ToolResult::error("Euphonia didn't answer in time (is it stuck on a loading screen?)."),
     }
 }
 
@@ -247,13 +247,13 @@ pub fn start() -> Result<u16, String> {
     let stop2 = stop.clone();
     let token = cfg.token.clone();
     std::thread::Builder::new()
-        .name("toki-mcp".into())
+        .name("euphonia-mcp".into())
         .spawn(move || {
             while !stop2.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((s, _)) => {
                         let token = token.clone();
-                        let _ = std::thread::Builder::new().name("toki-mcp-conn".into()).spawn(move || serve_conn(s, &token));
+                        let _ = std::thread::Builder::new().name("euphonia-mcp-conn".into()).spawn(move || serve_conn(s, &token));
                     }
                     Err(_) => std::thread::sleep(Duration::from_millis(25)),
                 }
@@ -351,7 +351,7 @@ fn serve_conn(s: TcpStream, token: &str) {
     }
     let auth_ok = req.header("authorization").and_then(|a| a.strip_prefix("Bearer ")).is_some_and(|t| constant_eq(t.trim(), token));
     if !auth_ok {
-        return respond(&s, "401 Unauthorized", "text/plain", b"missing or wrong token (see mcp.json in Toki's data folder)");
+        return respond(&s, "401 Unauthorized", "text/plain", b"missing or wrong token (see mcp.json in Euphonia's data folder)");
     }
     if req.path.split('?').next() != Some("/mcp") {
         return respond(&s, "404 Not Found", "text/plain", b"not found");
@@ -403,7 +403,7 @@ fn handle(msg: &Value, online: bool) -> Option<Value> {
             ok(json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false }, "resources": { "listChanged": false }, "prompts": { "listChanged": false } },
-                "serverInfo": { "name": "toki", "title": "Toki Studio", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "euphonia", "title": "Euphonia Studio", "version": env!("CARGO_PKG_VERSION") },
                 "instructions": tools::INSTRUCTIONS,
             }))
         }
@@ -414,9 +414,9 @@ fn handle(msg: &Value, online: bool) -> Option<Value> {
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             let Some(def) = tools::find(name) else { return err(-32602, &format!("unknown tool {name}")) };
             let r = if !online {
-                ToolResult::error("Toki isn't running, or its MCP server is off. Start Toki on the dev machine, open the Studio and turn on Claude → MCP server.")
+                ToolResult::error("Euphonia isn't running, or its MCP server is off. Start Euphonia on the dev machine, open the Studio and turn on Claude → MCP server.")
             } else if def.edits && !edits_allowed() {
-                ToolResult::error("Editing is off: in Toki's Studio, Claude → Let Claude edit.")
+                ToolResult::error("Editing is off: in Euphonia's Studio, Claude → Let Claude edit.")
             } else {
                 submit(name, args)
             };
@@ -446,9 +446,9 @@ fn handle(msg: &Value, online: bool) -> Option<Value> {
 
 // ---------------------------------------------------------------- stdio bridge
 
-/// `Toki --mcp`: what Claude Desktop / Claude Code start. Reads JSON-RPC lines on stdin, passes
+/// `Euphonia --mcp`: what Claude Desktop / Claude Code start. Reads JSON-RPC lines on stdin, passes
 /// them to the running game, prints the answers. Without a running game it still answers
-/// `initialize` / `tools/list` (and says so on tool calls), so the client shows Toki's tools.
+/// `initialize` / `tools/list` (and says so on tool calls), so the client shows Euphonia's tools.
 pub fn bridge() {
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
@@ -547,7 +547,7 @@ mod tests {
     fn initialize_and_list_without_the_game() {
         let init = handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26", "clientInfo": { "name": "test" } } }), false).unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
-        assert_eq!(init["result"]["serverInfo"]["name"], "toki");
+        assert_eq!(init["result"]["serverInfo"]["name"], "euphonia");
         let list = handle(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }), false).unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
         assert!(tools.len() > 20);

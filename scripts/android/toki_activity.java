@@ -42,7 +42,7 @@
         }
     }
 
-    /** "Open with Toki" / "Share to Toki": copy the file into the cache, hand it to Rust
+    /** "Open with Euphonia" / "Share to Euphonia": copy the file into the cache, hand it to Rust
      *  (which checks it's a level and imports it). */
     private void tokiHandleIntent(Intent intent) {
         if (intent == null) {

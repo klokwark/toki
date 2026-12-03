@@ -14,12 +14,13 @@ fn lock() -> std::sync::MutexGuard<'static, ()> {
     STORE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `<config dir>/Toki/session` (overridable with TOKI_TOKEN_FILE for tests).
+/// `<config dir>/Euphonia/session` (overridable with TOKI_TOKEN_FILE for tests; the first start
+/// after the rename moves `<config dir>/Toki` there).
 fn file_path() -> PathBuf {
     if let Ok(p) = std::env::var("TOKI_TOKEN_FILE") {
         return PathBuf::from(p);
     }
-    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("Toki").join("session")
+    crate::song::app_dir(&dirs::config_dir().unwrap_or_else(|| PathBuf::from("."))).join("session")
 }
 
 pub fn load() -> Option<Token> {

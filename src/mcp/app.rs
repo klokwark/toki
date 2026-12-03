@@ -96,7 +96,7 @@ impl App {
                 }
                 let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
                 if !["mp3", "ogg", "wav", "flac"].contains(&ext.as_str()) {
-                    return call.reply(ToolResult::error("Toki imports mp3, ogg, wav and flac."));
+                    return call.reply(ToolResult::error("Euphonia imports mp3, ogg, wav and flac."));
                 }
                 ctx.lib.last_imported = None;
                 match ctx.lib.import_external(&path) {

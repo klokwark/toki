@@ -26,6 +26,7 @@ mod input;
 mod keybinds;
 mod level;
 mod levelgen;
+mod links;
 mod lyrics;
 #[cfg(target_os = "macos")]
 mod macos_open;
@@ -76,7 +77,7 @@ fn window_conf() -> Conf {
         })
         .unwrap_or((1280, 720));
     Conf {
-        window_title: "Toki".to_owned(),
+        window_title: "Euphonia".to_owned(),
         window_width: ww,
         window_height: wh,
         high_dpi: true,
@@ -351,27 +352,33 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("Toki - one-paddle rhythm game\n\n  toki            start the game\n  toki --import   import/analyze new songs in songs/ and generate charts, then exit\n  toki --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)\n  toki --render-balls [dir]   re-render the ball sprites into [dir] (default assets/balls; dev)\n  toki <level.toki>   add a level someone shared to the library\n  toki --play <song folder | level.toki> [--diff 0-4] [--at seconds]   play it straight away (practice: nothing saved)\n  toki --onboarding   go through the first-run setup again after the intro");
+        let me = std::env::current_exe().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_else(|| "euphonia".into());
+        println!("Euphonia - one-paddle rhythm game\n\n  {me}            start the game\n  {me} --import   import/analyze new songs in songs/ and generate charts, then exit\n  {me} --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)\n  {me} --render-balls [dir]   re-render the ball sprites into [dir] (default assets/balls; dev)\n  {me} <level.toki>   add a level someone shared to the library\n  {me} --play <song folder | level.toki> [--diff 0-4] [--at seconds]   play it straight away (practice: nothing saved)\n  {me} --onboarding   go through the first-run setup again after the intro");
         return;
     }
     // The first-run setup (scenes/onboarding.rs) at this start, even when it's done.
     if args.iter().any(|a| a == "--onboarding") {
         scenes::onboarding::force();
     }
-    // "Open with Toki" / a level passed on the command line (how Windows opens a double-clicked
+    // "Open with Euphonia" / a level passed on the command line (how Windows opens a double-clicked
     // .toki): the game adds it to the library on its first frame, with a message.
-    // With Toki already running, the file goes to that one instead (instance.rs).
+    // With the game already running, the file goes to that one instead (instance.rs).
+    // euphonia:// links (Windows starts the exe with the link) go the same way (links.rs).
     if !args.iter().any(|x| x == "--play") {
-        let opened: Vec<std::path::PathBuf> = args.iter().skip(1).filter(|a| a.to_lowercase().ends_with(".toki")).map(Into::into).collect();
-        if !opened.is_empty() && !cfg!(target_os = "android") && instance::hand_over(&opened) {
+        let opened: Vec<std::path::PathBuf> = args.iter().skip(1).filter(|a| a.to_lowercase().ends_with(".toki") && !links::is_link(a)).map(Into::into).collect();
+        let link_args: Vec<String> = args.iter().skip(1).filter(|a| links::is_link(a)).cloned().collect();
+        if (!opened.is_empty() || !link_args.is_empty()) && !cfg!(target_os = "android") && instance::hand_over(&opened, &link_args) {
             return;
         }
         for p in opened {
             level::queue_open(p);
         }
+        for l in &link_args {
+            links::queue(l);
+        }
     }
-    // Double-clicking a .toki opens it with this Toki (macOS: Finder hands it over; Windows:
-    // the per-user file type points at this exe).
+    // Double-clicking a .toki opens it with this copy (macOS: Finder hands it over; Windows:
+    // the per-user file type and the euphonia:// scheme point at this exe).
     #[cfg(target_os = "macos")]
     macos_open::install();
     #[cfg(windows)]
@@ -482,7 +489,7 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
     }
 }
 
-/// `--play <song folder | level.toki> [--diff 0-4] [--at seconds]` (the Toki Editor's "Play in Toki").
+/// `--play <song folder | level.toki> [--diff 0-4] [--at seconds]` (the Toki Editor's "Play in Euphonia").
 struct Play {
     path: String,
     diff: usize,
@@ -752,7 +759,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             // in the menus.
             while let Some(call) = mcp::take_call() {
                 if !matches!(scene.name(), "studio" | "builder" | "builderload") {
-                    call.reply(mcp::ToolResult::error("Toki isn't in an editor right now: Claude's tools work while the Studio or the Song Builder is open."));
+                    call.reply(mcp::ToolResult::error("Euphonia isn't in an editor right now: Claude's tools work while the Studio or the Song Builder is open."));
                     continue;
                 }
                 if let Some(call) = scene.mcp_call(&mut ctx, call) {

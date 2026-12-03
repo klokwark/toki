@@ -5,7 +5,7 @@
 //!   * touch in a song: the slider at the bottom moves the paddle, a tap anywhere above it
 //!     smashes (`Controls`, used by the game scene), several fingers at once;
 //!   * the level folder people can drop `.toki` files into (`scan_folder`), plus files handed
-//!     over by other apps ("Open with Toki", the Java side in scripts/android/);
+//!     over by other apps ("Open with Euphonia", the Java side in scripts/android/);
 //!   * no file pickers (`pick_file`).
 //!
 //! The Java side keeps the game out of the notch and the system gesture strip at the bottom

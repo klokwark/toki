@@ -3,6 +3,20 @@
 Every version up to 1.0 is codename **Zarya** (заря, "dawn"). The release version, **1.0, is
 codename Aioli**, after Jannik's horse.
 
+## Unreleased "Zarya"
+
+- **Toki is now Euphonia.** New name, new logo ("Hit": a pink ball above a tilted paddle) in the
+  menus, on the boot screen and as the app icon on macOS, Windows and Android.
+- **Updating keeps working:** the update from an older Toki installs Euphonia.app /
+  Euphonia.exe and replaces Toki.app (macOS) in place. Your songs, scores, settings and login
+  move from the old Toki data folder to the new Euphonia one on the first start; result cards
+  now go to `Pictures/Euphonia`.
+- **`euphonia://` links:** the website's "Play in Euphonia" buttons start the game, or bring it
+  to the front if it's already running (macOS and Windows).
+- `.toki` level files keep their name and open as before.
+- Claude in the Studio: the MCP server is now called `euphonia` (the Claude Desktop setup
+  replaces the old `toki` entry).
+
 ## 0.4.4 "Zarya"
 
 - **Straight into the level:** PLAY no longer shows a loading card when the song is ready.

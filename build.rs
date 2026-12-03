@@ -5,11 +5,11 @@
 //! - Whisper: desktop builds embed the model (cfg `toki_whisper_model`, path in
 //!   `TOKI_WHISPER_MODEL`, see src/lyrics/); the build downloads it into assets/models/ once. The Mac release
 //!   and test builds set `TOKI_NO_WHISPER=1` (the app ships without automatic lyric timing).
-//! - Windows: embed the icon and version info into Toki.exe.
+//! - Windows: embed the icon and version info into Euphonia.exe.
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=assets/icon/toki.ico");
+    println!("cargo:rerun-if-changed=assets/icon/euphonia.ico");
     level_keys();
     whisper_model();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -20,7 +20,7 @@ fn main() {
     let mut n: Vec<u32> = core.split('.').map(|p| p.parse().unwrap_or(0)).collect();
     n.resize(3, 0);
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-    let ico = std::path::Path::new(&manifest).join("assets").join("icon").join("toki.ico");
+    let ico = std::path::Path::new(&manifest).join("assets").join("icon").join("euphonia.ico");
     let ico = ico.to_string_lossy().replace('\\', "\\\\");
     let rc = format!(
         r#"1 ICON "{ico}"
@@ -35,12 +35,12 @@ BEGIN
     BLOCK "040904b0"
     BEGIN
       VALUE "CompanyName", "klokwark"
-      VALUE "FileDescription", "Toki"
+      VALUE "FileDescription", "Euphonia"
       VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "toki"
+      VALUE "InternalName", "euphonia"
       VALUE "LegalCopyright", "(c) 2026 Liliya - klokwark.com"
-      VALUE "OriginalFilename", "Toki.exe"
-      VALUE "ProductName", "Toki"
+      VALUE "OriginalFilename", "Euphonia.exe"
+      VALUE "ProductName", "Euphonia"
       VALUE "ProductVersion", "{version}"
     END
   END

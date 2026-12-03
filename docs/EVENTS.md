@@ -1,6 +1,6 @@
 # Events: Marathon (idea, not built)
 
-Noted 2026-11-27. Nothing here is coded yet; this is for when Toki has real players.
+Noted 2026-11-27. Nothing here is coded yet; this is for when Euphonia has real players.
 
 ## The idea
 

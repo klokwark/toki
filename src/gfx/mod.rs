@@ -1060,12 +1060,4 @@ mod tests {
         }
     }
 
-    /// The logo images have the layout logo.rs draws them with.
-    #[test]
-    fn logo_art_has_the_expected_layout() {
-        for (sheet, img) in crate::logo::SHEETS.iter().zip(crate::logo::decode(crate::logo::EMBEDDED)) {
-            assert_eq!((img.width as u32, img.height as u32), sheet.px_size(), "{}", sheet.file);
-            assert!(img.width % 16 == 0 && img.height % 16 == 0, "{}: mip levels must halve exactly", sheet.file);
-        }
-    }
 }

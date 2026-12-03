@@ -1,14 +1,16 @@
-//! macOS: open `.toki` files from Finder (double-click, Open With, dropping on the Dock icon).
+//! macOS: open `.toki` files from Finder (double-click, Open With, dropping on the Dock icon), and
+//! `euphonia://` links (links.rs).
 //!
 //! AppKit hands those to the app delegate's `application:openURLs:`. miniquad's delegate doesn't
 //! have one, so AppKit falls back to its document system and says "Toki cannot open files of
-//! this type". The delegate class only exists once miniquad's run loop has started, and the
+//! this type" (and links would do nothing). The delegate class only exists once miniquad's run loop has started, and the
 //! files a launch was asked to open are handed over inside `finishLaunching`, before the game's
 //! first frame. So `install` puts the method on NSObject (which the delegate inherits) before
 //! the window is created; NSApplication only ever asks its delegate for it. The paths wait here
 //! until the game takes them (`App::take_dropped_levels`).
 //!
-//! The `.toki` file type itself is declared in Info.plist (scripts/bundle_macos.sh).
+//! The `.toki` file type and the `euphonia` URL scheme are declared in Info.plist
+//! (scripts/bundle_macos.sh).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -44,6 +46,18 @@ pub fn install() {
                 let url: ObjcId = msg_send![urls, objectAtIndex: i];
                 if url.is_null() {
                     continue;
+                }
+                let abs: ObjcId = msg_send![url, absoluteString];
+                if !abs.is_null() {
+                    let s: *const c_char = msg_send![abs, UTF8String];
+                    if !s.is_null() {
+                        let s = CStr::from_ptr(s).to_string_lossy();
+                        if crate::links::is_link(&s) {
+                            // AppKit brings the app to the front itself.
+                            crate::links::queue(&s);
+                            continue;
+                        }
+                    }
                 }
                 let path: ObjcId = msg_send![url, path];
                 if path.is_null() {

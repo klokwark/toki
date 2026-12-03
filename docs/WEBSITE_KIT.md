@@ -1,32 +1,63 @@
-# Toki website kit
+# Euphonia website kit
 
-Everything to build tokigame.com from scratch: brand, copy, page plan, API and data. The zip
-`toki-website-kit.zip` has this file plus the screenshots, logos, fonts, API docs and mock data;
-the API part also lives in the repo under `docs/api/`.
+Everything to build the Euphonia website from scratch: brand, copy, page plan, API and data. The
+zip `euphonia-website-kit.zip` has this file plus the screenshots, the brand kit, fonts, API docs
+and mock data; the API part also lives in the repo under `docs/api/`.
+
+Euphonia was called **Toki** until 0.4.4. The new API and domain follow; until then the API
+documented here (and the game) still uses tokigame.com.
 
 ```
-toki-website-kit/
+euphonia-website-kit/
   KIT.md                this file
   screenshots/          1920×1080 PNG (+ 1280 px JPG for the web), game 0.4.4
-  brand-optional/       logo.svg, mark.svg, favicon.svg, logo.png, app icon 1024, og image, social banners
-    fonts/              Kanit, Chakra Petch, Share Tech Mono, Exo 2 (+ OFL licences)
+  brand/                the Euphonia brand kit (logos, marks, icons, favicons, social images;
+                        brand/README.md lists everything)
+    game-fonts/         the game's UI fonts: Kanit, Chakra Petch, Share Tech Mono, Exo 2 (+ OFL)
   api/                  README.md, openapi.yaml, schema.sql, seed.sql, ghosts.md
   api/mock/             one JSON file per endpoint: real response shapes with seed data
 ```
 
-## 1. Brand (optional)
+## 1. Brand
 
-**Optional.** This is the game's own look (dark, neon, Kanit italics). The website doesn't have
-to use it: the plan is the light Shazam-style layout in section 2. Keep only the name, the logo
-/ app icon (for the header, favicon and download buttons) and the song credits. Use the colours
-and fonts below only where they help (e.g. the dark cover cards, the grade colours).
-
-**Name:** Toki (always capitalised like that; the logo is all caps: TOKI).
+**Name:** Euphonia (capital E, the rest lower case; the wordmark is all lower case: "euphonia",
+an upper-case "EUPHONIA" version exists for tight spaces).
+**Logo "Hit":** a pink ball above a tilted paddle. In the wordmark the ball is the o.
 **One-liner:** A one-paddle rhythm game.
 **Codename:** Zarya for everything before 1.0; 1.0 is **Aioli**.
 **Made by:** Liliya (game, level design), klokwark.com.
 
-### Colours (the game's own palette, `src/ui.rs`)
+### Brand colours
+
+| name | hex | use |
+|---|---|---|
+| Ink | `#14102A` | icon tile, text on light, dark backgrounds |
+| Pink | `#E05CD5` | the ball; the one accent |
+| White | `#FFFFFF` | paddle and text on dark |
+| Mist | `#EEEBF5` | light backgrounds |
+
+The light Shazam-style hub (section 2) fits these directly: Mist / white backgrounds, Ink text,
+Pink as the accent.
+
+### Logo rules (from the brand kit)
+
+- On light backgrounds: a tile, or the bare mark with a dark paddle. On dark backgrounds: the bare
+  mark with a white paddle or the white tile (a dark tile disappears there).
+- The ball is pink, except on pink backgrounds (white) and in the one-colour versions.
+- Clear space around any logo: at least the height of the ball. Smallest: icon 16 px, wordmark
+  80 px wide.
+- Don't stretch, rotate, recolour or add effects (no glows, no shadows).
+
+Files: `brand/lockup/horizontal/` (header), `brand/lockup/stacked/` (hero), `brand/wordmark/`,
+`brand/mark/` (avatars, small spots), `brand/favicon/` (favicon.svg/.ico, apple-touch-icon,
+android-chrome), `brand/social/link-preview/` (og:image 1200×630), `brand/icon/` (app icon for
+download buttons). Wordmark font: Inter Display ExtraBold (SIL OFL); every SVG has the letters as
+shapes, so nothing has to be installed.
+
+### The game's own colours (`src/ui.rs`)
+
+The game UI is darker and neon. Use these only where the site shows game things (dark cover
+cards, grade colours, judgement colours); the site's palette is the brand above.
 
 | token | hex | use |
 |---|---|---|
@@ -52,7 +83,7 @@ steel with a white-hot sun: deep `#150809`, steel `#2e1214`, blood red `#7d1410`
 `#e38384`, glow `#ffaea3`, sun `#faf1e2`. Good for the song page and the hero while Definite is
 the featured song; the site's own palette stays the one above.
 
-### Type
+### The game's type
 
 | role | font | in the game |
 |---|---|---|
@@ -61,20 +92,14 @@ the featured song; the site's own palette stays the one above.
 | numbers (scores, timers, ranks) | **Share Tech Mono** | `F::Mono` |
 | long text alternative | **Exo 2** | |
 
-All SIL OFL 1.1 (licences in `fonts/`), all on Google Fonts if you'd rather link them.
+All SIL OFL 1.1 (licences in `brand/game-fonts/`), all on Google Fonts if you'd rather link them.
 Scores use thin spaces as thousands separators in the game (`948 211`); the website can use
 the same or the visitor's locale.
-
-### Logo
-
-`brand/logo.svg` (wordmark), `brand/mark.svg` (the round mark alone, avatars and favicons),
-`brand/favicon.svg`, `brand/icon-1024.png` (the app icon). Keep the logo on dark backgrounds;
-minimum clear space around it = the height of the "O".
 
 ## 2. Design direction: Shazam-style hub
 
 The look to build: Shazam's current song pages (light, airy, a lot of white space), with
-Toki's content. Take the layout and the feel, not their assets: no Shazam logo, name, icons or
+Euphonia's content. Take the layout and the feel, not their assets: no Shazam logo, name, icons or
 text.
 
 **Overall:** a light background with a soft pastel blur that takes the song's colours (for
@@ -84,20 +109,20 @@ thin dividers, no heavy borders. A clean grotesque for the UI (Inter, Manrope or
 a heavy one for headlines; the game fonts only as accents (scores in Share Tech Mono).
 
 **Top:** a thin announcement strip (dismissable): "Marathon #1 starts January 9 →" or
-"Toki 0.4.4 is out →". Then the nav: TOKI logo left; links Download · Songs · Rankings ·
+"Toki is now Euphonia →". Then the nav: the horizontal lockup left; links Download · Songs · Rankings ·
 Season · Events · Player maps; a round search button; an outline pill "Log in" (an avatar chip
 once logged in).
 
 **Song page** (the page to build first; one screen, everything from `GET /api/songs/:slug`):
 
-| area | Shazam | Toki |
+| area | Shazam | Euphonia |
 |---|---|---|
 | left | huge bold title with a marker highlight behind it, artist line with a chevron, `shazams · genre · year` | title highlighted in `colors.accent`, artist (→ more by the artist), `plays · genre · BPM` |
-| left buttons | black pill "Open in Apple Music", ⋮ menu, round play button, small line under it | black pill **Play in Toki** (`toki://song/<slug>`; no game installed → /download), ⋮ (add to playlist, share, report), round ▶ (preview), "Free for Windows and macOS" |
+| left buttons | black pill "Open in Apple Music", ⋮ menu, round play button, small line under it | black pill **Play in Euphonia** (`euphonia://song/<slug>`; no game installed → /download), ⋮ (add to playlist, share, report), round ▶ (preview), "Free for Windows and macOS" |
 | centre | the cover in a dark rounded card with thin lines, a share button on it | the cover in a dark card tinted with `colors.dark`, the song title running down the side, share button |
 | right | "Song Details": a summary sentence, rows (Album, Released, Label, Language), BPM + slider bars (Energy, Danceability…), "More Details" | `summary`; rows **Artist · Licence (CC BY 3.0, linked) · Added · Charter · Length**; difficulty tabs EASY…ULTRA, then **Notes** and the bars **Density · Burst · Tech · Stamina** from `attributes[difficulty]` (ⓘ explains each); grey pill **Leaderboard** |
 | bottom | floating "Now Previewing" player: art, title, time, progress, ⏮ ▶ ⏭, volume, ✕ | the same bar playing `previewUrl` from `previewStart`; it stays while browsing (playlists play song after song) |
-| tooltip | "Click to Shazam" coach mark | first visit: "Get Toki: free download" pointing at the nav |
+| tooltip | "Click to Shazam" coach mark | first visit: "Get Euphonia: free download" pointing at the nav |
 
 Below the fold: the leaderboard (difficulty tabs, mods tags, a ghost button per row → the ghost
 player), friends' scores (logged in), "Watch the #1 run", playlists with this song, more by the
@@ -117,7 +142,7 @@ medals as a row of icons; Events = the Marathon as a hero with a countdown pill.
 - Catch it. Smash it. Don't miss the drop.
 
 **Short description (store / meta, ~150 chars):**
-Toki is a one-paddle rhythm game: balls fly in from the horizon of a concert stage and land on
+Euphonia is a one-paddle rhythm game: balls fly in from the horizon of a concert stage and land on
 your paddle exactly on the beat.
 
 **Long description:**
@@ -188,7 +213,7 @@ Every song from the API carries `credit`, `source` and `license`: render them on
 | **Challenges** `/challenges` | this week's song + difficulty + mods, board, countdown | `GET /api/challenges` (`challenges.json`) |
 | **Events** `/events`, `/events/:id` | upcoming / live / past Marathons, rules (attempts, pauses, best 5 win), set list (revealed at start), standings, past winners | `GET /api/events` (`events.json`), `GET /api/events/:id` (`event.marathon-1.json`), `…/standings` |
 | **Player** `/u/:username` | avatar, name, title, level + XP bar, country, rank, stats, medals (completion %), recent clears, season division, maps, public playlists, add friend / report | `GET /api/players/:username` (`player.vexa.json`), `…/medals` (`player.vexa.medals.json`) |
-| **Playlists** `/playlists`, `/playlists/:id` | featured + public lists, detail with songs, follow, PLAY IN TOKI (deep link `toki://playlist/<id>`) | `GET /api/playlists` (`playlists.json`), `GET /api/playlists/:id` (`playlist.vexa-warmup.json`) |
+| **Playlists** `/playlists`, `/playlists/:id` | featured + public lists, detail with songs, follow, PLAY IN EUPHONIA (deep link `euphonia://playlist/<id>`) | `GET /api/playlists` (`playlists.json`), `GET /api/playlists/:id` (`playlist.vexa-warmup.json`) |
 | **Friends** `/friends` (logged in) | friends with online dot + last played, requests, feed ("beat you by …") | `GET /api/friends` (`friends.json`), `GET /api/friends/feed` (`friends.feed.json`) |
 | **Account** `/account` | profile edit, Steam link, password, sessions (log out everywhere), data export, delete | `GET /api/game/me` (`me.json`), `PATCH /api/me/profile`, `GET /api/me/progress` (`me.progress.json`) |
 | **Moderation** `/admin` (moderators) | player-map review queue (approve / reject with note → the game shows it), reports, flagged runs | `POST /api/admin/songs/:id/review`, reports table |
@@ -202,9 +227,11 @@ PlayerChip (avatar + name + level), DivisionBadge (bronze → toki), MedalRow (C
 AP), XP bar, Countdown, ReleaseCard, GhostPlayer (canvas: lane view with the paddle path and
 coloured judgement ticks; data format in api/ghosts.md).
 
-**Deep links the game understands:** `toki://song/<slug>`, `toki://playlist/<id>`,
-`toki://user/<username>` (to add in the game: listed here so the site can use them from the
-start; until then link to /download).
+**Deep links:** `euphonia://song/<slug>`, `euphonia://playlist/<id>`,
+`euphonia://user/<username>`. The game registers the scheme (macOS and Windows) from the first Euphonia release on: a click
+starts the game or brings the running one to the front. Opening the song / playlist / profile
+inside the game follows with the new API. Browsers can't tell whether a scheme is installed:
+show "Play in Euphonia" with a small "Don't have it? Download" link under it.
 
 ## 5. Data to start with
 

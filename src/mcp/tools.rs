@@ -1,4 +1,4 @@
-//! What the Toki MCP server offers: the tools (names, descriptions, input schemas), the
+//! What the Euphonia MCP server offers: the tools (names, descriptions, input schemas), the
 //! instructions Claude gets on connecting, the reference (built from the game's own tables and
 //! types, so it can't drift), resources and prompts.
 
@@ -26,7 +26,7 @@ fn obj(props: Value, required: &[&str]) -> Value {
 }
 
 pub const TOOLS: &[Def] = &[
-    Def { name: "status", title: "Where Toki is", description: "What Toki is showing (scene), and with the Studio open: the song, chart, playhead, playback, selection, unsaved changes, undo history, the server's edit permission. Start here.", edits: false, schema: none },
+    Def { name: "status", title: "Where Euphonia is", description: "What Euphonia is showing (scene), and with the Studio open: the song, chart, playhead, playback, selection, unsaved changes, undo history, the server's edit permission. Start here.", edits: false, schema: none },
     Def { name: "list_songs", title: "Song library", description: "Every song in the library: id, title, artist, BPM, length, which charts exist and whether they're hand-made, whether it has a level document (visuals) and lyrics.", edits: false, schema: || obj(json!({ "filter": { "type": "string", "description": "Only songs whose id, title or artist contain this (case-insensitive)." } }), &[]) },
     Def { name: "open_song", title: "Open a song in the Studio", description: "Opens a song from the library in the Studio (the level editor) on a chart. From any screen. Refuses while the open level has unsaved changes unless `discard_changes` is true (or save first).", edits: false, schema: || obj(json!({ "song": { "type": "string", "description": "Song id (list_songs)." }, "difficulty": diff_prop(), "discard_changes": { "type": "boolean" } }), &["song"]) },
     Def { name: "import_song", title: "Import an audio file", description: "Adds an audio file (mp3, ogg, wav, flac on this computer) to the library as a new song: tempo and beat grid are detected and four charts generated. Returns the new song id; open it with open_song.", edits: true, schema: || obj(json!({ "path": { "type": "string", "description": "Absolute path of the audio file." } }), &["path"]) },
@@ -78,7 +78,7 @@ pub fn list() -> Vec<Value> {
         .collect()
 }
 
-pub const INSTRUCTIONS: &str = "Toki is a one-paddle rhythm game: balls fly from the horizon and land on the player's paddle on the beat. This server drives Toki's Studio, its level editor, live: whatever you change shows in the Studio at once, and every change is one undo step named \"Claude: …\" the person can undo.
+pub const INSTRUCTIONS: &str = "Euphonia is a one-paddle rhythm game: balls fly from the horizon and land on the player's paddle on the beat. This server drives Euphonia's Studio, its level editor, live: whatever you change shows in the Studio at once, and every change is one undo step named \"Claude: …\" the person can undo.
 
 How to work:
 1. status, then list_songs / open_song (or import_song for a new audio file).
@@ -97,19 +97,19 @@ const SHOWCASE: &str = include_str!("../../songs/rezadead-pretend/level.json");
 
 pub fn resources() -> Vec<Value> {
     vec![
-        json!({ "uri": "toki://reference", "name": "reference", "title": "Level format reference", "mimeType": "application/json", "description": "Same as the get_reference tool." }),
-        json!({ "uri": "toki://docs/level-format", "name": "level-format", "title": "Levels v2: the level document, runtime and lyrics", "mimeType": "text/markdown" }),
-        json!({ "uri": "toki://docs/studio", "name": "studio", "title": "The Studio (level editor) spec", "mimeType": "text/markdown" }),
-        json!({ "uri": "toki://examples/showcase-level", "name": "showcase-level", "title": "A finished level document (RezaDead - Pretend: 38 layers, 23 triggers, 8 modulators)", "mimeType": "application/json" }),
+        json!({ "uri": "euphonia://reference", "name": "reference", "title": "Level format reference", "mimeType": "application/json", "description": "Same as the get_reference tool." }),
+        json!({ "uri": "euphonia://docs/level-format", "name": "level-format", "title": "Levels v2: the level document, runtime and lyrics", "mimeType": "text/markdown" }),
+        json!({ "uri": "euphonia://docs/studio", "name": "studio", "title": "The Studio (level editor) spec", "mimeType": "text/markdown" }),
+        json!({ "uri": "euphonia://examples/showcase-level", "name": "showcase-level", "title": "A finished level document (RezaDead - Pretend: 38 layers, 23 triggers, 8 modulators)", "mimeType": "application/json" }),
     ]
 }
 
 pub fn read_resource(uri: &str) -> Option<(&'static str, String)> {
     Some(match uri {
-        "toki://reference" => ("application/json", serde_json::to_string_pretty(&reference("all")).unwrap_or_default()),
-        "toki://docs/level-format" => ("text/markdown", LEVEL_DOC.to_string()),
-        "toki://docs/studio" => ("text/markdown", STUDIO_DOC.to_string()),
-        "toki://examples/showcase-level" => ("application/json", SHOWCASE.to_string()),
+        "euphonia://reference" => ("application/json", serde_json::to_string_pretty(&reference("all")).unwrap_or_default()),
+        "euphonia://docs/level-format" => ("text/markdown", LEVEL_DOC.to_string()),
+        "euphonia://docs/studio" => ("text/markdown", STUDIO_DOC.to_string()),
+        "euphonia://examples/showcase-level" => ("application/json", SHOWCASE.to_string()),
         _ => return None,
     })
 }
@@ -129,7 +129,7 @@ pub fn prompt(name: &str, args: &Value) -> Option<Value> {
     let a = |k: &str, d: &str| args.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(d).to_string();
     let text = match name {
         "build_level" => format!(
-            "Build a complete Toki level for {}. Style: {}.\n1. status; open the song if needed; get_reference; get_level (summary, show); get_analysis over the whole song.\n2. Fix the sections (edit_show) if they don't match the music.\n3. Chart expert first on the beat grid and drum hits, then hard, normal, easy (sparser, fewer kinds); validate each.\n4. Visuals with edit_visuals: a stage palette, backdrop layers, camera moves on section changes, modulators on kick / bass, triggers for drops; screenshot intro, build, drop and outro and refine.\n5. Lyrics: transcribe, then a lyric style that fits.\n6. Summarise what you made and ask before you save.",
+            "Build a complete Euphonia level for {}. Style: {}.\n1. status; open the song if needed; get_reference; get_level (summary, show); get_analysis over the whole song.\n2. Fix the sections (edit_show) if they don't match the music.\n3. Chart expert first on the beat grid and drum hits, then hard, normal, easy (sparser, fewer kinds); validate each.\n4. Visuals with edit_visuals: a stage palette, backdrop layers, camera moves on section changes, modulators on kick / bass, triggers for drops; screenshot intro, build, drop and outro and refine.\n5. Lyrics: transcribe, then a lyric style that fits.\n6. Summarise what you made and ask before you save.",
             a("song", "the song open in the Studio"),
             a("style", "whatever fits the music")
         ),

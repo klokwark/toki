@@ -1,6 +1,6 @@
-# Test build of Toki for macOS + Windows — only when you start it by hand
+# Test build of Euphonia for macOS + Windows — only when you start it by hand
 # (Actions -> build -> Run workflow), so everyday pushes cost no CI minutes.
-# Artifacts: Toki.dmg (ad-hoc signed app inside) and Toki.exe. Signed releases: release.yml.
+# Artifacts: Euphonia.dmg (ad-hoc signed app inside) and Euphonia.exe. Signed releases: release.yml.
 name: build
 
 on:
@@ -29,11 +29,11 @@ jobs:
         run: |
           cargo build --profile dist --features playtest
           New-Item -ItemType Directory -Force -Path pkg | Out-Null
-          Copy-Item target/dist/toki.exe pkg/Toki.exe
+          Copy-Item target/dist/toki.exe pkg/Euphonia.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: Toki-Windows
-          path: pkg/Toki.exe
+          name: Euphonia-Windows
+          path: pkg/Euphonia.exe
 
   macos:
     runs-on: macos-latest
@@ -49,11 +49,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace
-      - name: Build universal Toki.app + Toki.dmg
+      - name: Build universal Euphonia.app + Euphonia.dmg
         run: |
           TOKI_FEATURES=playtest scripts/bundle_macos.sh
           scripts/sign_macos.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Toki-macOS
-          path: dist/release/Toki.dmg
+          name: Euphonia-macOS
+          path: dist/release/Euphonia.dmg

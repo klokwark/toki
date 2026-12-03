@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Toki API
+  title: Euphonia API
   version: "1.0"
   description: |
     The API of tokigame.com, shared by the game and the website. See README.md for the
@@ -165,7 +165,7 @@ paths:
                   noteCounts: { type: object, additionalProperties: { type: integer }, example: { easy: 212, hard: 618 } }
                   previewUrl: { type: string, description: 30 s preview clip (website player) }
                   previewStart: { type: number, description: "seconds into the song where the preview starts (new)" }
-                  summary: { type: string, description: "one-sentence intro for the song page (new)", example: "Definite by Nasko came to Toki on November 28, 2026 with its own hand-made world, licensed under CC BY 3.0." }
+                  summary: { type: string, description: "one-sentence intro for the song page (new)", example: "Definite by Nasko came to Euphonia on November 28, 2026 with its own hand-made world, licensed under CC BY 3.0." }
                   colors:
                     type: object
                     description: "new: the song's look, for tinting its page (title highlight, cover card)"

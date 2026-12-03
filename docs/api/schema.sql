@@ -1,4 +1,4 @@
--- Toki website database (PostgreSQL 15+). Covers everything in openapi.yaml: accounts,
+-- Euphonia website database (PostgreSQL 15+). Covers everything in openapi.yaml: accounts,
 -- songs, player maps, scores + ghosts, social, playlists, reports, releases, and the new
 -- competitive side (seasons, weekly challenges, medals, XP, Marathon events).
 -- Load: psql "$DATABASE_URL" -f schema.sql && psql "$DATABASE_URL" -f seed.sql

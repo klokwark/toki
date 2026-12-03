@@ -82,7 +82,7 @@ export async function readLevelHeader(path) {
   try {
     const pre = Buffer.alloc(16);
     await f.read(pre, 0, 16, 0);
-    if (pre.subarray(0, 8).toString("latin1") !== "TOKILVL\x1a") throw new Error("not a Toki level package");
+    if (pre.subarray(0, 8).toString("latin1") !== "TOKILVL\x1a") throw new Error("not a Euphonia level package");
     if (pre.readUInt16LE(8) !== 1) throw new Error("unknown package format " + pre.readUInt16LE(8));
     const len = pre.readUInt32LE(12);
     if (len > 4 * 1024 * 1024) throw new Error("header too large");
@@ -100,7 +100,7 @@ writes the whole manifest from a `songs/` folder with a `levels/` subfolder.
 
 ## 3. Uploading a package (admin)
 
-The developer exports packages from the Toki Editor. Give them a way to put one on the server,
+The developer exports packages from the Euphonia Editor. Give them a way to put one on the server,
 whichever fits the site (an admin upload form, or dropping files into the directory behind
 `/api/downloads/songs/levels/` and regenerating the manifest). When accepting a file:
 

@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Sign + notarize dist/Toki.app (built by scripts/bundle_macos.sh) and put it in
-#   dist/release/Toki.dmg   (one file: what players download and what the updater installs)
+# Sign + notarize dist/Euphonia.app (built by scripts/bundle_macos.sh) and put it in
+#   dist/release/Euphonia.dmg   (one file: what players download and what the updater installs)
+#   dist/release/Toki.dmg       (the same file under the old name, for the rename bridge)
+#
+# Rename bridge: games up to 0.4.4 update by copying `Toki.app` out of the DMG, so the DMG also
+# holds a hidden `Toki.app` (hard links to Euphonia.app's files: no extra space in the image).
+# Newer games copy Euphonia.app (src/update.rs). Drop the hidden copy and Toki.dmg once players
+# are past 0.4.4 and the new API serves Euphonia.dmg.
 #
 # Secrets (environment), see RELEASING.md:
 #   APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD, APPLE_TEAM_ID            -> Developer ID signing
@@ -9,16 +15,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP=dist/Toki.app
+APP=dist/Euphonia.app
 OUT=dist/release
 TMP=${RUNNER_TEMP:-$(mktemp -d)}
 mkdir -p "$OUT"
-[ -d "$APP" ] || { echo "dist/Toki.app missing - run scripts/bundle_macos.sh first"; exit 1; }
+[ -d "$APP" ] || { echo "dist/Euphonia.app missing - run scripts/bundle_macos.sh first"; exit 1; }
 
 SIGNED=0
 IDENTITY=""
 NOTARY=()
-KC="$TMP/toki-signing.keychain-db"
+KC="$TMP/euphonia-signing.keychain-db"
 
 cleanup() {
   security delete-keychain "$KC" >/dev/null 2>&1 || true
@@ -77,18 +83,24 @@ else
   codesign --force --deep -s - "$APP"
 fi
 
-rm -f "$OUT/Toki.dmg"
+rm -f "$OUT/Euphonia.dmg" "$OUT/Toki.dmg"
 
 STAGE="$TMP/dmg"
 rm -rf "$STAGE" && mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
+# The hidden Toki.app for 0.4.4 updaters: same files, hard-linked (pax -l), so the image
+# doesn't grow; the signature covers the bundle's contents, not its folder name.
+(cd "$STAGE" && pax -rwl -s ',^Euphonia\.app,Toki.app,' Euphonia.app .)
+chflags -h hidden "$STAGE/Toki.app"
+codesign --verify --deep --strict "$STAGE/Toki.app"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "Toki" -srcfolder "$STAGE" -ov -fs HFS+ -format UDZO "$OUT/Toki.dmg" >/dev/null
+hdiutil create -volname "Euphonia" -srcfolder "$STAGE" -ov -fs HFS+ -format UDZO "$OUT/Euphonia.dmg" >/dev/null
 rm -rf "$STAGE"
 if [ "$SIGNED" = 1 ]; then
-  codesign --force --timestamp --sign "$IDENTITY" "$OUT/Toki.dmg"
-  notarize "$OUT/Toki.dmg"
-  xcrun stapler staple "$OUT/Toki.dmg"
+  codesign --force --timestamp --sign "$IDENTITY" "$OUT/Euphonia.dmg"
+  notarize "$OUT/Euphonia.dmg"
+  xcrun stapler staple "$OUT/Euphonia.dmg"
 fi
+cp "$OUT/Euphonia.dmg" "$OUT/Toki.dmg"
 echo "$SIGNED" > "$OUT/macos-signed.txt"
 ls -l "$OUT"

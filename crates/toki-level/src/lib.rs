@@ -77,11 +77,11 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Io(e) => write!(f, "{e}"),
-            Error::NotAPackage => write!(f, "not a Toki level package"),
-            Error::NewerFormat(v) => write!(f, "made for a newer version of Toki (format {v}), update the game"),
+            Error::NotAPackage => write!(f, "not a Euphonia level package"),
+            Error::NewerFormat(v) => write!(f, "made for a newer version of Euphonia (format {v}), update the game"),
             Error::BadHeader(s) => write!(f, "damaged level package ({s})"),
-            Error::NoKey(kid) => write!(f, "this version of Toki can't open the level (key {kid}), update the game"),
-            Error::WrongKey(kid) => write!(f, "invalid signature: the level wasn't sealed with Toki's key {kid}"),
+            Error::NoKey(kid) => write!(f, "this version of Euphonia can't open the level (key {kid}), update the game"),
+            Error::WrongKey(kid) => write!(f, "invalid signature: the level wasn't sealed with Euphonia's key {kid}"),
             Error::Damaged(s) => write!(f, "damaged level package ({s})"),
             Error::NoEntry(s) => write!(f, "the level has no {s}"),
             Error::Invalid(s) => write!(f, "{s}"),

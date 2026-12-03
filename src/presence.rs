@@ -1,5 +1,5 @@
 //! Discord Rich Presence: what the player is doing in Toki, on their Discord profile
-//! ("Playing Toki", the song, the difficulty, the time left, the grade).
+//! ("Playing Euphonia", the song, the difficulty, the time left, the grade).
 //!
 //! The game talks to the Discord app on the same computer over its local IPC (the classic Rich
 //! Presence protocol): no network, no login, nothing secret. A worker thread owns the
@@ -18,10 +18,11 @@ use crate::app::Ctx;
 use crate::chart::Difficulty;
 use crate::song::SongEntry;
 
-/// The "Toki" application in the Discord Developer Portal. Public, not a secret.
+/// The game's application in the Discord Developer Portal (its name there is what Discord shows
+/// as "Playing …"; rename it to Euphonia in the portal). Public, not a secret.
 pub const APP_ID: &str = "1573365911921107105";
 /// The button under the activity.
-const BUTTON: (&str, &str) = ("Get Toki", "https://tokigame.com");
+const BUTTON: (&str, &str) = ("Get Euphonia", "https://tokigame.com");
 /// Image keys uploaded in the Developer Portal (Rich Presence → Art Assets).
 const LOGO: &str = "logo";
 /// Discord cuts each line at 128 characters and refuses lines shorter than 2.
@@ -169,7 +170,7 @@ pub fn shown(st: &State, private: bool, session: i64) -> Shown {
                 (s.start, s.end) = (Some(*start), *end);
                 s.small = Some(("lightshow", "In a song".into()));
             }
-            State::Charting { .. } => s.small = Some(("editor", "Toki Studio".into())),
+            State::Charting { .. } => s.small = Some(("editor", "Euphonia Studio".into())),
             _ => {}
         }
         return s;
@@ -182,7 +183,7 @@ pub fn shown(st: &State, private: bool, session: i64) -> Shown {
         State::Charting { song } => {
             let title = song.as_ref().filter(|s| !s.custom).map(|s| s.title.clone());
             let mut s = plain("Charting a level", title.as_deref());
-            s.small = Some(("editor", "Toki Studio".into()));
+            s.small = Some(("editor", "Euphonia Studio".into()));
             s
         }
         State::Playing { song, diff, auto, practice, start, end } => {
@@ -351,7 +352,7 @@ fn activity(s: &Shown) -> discord_rich_presence::activity::Activity<'_> {
         }
         a = a.timestamps(ts);
     }
-    let mut assets = Assets::new().large_image(LOGO).large_text("Toki");
+    let mut assets = Assets::new().large_image(LOGO).large_text("Euphonia");
     if let Some((key, text)) = &s.small {
         assets = assets.small_image(*key).small_text(text.as_str());
     }
@@ -577,10 +578,10 @@ mod tests {
         assert_eq!(v["type"], 0);
         assert_eq!(v["details"], "South Arcade - SplitScreen");
         assert_eq!(v["assets"]["large_image"], "logo");
-        assert_eq!(v["assets"]["large_text"], "Toki");
+        assert_eq!(v["assets"]["large_text"], "Euphonia");
         assert_eq!(v["assets"]["small_image"], "lightshow");
         assert_eq!(v["timestamps"]["end"], S + 5);
-        assert_eq!(v["buttons"][0]["label"], "Get Toki");
+        assert_eq!(v["buttons"][0]["label"], "Get Euphonia");
         assert_eq!(v["buttons"][0]["url"], "https://tokigame.com");
     }
 
