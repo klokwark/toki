@@ -13,10 +13,12 @@
 //! world) and in front of it (under the HUD).
 
 use crate::gfx::draw::{self, Align, F};
+use crate::chart::NoteKind;
 use crate::gfx::Gfx;
 use crate::song::SongEntry;
 use macroquad::prelude::*;
 use sha2::{Digest, Sha256};
+use std::cell::{Cell, RefCell};
 use wasmi::{Caller, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, TypedFunc};
 
 /// The two public keys a script must be signed with (Ed25519). The secrets behind them are
@@ -198,6 +200,12 @@ pub struct Info {
     pub difficulty: i32,
     /// REDUCE FLASHING is on: keep flashes small.
     pub calm: bool,
+    /// The court camera this frame, for `proj_*`: screen centre x, horizon, (yaw, lift, dolly).
+    pub cam_cx: f32,
+    pub cam_horizon: f32,
+    pub cam: (f32, f32, f32),
+    /// Where the paddle is (lane x, -1 .. 1).
+    pub paddle: f32,
 }
 
 #[derive(Clone)]
@@ -222,6 +230,13 @@ struct Host {
 }
 
 impl Host {
+    /// A court point (x across, y up, z away from the paddle line) on the screen, and its scale.
+    fn proj(&self, x: f32, y: f32, z: f32) -> (Vec2, f32) {
+        let i = &self.info;
+        let (q, s, _) = crate::scenes::game::proj_cam(i.cam_cx, i.cam_horizon, i.cam, vec3(x, y, z));
+        (q, s)
+    }
+
     fn push(&mut self, c: Cmd) {
         if self.cmds.len() < MAX_CMDS {
             self.cmds.push(c);
@@ -259,6 +274,10 @@ fn link(linker: &mut Linker<Host>) -> Result<(), wasmi::errors::LinkerError> {
     linker.func_wrap("toki", "hit", |c: Caller<'_, Host>| c.data().info.hit)?;
     linker.func_wrap("toki", "difficulty", |c: Caller<'_, Host>| c.data().info.difficulty)?;
     linker.func_wrap("toki", "calm", |c: Caller<'_, Host>| c.data().info.calm as i32)?;
+    linker.func_wrap("toki", "paddle", |c: Caller<'_, Host>| c.data().info.paddle)?;
+    linker.func_wrap("toki", "proj_x", |c: Caller<'_, Host>, x: f32, y: f32, z: f32| c.data().proj(x, y, z).0.x)?;
+    linker.func_wrap("toki", "proj_y", |c: Caller<'_, Host>, x: f32, y: f32, z: f32| c.data().proj(x, y, z).0.y)?;
+    linker.func_wrap("toki", "proj_s", |c: Caller<'_, Host>, x: f32, y: f32, z: f32| c.data().proj(x, y, z).1)?;
     // ---- drawing (colours are 0xRRGGBBAA)
     linker.func_wrap("toki", "additive", |mut c: Caller<'_, Host>, on: i32| c.data_mut().push(Cmd::Additive(on != 0)))?;
     linker.func_wrap("toki", "rect", |mut c: Caller<'_, Host>, x: f32, y: f32, w: f32, h: f32, col: u32| c.data_mut().push(Cmd::Rect(x, y, w, h, rgba(col))))?;
@@ -286,15 +305,42 @@ fn link(linker: &mut Linker<Host>) -> Result<(), wasmi::errors::LinkerError> {
     Ok(())
 }
 
+/// `draw_ball(x, y, r, kind, fade, spin, rgba) -> drawn`.
+type BallFn = TypedFunc<(f32, f32, f32, i32, f32, f32, i32), i32>;
+
 pub struct Script {
-    store: Store<Host>,
+    /// In a cell: `draw_ball` runs while the game draws (from `&self`).
+    store: RefCell<Store<Host>>,
     update: Option<TypedFunc<(), ()>>,
     back: Option<TypedFunc<(), ()>>,
     front: Option<TypedFunc<(), ()>>,
+    lane: Option<TypedFunc<(), ()>>,
+    ball: Option<BallFn>,
     back_cmds: Vec<Cmd>,
     front_cmds: Vec<Cmd>,
+    lane_cmds: Vec<Cmd>,
     /// Switched off after an error (a trap, out of fuel).
-    dead: bool,
+    dead: Cell<bool>,
+}
+
+/// The ball kinds as scripts number them (toki-script's `KIND_*`).
+fn kind_id(k: NoteKind) -> i32 {
+    match k {
+        NoteKind::Tap => 0,
+        NoteKind::Smash => 1,
+        NoteKind::Chain => 2,
+        NoteKind::Spike => 3,
+        NoteKind::Slide => 4,
+        NoteKind::Curve => 5,
+        NoteKind::Prism => 6,
+        NoteKind::Comet => 7,
+        NoteKind::Eclipse => 8,
+    }
+}
+
+fn pack_rgba(c: Color) -> u32 {
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    (b(c.r) << 24) | (b(c.g) << 16) | (b(c.b) << 8) | b(c.a)
 }
 
 impl Script {
@@ -336,42 +382,68 @@ impl Script {
         link(&mut linker).map_err(|e| e.to_string())?;
         let instance = linker.instantiate(&mut store, &module).map_err(|e| format!("can't start: {e}"))?.start(&mut store).map_err(|e| format!("can't start: {e}"))?;
         let get = |store: &Store<Host>, n: &str| instance.get_typed_func::<(), ()>(store, n).ok();
-        let (update, back, front) = (get(&store, "update"), get(&store, "draw_back"), get(&store, "draw_front"));
-        let mut s = Script { store, update, back, front, back_cmds: Vec::new(), front_cmds: Vec::new(), dead: false };
-        if let Ok(init) = instance.get_typed_func::<(), ()>(&s.store, "init") {
+        let (update, back, front, lane) = (get(&store, "update"), get(&store, "draw_back"), get(&store, "draw_front"), get(&store, "draw_lane"));
+        let ball = instance.get_typed_func::<(f32, f32, f32, i32, f32, f32, i32), i32>(&store, "draw_ball").ok();
+        let init = instance.get_typed_func::<(), ()>(&store, "init").ok();
+        let mut s = Script {
+            store: RefCell::new(store),
+            update,
+            back,
+            front,
+            lane,
+            ball,
+            back_cmds: Vec::new(),
+            front_cmds: Vec::new(),
+            lane_cmds: Vec::new(),
+            dead: Cell::new(false),
+        };
+        if let Some(init) = init {
             s.call(init)?;
         }
         Ok(s)
     }
 
     fn call(&mut self, f: TypedFunc<(), ()>) -> Result<(), String> {
-        let _ = self.store.set_fuel(FUEL_PER_CALL);
-        f.call(&mut self.store, ()).map_err(|e| e.to_string())
+        let st = self.store.get_mut();
+        let _ = st.set_fuel(FUEL_PER_CALL);
+        f.call(st, ()).map_err(|e| e.to_string())
     }
 
     /// One frame: run `update`, then record both layers.
     pub fn frame(&mut self, info: Info) {
-        if self.dead {
+        if self.dead.get() {
             return;
         }
-        self.store.data_mut().info = info;
-        let (u, b, f) = (self.update.clone(), self.back.clone(), self.front.clone());
-        let r = self.layer(u).and_then(|_| self.layer(b)).map(|c| self.back_cmds = c).and_then(|_| self.layer(f)).map(|c| self.front_cmds = c);
+        self.store.get_mut().data_mut().info = info;
+        let (u, b, f, l) = (self.update.clone(), self.back.clone(), self.front.clone(), self.lane.clone());
+        let r = self
+            .layer(u)
+            .and_then(|_| self.layer(b))
+            .map(|c| self.back_cmds = c)
+            .and_then(|_| self.layer(f))
+            .map(|c| self.front_cmds = c)
+            .and_then(|_| self.layer(l))
+            .map(|c| self.lane_cmds = c);
         if let Err(e) = r {
-            elog!("[script {}] stopped: {e}", self.store.data().name);
-            self.dead = true;
-            self.back_cmds.clear();
-            self.front_cmds.clear();
+            self.stop(&e);
         }
+    }
+
+    fn stop(&mut self, e: &str) {
+        elog!("[script {}] stopped: {e}", self.store.get_mut().data().name);
+        self.dead.set(true);
+        self.back_cmds.clear();
+        self.front_cmds.clear();
+        self.lane_cmds.clear();
     }
 
     /// Run one export, collecting what it draws.
     fn layer(&mut self, f: Option<TypedFunc<(), ()>>) -> Result<Vec<Cmd>, String> {
-        self.store.data_mut().cmds.clear();
+        self.store.get_mut().data_mut().cmds.clear();
         if let Some(f) = f {
             self.call(f)?;
         }
-        Ok(std::mem::take(&mut self.store.data_mut().cmds))
+        Ok(std::mem::take(&mut self.store.get_mut().data_mut().cmds))
     }
 
     /// Behind the court, over the level's world (call with the upright scene camera).
@@ -382,6 +454,44 @@ impl Script {
     /// In front of the court, under the HUD.
     pub fn draw_front(&self, g: &Gfx) {
         draw_cmds(g, &self.front_cmds);
+    }
+
+    /// On the court, in its camera (it rolls and flips with the lane), under the balls.
+    pub fn draw_lane(&self, g: &Gfx) {
+        if !self.dead.get() {
+            draw_cmds(g, &self.lane_cmds);
+        }
+    }
+
+    /// The script's look for one ball (`draw_ball`), drawn right away in the court camera.
+    /// True when the script drew the whole ball and the game's own body should be skipped.
+    pub fn draw_ball(&self, g: &Gfx, c: Vec2, r: f32, col: Color, kind: NoteKind, fade: f32, spin: f32) -> bool {
+        match self.ball_cmds(c, r, col, kind, fade, spin) {
+            Some((done, cmds)) => {
+                draw_cmds(g, &cmds);
+                done
+            }
+            None => false,
+        }
+    }
+
+    fn ball_cmds(&self, c: Vec2, r: f32, col: Color, kind: NoteKind, fade: f32, spin: f32) -> Option<(bool, Vec<Cmd>)> {
+        let f = self.ball.clone()?;
+        if self.dead.get() {
+            return None;
+        }
+        let mut st = self.store.try_borrow_mut().ok()?;
+        st.data_mut().cmds.clear();
+        // A ball is a small job: a tenth of a frame's fuel each.
+        let _ = st.set_fuel(FUEL_PER_CALL / 10);
+        match f.call(&mut *st, (c.x, c.y, r, kind_id(kind), fade, spin, pack_rgba(col) as i32)) {
+            Ok(done) => Some((done != 0, std::mem::take(&mut st.data_mut().cmds))),
+            Err(e) => {
+                elog!("[script {}] stopped: {e}", st.data().name);
+                self.dead.set(true);
+                None
+            }
+        }
     }
 }
 
@@ -430,6 +540,17 @@ mod tests {
       (func (export "draw_back") (call $rect (f32.const 1) (f32.const 2) (f32.const 3) (call $kick) (i32.const -1)))
       (func (export "draw_front") (call $rect (f32.const 5) (f32.const 6) (f32.const 7) (f32.const 8) (i32.const 255))))"#;
 
+    /// Custom balls and lane decorations.
+    const BALLS: &str = r#"(module
+      (import "toki" "circle" (func $circle (param f32 f32 f32 i32)))
+      (import "toki" "proj_x" (func $px (param f32 f32 f32) (result f32)))
+      (import "toki" "paddle" (func $paddle (result f32)))
+      (memory (export "memory") 1)
+      (func (export "draw_lane") (call $circle (call $px (call $paddle) (f32.const 0) (f32.const 0)) (f32.const 0) (f32.const 3) (i32.const -1)))
+      (func (export "draw_ball") (param f32 f32 f32 i32 f32 f32 i32) (result i32)
+        (call $circle (local.get 0) (local.get 1) (local.get 2) (local.get 6))
+        (i32.ne (local.get 3) (i32.const 3))))"#;
+
     const LOOP: &str = r#"(module (memory (export "memory") 1) (func (export "update") (loop (br 0))))"#;
 
     fn wasm(wat: &str) -> Vec<u8> {
@@ -461,9 +582,27 @@ mod tests {
     }
 
     #[test]
+    fn a_script_draws_balls_and_the_lane() {
+        let mut s = Script::start(&wasm(BALLS), "balls").unwrap();
+        s.frame(Info { cam_cx: 960.0, cam_horizon: 300.0, paddle: 0.5, ..Default::default() });
+        // The paddle's spot on the paddle line, through the court camera.
+        let want = crate::scenes::game::proj_cam(960.0, 300.0, (0.0, 0.0, 0.0), vec3(0.5, 0.0, 0.0)).0.x;
+        assert!(matches!(s.lane_cmds[..], [Cmd::Circle(x, _, _, _)] if (x - want).abs() < 1e-3 && x > 960.0));
+        let red = Color::new(1.0, 0.0, 0.0, 1.0);
+        let (done, cmds) = s.ball_cmds(vec2(10.0, 20.0), 5.0, red, NoteKind::Tap, 1.0, 0.0).unwrap();
+        assert!(done);
+        assert!(matches!(cmds[..], [Cmd::Circle(10.0, 20.0, 5.0, c)] if c.r == 1.0 && c.g == 0.0));
+        // A script can leave a kind to the game (here: spikes).
+        assert!(!s.ball_cmds(vec2(0.0, 0.0), 5.0, red, NoteKind::Spike, 1.0, 0.0).unwrap().0);
+        // Without draw_ball, the game draws every ball itself.
+        let plain = Script::start(&wasm(WAT), "plain").unwrap();
+        assert!(plain.ball_cmds(vec2(0.0, 0.0), 5.0, red, NoteKind::Tap, 1.0, 0.0).is_none());
+    }
+
+    #[test]
     fn an_endless_loop_runs_out_of_fuel() {
         let mut s = Script::start(&wasm(LOOP), "loop").unwrap();
         s.frame(Info::default());
-        assert!(s.dead);
+        assert!(s.dead.get());
     }
 }

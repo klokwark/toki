@@ -62,7 +62,7 @@ fn proj2d(cx: f32, p: Vec3) -> (Vec2, f32) {
 
 /// [`proj2d`] for a given horizon height and theme camera move (yaw, lift, dolly); also returns
 /// the point's depth in front of the eye (the drawing clamps it at 0.35).
-fn proj_cam(cx: f32, horizon: f32, (yaw, lift, dolly): (f32, f32, f32), p: Vec3) -> (Vec2, f32, f32) {
+pub(crate) fn proj_cam(cx: f32, horizon: f32, (yaw, lift, dolly): (f32, f32, f32), p: Vec3) -> (Vec2, f32, f32) {
     let p = if yaw != 0.0 {
         let (sn, cs) = yaw.sin_cos();
         let dz = p.z - YAW_PIVOT;
@@ -1104,6 +1104,10 @@ impl Game {
             hit: (-((tj - self.script_hit_t).max(0.0) as f32) * 6.0).exp(),
             difficulty: self.diff.index() as i32,
             calm: self.calm,
+            cam_cx: self.frame(ctx).x / 2.0,
+            cam_horizon: HORIZON_Y.with(|h| h.get()),
+            cam: COURT_CAM.with(|c| c.get()),
+            paddle: self.paddle,
         }
     }
 
@@ -3867,8 +3871,10 @@ impl Scene for Game {
             draw_line(a.x, a.y, b.x, b.y, 2.0, alpha(WHITE, 0.25 + 0.2 * pulse));
         }
 
-        // The script's front layer: over the court, under the balls and the HUD.
+        // The script's lane layer (in the court's camera), then its front layer: over the court,
+        // under the balls and the HUD.
         if let Some(s) = &self.script {
+            s.draw_lane(g);
             g.upright_scene();
             s.draw_front(g);
             g.resume_scene();
@@ -4061,6 +4067,7 @@ impl Scene for Game {
         let tau = std::f32::consts::TAU;
         let nice = self.viz.is_some();
         let viz = self.viz.as_ref();
+        let script = self.script.as_ref();
         let comet = self.comet;
         // Ball bodies are the sprites in assets/balls (gfx::balls::draw_ball); glows, flares and
         // the eclipse's corona are drawn live around them.
@@ -4072,6 +4079,10 @@ impl Scene for Game {
                 draw::disc(sh, r * 1.1, alpha(BG0, 0.45 * fade), 20);
             }
             if viz.is_some_and(|v| v.draw_ball(g, c, r, col, kind, fade, spin)) {
+                return;
+            }
+            // A level script can paint its own balls (docs/SCRIPTS.md, `draw_ball`).
+            if script.is_some_and(|s| s.draw_ball(g, c, r, col, kind, fade, spin)) {
                 return;
             }
             match kind {

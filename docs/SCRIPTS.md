@@ -27,7 +27,16 @@ without its decorations.
 | `init()` | once, when the level starts |
 | `update()` | every frame |
 | `draw_back()` | every frame: over the level's world, behind the court |
+| `draw_lane()` | every frame: on the court, in its camera (rolls and flips with the lane) |
 | `draw_front()` | every frame: over the court, under the balls and the HUD |
+| `draw_ball(x, y, r, kind, fade, spin, rgba) -> i32` | per ball: return 1 to replace the game's ball, 0 to draw under it |
+
+`draw_lane`, `draw_ball`, `proj` and `paddle` need Euphonia 0.4.5 or newer; an older game plays
+the level without the script. `proj(x, y, z)` turns a court point (x across the lane -1..1, y up,
+z away from the paddle line, balls start at z 3.3) into screen x, y and a scale. `paddle()` is
+the paddle's lane x. `draw_ball` gets the ball's screen centre and radius, its kind (`TAP` 0,
+`SMASH`, `CHAIN`, `SPIKE`, `SLIDE`, `CURVE`, `PRISM`, `COMET`, `ECLIPSE` 8), how far it has faded
+in (0..1), its spin, and the colour the game would use.
 
 It reads `time()`, `dt()`, `beat()`, `bpm()`, `kick()`, `snare()`, `energy()`, `bands()` /
 `band(i)` (the spectrum), `width()` / `height()` (the virtual screen, y down), `combo()`,

@@ -2,8 +2,14 @@
 //!
 //! A script is a `cdylib` built for `wasm32-unknown-unknown` that exports any of:
 //! `init()` (once), `update()` (every frame), `draw_back()` (over the level's world, behind
-//! the court) and `draw_front()` (over the court, under the balls and the HUD). Shapes are in
-//! the game's virtual screen (`width()` × `height()`, y down). Colours are 0xRRGGBBAA.
+//! the court), `draw_lane()` (on the court, in its camera: it rolls and flips with the lane;
+//! place things with [`proj`]), `draw_front()` (over the court, under the balls and the HUD) and
+//! `draw_ball(x, y, r, kind, fade, spin, rgba) -> i32` (one ball, drawn where the game draws it;
+//! return 1 to replace the game's ball, 0 to draw under it). Shapes are in the game's virtual
+//! screen (`width()` × `height()`, y down). Colours are 0xRRGGBBAA.
+//!
+//! `draw_lane`, `draw_ball`, [`proj`] and [`paddle`] need Euphonia 0.4.5 or newer (an older
+//! game plays the level without the script).
 //!
 //! The game only runs a script both Toki keys signed (`toki --sign-script`).
 
@@ -24,6 +30,10 @@ extern "C" {
     #[link_name = "hit"] fn t_hit() -> f32;
     #[link_name = "difficulty"] fn t_difficulty() -> i32;
     #[link_name = "calm"] fn t_calm() -> i32;
+    #[link_name = "paddle"] fn t_paddle() -> f32;
+    #[link_name = "proj_x"] fn t_proj_x(x: f32, y: f32, z: f32) -> f32;
+    #[link_name = "proj_y"] fn t_proj_y(x: f32, y: f32, z: f32) -> f32;
+    #[link_name = "proj_s"] fn t_proj_s(x: f32, y: f32, z: f32) -> f32;
     #[link_name = "additive"] fn t_additive(on: i32);
     #[link_name = "rect"] fn t_rect(x: f32, y: f32, w: f32, h: f32, c: u32);
     #[link_name = "circle"] fn t_circle(x: f32, y: f32, r: f32, c: u32);
@@ -59,6 +69,23 @@ pub fn hit() -> f32 { unsafe { t_hit() } }
 pub fn difficulty() -> i32 { unsafe { t_difficulty() } }
 /// REDUCE FLASHING is on: keep flashes small.
 pub fn calm() -> bool { unsafe { t_calm() != 0 } }
+/// Where the paddle is: lane x, -1 (left rail) .. 1 (right rail).
+pub fn paddle() -> f32 { unsafe { t_paddle() } }
+/// A point on the court (x across the lane -1..1, y up, z away from the paddle line; balls
+/// launch at z 3.3) on the screen: (x, y, scale). Sizes at that depth are `scale` × world units.
+/// For `draw_lane` and `draw_ball` (the court's camera).
+pub fn proj(x: f32, y: f32, z: f32) -> (f32, f32, f32) { unsafe { (t_proj_x(x, y, z), t_proj_y(x, y, z), t_proj_s(x, y, z)) } }
+
+/// `draw_ball`'s `kind`.
+pub const TAP: i32 = 0;
+pub const SMASH: i32 = 1;
+pub const CHAIN: i32 = 2;
+pub const SPIKE: i32 = 3;
+pub const SLIDE: i32 = 4;
+pub const CURVE: i32 = 5;
+pub const PRISM: i32 = 6;
+pub const COMET: i32 = 7;
+pub const ECLIPSE: i32 = 8;
 
 /// Light adds up (glows, beams) until switched off again.
 pub fn additive(on: bool) { unsafe { t_additive(on as i32) } }
