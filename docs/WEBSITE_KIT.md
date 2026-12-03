@@ -8,13 +8,18 @@ the API part also lives in the repo under `docs/api/`.
 toki-website-kit/
   KIT.md                this file
   screenshots/          1920×1080 PNG (+ 1280 px JPG for the web), game 0.4.4
-  brand/                logo.svg, mark.svg, favicon.svg, logo.png, app icon 1024, og image, social banners
-  fonts/                Kanit, Chakra Petch, Share Tech Mono, Exo 2 (+ OFL licences)
+  brand-optional/       logo.svg, mark.svg, favicon.svg, logo.png, app icon 1024, og image, social banners
+    fonts/              Kanit, Chakra Petch, Share Tech Mono, Exo 2 (+ OFL licences)
   api/                  README.md, openapi.yaml, schema.sql, seed.sql, ghosts.md
   api/mock/             one JSON file per endpoint: real response shapes with seed data
 ```
 
-## 1. Brand
+## 1. Brand (optional)
+
+**Optional.** This is the game's own look (dark, neon, Kanit italics). The website doesn't have
+to use it: the plan is the light Shazam-style layout in section 2. Keep only the name, the logo
+/ app icon (for the header, favicon and download buttons) and the song credits. Use the colours
+and fonts below only where they help (e.g. the dark cover cards, the grade colours).
 
 **Name:** Toki (always capitalised like that; the logo is all caps: TOKI).
 **One-liner:** A one-paddle rhythm game.
@@ -66,7 +71,44 @@ the same or the visitor's locale.
 `brand/favicon.svg`, `brand/icon-1024.png` (the app icon). Keep the logo on dark backgrounds;
 minimum clear space around it = the height of the "O".
 
-## 2. Copy
+## 2. Design direction: Shazam-style hub
+
+The look to build: Shazam's current song pages (light, airy, a lot of white space), with
+Toki's content. Take the layout and the feel, not their assets: no Shazam logo, name, icons or
+text.
+
+**Overall:** a light background with a soft pastel blur that takes the song's colours (for
+Definite: rose and peach over lavender), white cards with large radii, near-black text, one
+black pill button per screen as the main action, grey pill buttons for secondary actions,
+thin dividers, no heavy borders. A clean grotesque for the UI (Inter, Manrope or similar) and
+a heavy one for headlines; the game fonts only as accents (scores in Share Tech Mono).
+
+**Top:** a thin announcement strip (dismissable): "Marathon #1 starts January 9 →" or
+"Toki 0.4.4 is out →". Then the nav: TOKI logo left; links Download · Songs · Rankings ·
+Season · Events · Player maps; a round search button; an outline pill "Log in" (an avatar chip
+once logged in).
+
+**Song page** (the page to build first; one screen, everything from `GET /api/songs/:slug`):
+
+| area | Shazam | Toki |
+|---|---|---|
+| left | huge bold title with a marker highlight behind it, artist line with a chevron, `shazams · genre · year` | title highlighted in `colors.accent`, artist (→ more by the artist), `plays · genre · BPM` |
+| left buttons | black pill "Open in Apple Music", ⋮ menu, round play button, small line under it | black pill **Play in Toki** (`toki://song/<slug>`; no game installed → /download), ⋮ (add to playlist, share, report), round ▶ (preview), "Free for Windows and macOS" |
+| centre | the cover in a dark rounded card with thin lines, a share button on it | the cover in a dark card tinted with `colors.dark`, the song title running down the side, share button |
+| right | "Song Details": a summary sentence, rows (Album, Released, Label, Language), BPM + slider bars (Energy, Danceability…), "More Details" | `summary`; rows **Artist · Licence (CC BY 3.0, linked) · Added · Charter · Length**; difficulty tabs EASY…ULTRA, then **Notes** and the bars **Density · Burst · Tech · Stamina** from `attributes[difficulty]` (ⓘ explains each); grey pill **Leaderboard** |
+| bottom | floating "Now Previewing" player: art, title, time, progress, ⏮ ▶ ⏭, volume, ✕ | the same bar playing `previewUrl` from `previewStart`; it stays while browsing (playlists play song after song) |
+| tooltip | "Click to Shazam" coach mark | first visit: "Get Toki: free download" pointing at the nav |
+
+Below the fold: the leaderboard (difficulty tabs, mods tags, a ghost button per row → the ghost
+player), friends' scores (logged in), "Watch the #1 run", playlists with this song, more by the
+artist.
+
+**Other pages in the same style:** Songs = a grid of cover cards with the title and artist
+under them (filters as pills); Rankings / Season = clean tables, the top 3 as big cards;
+player profile = avatar and name as the big headline, stats as the right-hand details panel,
+medals as a row of icons; Events = the Marathon as a hero with a countdown pill.
+
+## 3. Copy
 
 **Taglines** (pick one per place):
 - A one-paddle rhythm game.
@@ -133,7 +175,7 @@ difficulty, race your friends, make playlists, and build your own levels in the 
 
 Every song from the API carries `credit`, `source` and `license`: render them on its page.
 
-## 3. Pages
+## 4. Pages
 
 | page | sections | API (see api/openapi.yaml; mock file in api/mock/) |
 |---|---|---|
@@ -151,7 +193,7 @@ Every song from the API carries `credit`, `source` and `license`: render them on
 | **Account** `/account` | profile edit, Steam link, password, sessions (log out everywhere), data export, delete | `GET /api/game/me` (`me.json`), `PATCH /api/me/profile`, `GET /api/me/progress` (`me.progress.json`) |
 | **Moderation** `/admin` (moderators) | player-map review queue (approve / reject with note → the game shows it), reports, flagged runs | `POST /api/admin/songs/:id/review`, reports table |
 | **Legal** `/terms`, `/privacy`, `/copyright` | the game links to `/copyright` for notices and counter-notices | static |
-| **Press** `/press` | fact sheet (this section 1 + 2), screenshots zip, logos, contact | static |
+| **Press** `/press` | fact sheet (sections 1 and 3), screenshots zip, logos, contact | static |
 
 **Components:** SongCard (cover, title, artist, BPM, difficulty dots / medal icons), GradeBadge
 (SS / S amber, A cyan, B iris, C/D dim, F coral), ModTag (HD, FL, SU, SD, PO, MR, NF), Leaderboard
@@ -164,7 +206,7 @@ coloured judgement ticks; data format in api/ghosts.md).
 `toki://user/<username>` (to add in the game: listed here so the site can use them from the
 start; until then link to /download).
 
-## 4. Data to start with
+## 5. Data to start with
 
 - `api/schema.sql` + `api/seed.sql`: a PostgreSQL database with 11 sample players, Definite
   (real note counts and chart hashes) and 5 sample player maps, 319 runs, boards, rankings,
@@ -175,7 +217,7 @@ start; until then link to /download).
   can be built before the backend (serve the folder and map routes to files).
 - Regenerate both: `python3 tools/gen_api_seed.py .` in the game repo.
 
-## 5. Rules for the backend
+## 6. Rules for the backend
 
 Read `api/README.md` first: the endpoints marked **game ≤ 0.4.4** are used by every released
 copy of the game: same paths, same field names, same error codes, or those players break. The

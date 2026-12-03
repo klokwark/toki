@@ -204,8 +204,26 @@ def song_json(s):
                               'showcase', 'charter', 'download', 'genre', 'moods', 'createdAt', 'status', 'license', 'ranked')}
 def W(name, obj): json.dump(obj, open(os.path.join(MOCK, name), 'w'), indent=2, ensure_ascii=False)
 W('songs.json', dict(songs=[song_json(s) for s in live_songs]))
+def attributes(notes, dur):
+    ts = sorted(n['t'] for n in notes)
+    nps = len(ts) / dur
+    peak, j = 0, 0
+    for i in range(len(ts)):
+        while ts[i] - ts[j] > 4.0: j += 1
+        peak = max(peak, i - j + 1)
+    peak /= 4.0
+    busy = sum(1 for k in range(int(dur // 4)) if sum(1 for t in ts if k * 4 <= t < k * 4 + 4) / 4.0 >= nps)
+    kinds = {}
+    for n in notes: kinds[n.get('kind', 'tap')] = kinds.get(n.get('kind', 'tap'), 0) + 1
+    return dict(notes=len(ts), notesPerSecond=round(nps, 2), peakNotesPerSecond=round(peak, 2), density=round(min(1, nps / 6), 2),
+                burst=round(min(1, peak / 10), 2), tech=round(1 - kinds.get('tap', 0) / len(ts), 2),
+                stamina=round(busy / max(1, int(dur // 4)), 2), kinds=kinds)
+attrs = {k: attributes(json.load(open(os.path.join(d, k + '.json')))['notes'], sj['duration']) for k in DIFFS}
 W('song.nasko-definite.json', dict(song=song_json(songs[0]), credit=sj['credit'], source=sj['source'], license='CC-BY-3.0',
-                                   noteCounts=counts, previewUrl='/api/downloads/songs/nasko-definite/preview.ogg'))
+                                   noteCounts=counts, previewUrl='/api/downloads/songs/nasko-definite/preview.ogg',
+                                   previewStart=sj.get('preview_start', 0),
+                                   summary='Definite by Nasko came to Toki on November 28, 2026 with its own hand-made world, licensed under CC BY 3.0.',
+                                   colors=dict(accent='#e38384', dark='#150809', light='#ffaea3'), attributes=attrs))
 b = board('nasko-definite', 'hard')
 W('leaderboard.nasko-definite.hard.json', dict(total=len(b), me=dict(rank=b[2]['rank'], score=b[2]['score']), entries=b))
 W('rankings.json', dict(players=rk, me=rk[0], total=len(rk)))

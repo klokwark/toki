@@ -164,6 +164,31 @@ paths:
                   license: { type: string, example: CC-BY-3.0 }
                   noteCounts: { type: object, additionalProperties: { type: integer }, example: { easy: 212, hard: 618 } }
                   previewUrl: { type: string, description: 30 s preview clip (website player) }
+                  previewStart: { type: number, description: "seconds into the song where the preview starts (new)" }
+                  summary: { type: string, description: "one-sentence intro for the song page (new)", example: "Definite by Nasko came to Toki on November 28, 2026 with its own hand-made world, licensed under CC BY 3.0." }
+                  colors:
+                    type: object
+                    description: "new: the song's look, for tinting its page (title highlight, cover card)"
+                    properties:
+                      accent: { type: string, example: "#e38384" }
+                      dark: { type: string, example: "#150809" }
+                      light: { type: string, example: "#ffaea3" }
+                  attributes:
+                    type: object
+                    description: |
+                      new: per difficulty, computed from the chart, for the detail bars on the song page.
+                      Bars are 0..1; the raw numbers are next to them.
+                    additionalProperties:
+                      type: object
+                      properties:
+                        notes: { type: integer }
+                        notesPerSecond: { type: number }
+                        peakNotesPerSecond: { type: number, description: busiest 4 seconds }
+                        density: { type: number, description: "notesPerSecond / 6, capped at 1" }
+                        burst: { type: number, description: "peakNotesPerSecond / 10, capped at 1" }
+                        tech: { type: number, description: "share of notes that aren't plain taps (smash, slide, spike, curve, chain, prism, comet, eclipse)" }
+                        stamina: { type: number, description: "share of the song spent in passages at or above the average density" }
+                        kinds: { type: object, additionalProperties: { type: integer }, description: "note count per kind" }
   /api/downloads/songs/manifest.json:
     get:
       tags: [songs]
