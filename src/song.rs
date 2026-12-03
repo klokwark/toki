@@ -525,9 +525,10 @@ impl Library {
     /// Re-read every root; queue imports for new audio files.
     ///
     /// Precedence when the same id shows up twice: folders and packages in the dev / bundled
-    /// roots (a level being worked on), then downloaded or imported packages
+    /// roots (a level being worked on), then downloaded official packages
     /// (`<data>/levels`), then the user's song folder (where older plain downloads of the same
-    /// song may still sit), then player maps.
+    /// song may still sit), then levels the player handed over (`<data>/levels/imported`), then
+    /// player maps.
     pub fn rescan(&mut self) {
         let mut songs = Vec::new();
         let mut locked: Vec<SongEntry> = Vec::new();
@@ -580,6 +581,27 @@ impl Library {
                     }
                 } else if is_audio(&p) {
                     self.queue_import(p, root.clone(), false);
+                }
+            }
+        }
+        // Levels the player handed over (opened with the game, dropped on the window): player
+        // levels. An official level with the same id comes first.
+        if let Ok(rd) = std::fs::read_dir(crate::level::imported_dir()) {
+            let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
+            entries.sort();
+            for p in entries {
+                if p.file_name().map(|n| n.to_string_lossy().starts_with('.')).unwrap_or(true) || !crate::level::is_package_path(&p) {
+                    continue;
+                }
+                if let Some(mut e) = SongEntry::load_package(&p) {
+                    e.player = true;
+                    if (!e.meta.dev_only || dev_mode) && !songs.iter().any(|s: &SongEntry| s.id == e.id) {
+                        songs.push(e);
+                    }
+                } else if let Some(e) = SongEntry::locked_package(&p) {
+                    if !locked.iter().any(|s| s.id == e.id) {
+                        locked.push(e);
+                    }
                 }
             }
         }

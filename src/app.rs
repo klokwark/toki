@@ -379,12 +379,14 @@ impl Ctx {
     /// the library. One the game can't play still goes in, greyed out with the reason.
     fn take_dropped_levels(&mut self) {
         let mut results = Vec::new();
+        let online = &self.online;
+        let official = |id: &str| online.studio_known(id);
         for f in get_dropped_files() {
             results.push(match (&f.path, &f.bytes) {
-                (Some(p), _) if crate::level::is_package_path(p) => crate::level::import_file(p),
+                (Some(p), _) if crate::level::is_package_path(p) => crate::level::import_file(p, &official),
                 (p, Some(b)) if toki_level::is_package_bytes(b) => {
                     let name = p.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| t!("core.app.the_file").into());
-                    crate::level::import_bytes(&name, b)
+                    crate::level::import_bytes(&name, b, &official)
                 }
                 _ => continue,
             });
@@ -395,7 +397,7 @@ impl Ctx {
         opened.extend(crate::macos_open::take());
         for p in opened {
             results.push(if crate::level::is_package_path(&p) {
-                crate::level::import_file(&p)
+                crate::level::import_file(&p, &official)
             } else {
                 Err(t!("core.level.not_a_level", file = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
             });

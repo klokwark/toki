@@ -467,6 +467,7 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
     match s.scene.as_str() {
         "title" => Box::new(scenes::title::Title::new(ctx)),
         "select" => Box::new(scenes::select::Select::new(ctx)),
+        "players" => Box::new(scenes::select::Select::with_tab(ctx, scenes::select::Tab::Players)),
         "playmenu" => Box::new(scenes::playmenu::PlayMenu::new(ctx)),
         "playerload" => Box::new(scenes::playerload::PlayerLoad::new(ctx)),
         "settings" => Box::new(scenes::settings::SettingsScene::new(ctx)),

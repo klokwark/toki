@@ -73,6 +73,21 @@ pub fn levels_dir() -> PathBuf {
     d
 }
 
+/// Levels a player handed over (opened with the game, dropped on the window): player levels,
+/// listed with the player maps. Official levels sit in `levels_dir` itself, where the official
+/// catalog downloads them.
+pub fn imported_dir() -> PathBuf {
+    let d = levels_dir().join("imported");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+/// Is the level `id` one the player handed over (in `imported_dir`)? Those aren't on
+/// tokigame.com under that id: their scores stay local.
+pub fn is_imported(id: &str) -> bool {
+    toki_level::valid_id(id) && levels_dir().join("imported").join(format!("{id}.{EXT}")).is_file()
+}
+
 /// Per-level scratch folder (generated cover art etc.; never media).
 pub fn cache_dir(id: &str) -> PathBuf {
     crate::song::data_dir().join("levels").join("cache").join(id)
@@ -187,10 +202,13 @@ pub struct Imported {
     pub lock: Option<Lock>,
 }
 
-/// Copy a level someone handed over to `<data>/levels/<id>.toki` (replacing an older build of the
-/// same level). A real package this build can't open (newer key, invalid signature, damaged)
-/// still goes in, greyed out with the reason, unless it would replace a copy that plays.
-pub fn import_file(src: &Path) -> Result<Imported, String> {
+/// Copy a level someone handed over into the library, replacing an older build of the same
+/// level. It's a player level (`<data>/levels/imported/<id>.toki`, listed with the player maps)
+/// unless the official catalog lists its id (`official`: what tokigame.com's catalog says, None
+/// while it isn't loaded); then it goes with the official levels (`<data>/levels/<id>.toki`).
+/// A real package this build can't open (newer key, invalid signature, damaged) still goes in,
+/// greyed out with the reason, unless it would replace a copy that plays.
+pub fn import_file(src: &Path, official: &dyn Fn(&str) -> Option<bool>) -> Result<Imported, String> {
     if FORBIDDEN.load(std::sync::atomic::Ordering::SeqCst) {
         return Err(t!("core.level.recording").into());
     }
@@ -200,9 +218,20 @@ pub fn import_file(src: &Path) -> Result<Imported, String> {
     let h = &p.header;
     let lock = p.unlock(keyring()).err().map(|e| Lock::of(&e));
     let label = format!("{} - {}", h.info.artist, h.info.title);
-    let dest = levels_dir().join(format!("{}.{EXT}", h.id));
+    let file = format!("{}.{EXT}", h.id);
+    let is_official = official(&h.id);
+    let dest = if is_official == Some(true) { levels_dir().join(&file) } else { imported_dir().join(&file) };
     if lock.is_some() && dest.is_file() && open(&dest).is_ok() {
         return Err(t!("core.level.already_have", level = &label, reason = lock.map(|l| l.reason()).unwrap_or_default()));
+    }
+    // Before imports had their own folder they went in with the official levels, where the
+    // library lists them as official. A copy there the catalog doesn't confirm goes: if it was
+    // an official download after all, the next catalog sync brings it back.
+    if is_official != Some(true) {
+        let old = levels_dir().join(&file);
+        if old.is_file() && std::fs::canonicalize(&old).ok() != std::fs::canonicalize(src).ok() {
+            let _ = std::fs::remove_file(&old);
+        }
     }
     let done = Imported { label, lock };
     if std::fs::canonicalize(src).ok() == std::fs::canonicalize(&dest).ok() {
@@ -218,13 +247,13 @@ pub fn import_file(src: &Path) -> Result<Imported, String> {
 }
 
 /// Same for a dropped file that only arrived as bytes (some platforms don't give a path).
-pub fn import_bytes(name: &str, bytes: &[u8]) -> Result<Imported, String> {
+pub fn import_bytes(name: &str, bytes: &[u8], official: &dyn Fn(&str) -> Option<bool>) -> Result<Imported, String> {
     if !toki_level::is_package_bytes(bytes) {
         return Err(t!("core.level.not_a_level", file = name));
     }
     let tmp = levels_dir().join(format!(".incoming-{}.{EXT}", std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    let r = import_file(&tmp);
+    let r = import_file(&tmp, official);
     let _ = std::fs::remove_file(&tmp);
     r
 }
