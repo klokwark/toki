@@ -196,7 +196,7 @@ pub struct Select {
 /// Catalog entry -> a song entry the list can draw (no files yet).
 fn stand_in(r: &RemoteSong) -> SongEntry {
     let mut charts = [None; 5];
-    for d in Difficulty::ALL {
+    for d in Difficulty::WITH_ULTRA {
         charts[d.index()] = r.has_difficulty(diff_key(d)).then_some(ChartInfo { level: 0, notes: 0, fingerprint: 0 });
     }
     SongEntry {
