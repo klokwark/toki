@@ -100,9 +100,10 @@ opt-level = 3
 lto = "thin"
 debug = false
 
-# Fully optimized, stripped build used for distributable releases.
+# Stripped build used for distributable releases. Thin LTO with parallel codegen: CI builds
+# in a fraction of the time of fat LTO / one codegen unit, for a few percent of speed.
 [profile.dist]
 inherits = "release"
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+codegen-units = 16
 strip = true
