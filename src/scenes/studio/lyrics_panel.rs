@@ -10,29 +10,35 @@ use super::*;
 use crate::lyrics::{self, Transcription};
 use crate::ui::FieldOpts;
 
-const LANGS: [(&str, Option<&str>); 11] = [
-    ("AUTO", None),
-    ("ENGLISH", Some("en")),
-    ("GERMAN", Some("de")),
-    ("SPANISH", Some("es")),
-    ("FRENCH", Some("fr")),
-    ("PORTUGUESE", Some("pt")),
-    ("ITALIAN", Some("it")),
-    ("DUTCH", Some("nl")),
-    ("JAPANESE", Some("ja")),
-    ("KOREAN", Some("ko")),
-    ("ARABIC", Some("ar")),
-];
+/// The languages Whisper may be told the song is in (None = it guesses).
+const LANGS: [Option<&str>; 11] = [None, Some("en"), Some("de"), Some("es"), Some("fr"), Some("pt"), Some("it"), Some("nl"), Some("ja"), Some("ko"), Some("ar")];
+
+/// Their names in the player's language, in `LANGS` order.
+fn lang_names() -> [&'static str; 11] {
+    [
+        t!("editor.lyr.lang_auto"),
+        t!("editor.lyr.lang_en"),
+        t!("editor.lyr.lang_de"),
+        t!("editor.lyr.lang_es"),
+        t!("editor.lyr.lang_fr"),
+        t!("editor.lyr.lang_pt"),
+        t!("editor.lyr.lang_it"),
+        t!("editor.lyr.lang_nl"),
+        t!("editor.lyr.lang_ja"),
+        t!("editor.lyr.lang_ko"),
+        t!("editor.lyr.lang_ar"),
+    ]
+}
 
 #[derive(Default)]
 pub struct State {
     /// The pasted lyrics.
-    text: String,
+    pub(super) text: String,
     /// Filled from the song's .lrc the first time the panel opens.
     loaded: bool,
     lang: usize,
-    job: Option<Transcription>,
-    error: Option<String>,
+    pub(super) job: Option<Transcription>,
+    pub(super) error: Option<String>,
 }
 
 impl Studio {
@@ -44,13 +50,13 @@ impl Studio {
             Ok(words) => {
                 let words: Vec<LyricWord> = words.iter().map(|w| LyricWord { t: w.t0, e: w.t1, w: w.text.clone(), l: w.line as u32, s: w.section.clone(), b: w.backing }).collect();
                 let n = words.len();
-                self.p.checkpoint_named("Whisper lyrics");
+                self.p.checkpoint_named(t!("editor.hist.whisper"));
                 self.p.level.words = words;
                 self.lyr.error = None;
-                self.say(format!("Whisper timed {n} words. Save to keep them"), MINT);
+                self.say(tn!("editor.lyr.timed", n), MINT);
             }
             Err(e) if e == lyrics::CANCELLED => self.lyr.error = None,
-            Err(e) => self.lyr.error = Some(e.clone()),
+            Err(e) => self.lyr.error = Some(lyrics::describe(e)),
         }
         self.lyr.job = None;
     }
@@ -62,15 +68,15 @@ impl Studio {
                 self.lyr.text = lrc;
             }
         }
-        Self::title(ctx, c, Icon::Mic, "LYRICS  ·  WHISPER");
-        Self::note_line(ctx, c, "Paste the lyrics (plain text or LRC) so the words come out exactly right, or leave it empty and let Whisper write them down. Then TRANSCRIBE.", TEXT_DIM);
+        Self::title(ctx, c, Icon::Mic, t!("editor.lyr.title"));
+        Self::note_line(ctx, c, t!("editor.lyr.intro"), TEXT_DIM);
         if let Some(r) = c.next(200.0) {
             self.kit.anchor("lyr_text", r);
-            let o = FieldOpts { max_chars: 30000, placeholder: "Paste lyrics here (optional)", ..FieldOpts::default() };
+            let o = FieldOpts { max_chars: 30000, placeholder: t!("editor.lyr.placeholder"), ..FieldOpts::default() };
             ctx.ui.text_area(&ctx.gfx, "lyr_text", r, &mut self.lyr.text, &o);
         }
-        let names: Vec<&str> = LANGS.iter().map(|(n, _)| *n).collect();
-        if let Some(i) = self.drop(ctx, c, "lyr_lang", "Language", &names, self.lyr.lang) {
+        let names = lang_names();
+        if let Some(i) = self.drop(ctx, c, "lyr_lang", t!("editor.lyr.language"), &names, self.lyr.lang) {
             self.lyr.lang = i;
         }
         let running = self.lyr.job.as_ref().map(|j| j.progress());
@@ -79,26 +85,26 @@ impl Studio {
                 draw_rectangle(r.x, r.y + 6.0, r.w, 16.0, kit::FIELD);
                 draw_rectangle(r.x, r.y + 6.0, r.w * clamp01(p), 16.0, ctx.stage.accent);
                 kit::hair(Rect::new(r.x, r.y + 6.0, r.w, 16.0), kit::HAIR);
-                draw::text_t(&ctx.gfx, F::Mono, &format!("LISTENING  {:.0}%", p * 100.0), r.x + r.w / 2.0, r.y + 14.0, 12.0, 0.1, WHITE, Align::Center);
+                draw::text_t(&ctx.gfx, F::Mono, &t!("editor.lyr.listening", pct = format!("{:.0}", p * 100.0)), r.x + r.w / 2.0, r.y + 14.0, 12.0, 0.1, WHITE, Align::Center);
             }
-            if self.btn(ctx, c, "lyr_cancel", "CANCEL", Some(Icon::Close), false) {
+            if self.btn(ctx, c, "lyr_cancel", t!("editor.lyr.cancel"), Some(Icon::Close), false) {
                 if let Some(job) = &self.lyr.job {
                     job.cancel();
                 }
             }
         } else if lyrics::model_bundled() {
-            if self.btn(ctx, c, "lyr_go", "TRANSCRIBE", Some(Icon::Wand), true) {
+            if self.btn(ctx, c, "lyr_go", t!("editor.lyr.transcribe"), Some(Icon::Wand), true) {
                 self.lyr.error = None;
-                self.lyr.job = Some(Transcription::start(self.p.song.buffer.clone(), &self.lyr.text, LANGS[self.lyr.lang].1));
+                self.lyr.job = Some(Transcription::start(self.p.song.buffer.clone(), &self.lyr.text, LANGS[self.lyr.lang]));
             }
         } else {
-            Self::note_line(ctx, c, "This build has no Whisper model: run scripts/fetch_whisper_model.sh and build again.", AMBER);
+            Self::note_line(ctx, c, if cfg!(target_os = "macos") { t!("editor.lyr.err_mac") } else { t!("editor.lyr.no_model") }, AMBER);
         }
         if let Some(e) = self.lyr.error.clone() {
             Self::note_line(ctx, c, &e, CORAL);
         }
-        if !self.p.level.words.is_empty() && self.btn(ctx, c, "lyr_clear", &format!("CLEAR {} WORDS", self.p.level.words.len()), Some(Icon::Trash), false) {
-            self.p.checkpoint_named("Clear lyrics");
+        if !self.p.level.words.is_empty() && self.btn(ctx, c, "lyr_clear", &tn!("editor.lyr.clear", self.p.level.words.len()), Some(Icon::Trash), false) {
+            self.p.checkpoint_named(t!("editor.hist.clear_lyrics"));
             self.p.level.words.clear();
         }
     }

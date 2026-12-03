@@ -43,7 +43,21 @@ enum Click {
     Terms,
 }
 
+/// How the login screen was left while it runs inside the first-run setup (`Login::onboarding`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Done {
+    LoggedIn,
+    /// PLAY AS GUEST.
+    Guest,
+    /// Esc: back to the setup's account step.
+    Back,
+}
+
 pub struct Login {
+    /// Inside the first-run setup (scenes/onboarding.rs): no menu music, and leaving sets
+    /// `done` instead of opening the main menu.
+    pub onboarding: bool,
+    pub done: Option<Done>,
     t: f32,
     login: String,
     password: String,
@@ -79,7 +93,23 @@ impl Login {
             },
             retry: if e.is_unreachable() { Retry::Ping } else { Retry::None },
         });
-        Login { t: 0.0, login, password: String::new(), pending: None, ping: None, msg, msg_t: 0.0, click: None, shake: 0.0, muted: false, tab_to: None }
+        Login { onboarding: false, done: None, t: 0.0, login, password: String::new(), pending: None, ping: None, msg, msg_t: 0.0, click: None, shake: 0.0, muted: false, tab_to: None }
+    }
+
+    /// The login screen inside the first-run setup: it comes back there when it's left.
+    pub fn for_onboarding(ctx: &mut Ctx) -> Login {
+        let mut l = Login::new(ctx);
+        l.onboarding = true;
+        l
+    }
+
+    /// Leaving: the main menu, or back into the first-run setup.
+    fn leave(&mut self, ctx: &mut Ctx, how: Done) -> Option<Box<dyn Scene>> {
+        if self.onboarding {
+            self.done = Some(how);
+            return None;
+        }
+        Some(Box::new(super::title::Title::new(ctx)))
     }
 
     fn set_muted(&mut self, ctx: &mut Ctx, muted: bool) {
@@ -127,7 +157,13 @@ impl Scene for Login {
         self.t += ctx.dt;
         self.msg_t += ctx.dt;
         self.shake = (self.shake - ctx.dt * 3.0).max(0.0);
-        super::title::ensure_menu_music(ctx);
+        if self.done.is_some() {
+            return None;
+        }
+        // The first-run setup is silent until its end.
+        if !self.onboarding {
+            super::title::ensure_menu_music(ctx);
+        }
 
         // Finished login request?
         if let Some(rx) = &self.pending {
@@ -142,7 +178,7 @@ impl Scene for Login {
                     if self.muted {
                         self.set_muted(ctx, false);
                     }
-                    return Some(Box::new(super::title::Title::new(ctx)));
+                    return self.leave(ctx, Done::LoggedIn);
                 }
                 Ok(Err(e)) => {
                     self.pending = None;
@@ -162,7 +198,7 @@ impl Scene for Login {
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
                     self.pending = None;
-                    self.say("something went wrong — try again", CORAL, Retry::None);
+                    self.say(t!("menus.login.went_wrong"), CORAL, Retry::None);
                 }
             }
         }
@@ -170,7 +206,7 @@ impl Scene for Login {
             match rx.try_recv() {
                 Ok(Ok(())) => {
                     self.ping = None;
-                    self.say(format!("connected to {}", api::host_label()), MINT, Retry::None);
+                    self.say(t!("menus.login.connected", host = api::host_label()), MINT, Retry::None);
                 }
                 Ok(Err(e)) => {
                     self.ping = None;
@@ -181,10 +217,12 @@ impl Scene for Login {
             }
         }
 
-        // Keyboard: Tab / Shift+Tab switch fields, Enter logs in, Esc quits.
+        // Keyboard: Tab / Shift+Tab switch fields, Enter logs in, Esc plays as a guest.
         if is_key_pressed(KeyCode::Escape) {
-            ctx.quit = true;
-            return None;
+            if self.onboarding {
+                ctx.play(Sfx::UiBack);
+            }
+            return self.leave(ctx, Done::Back);
         }
         if is_key_pressed(KeyCode::Tab) && !self.busy() {
             let back = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
@@ -224,18 +262,19 @@ impl Scene for Login {
                 let url = api::register_url();
                 online::open_in_browser(url.clone());
                 let shown = url.split("://").nth(1).unwrap_or(&url).to_string();
-                self.say(format!("opened {shown} in your browser — come back here to log in"), ctx.stage.accent, Retry::None);
+                self.say(t!("menus.login.opened", page = shown), ctx.stage.accent, Retry::None);
             }
-            Some(Click::Forgot) => self.say("password reset is coming soon", ctx.stage.accent, Retry::None),
+            Some(Click::Forgot) => self.say(t!("menus.login.reset_soon"), ctx.stage.accent, Retry::None),
             Some(Click::Terms) => online::open_in_browser(api::site_url("/terms")),
-            Some(Click::Quit) => ctx.quit = true,
+            // Logging in is optional: play as a guest.
+            Some(Click::Quit) => return self.leave(ctx, Done::Guest),
             Some(Click::Retry) => {
                 let retry = self.msg.as_ref().map(|m| m.retry).unwrap_or(Retry::None);
                 match retry {
                     Retry::Login => self.submit(ctx),
                     Retry::Ping if self.ping.is_none() => {
                         self.ping = Some(online::ping_async());
-                        self.say("checking the connection…", TEXT_DIM, Retry::None);
+                        self.say(t!("menus.login.checking"), TEXT_DIM, Retry::None);
                     }
                     _ => {}
                 }
@@ -257,10 +296,10 @@ impl Scene for Login {
 
         // Logo + headline (left).
         crate::logo::draw_logo(&ctx.gfx, 0, vec2(330.0 - (1.0 - intro) * 120.0, 168.0), 0.42, 1.0, ctx.time, beat.pulse, acc, acc2);
-        super::screen_title(ctx, 120.0, 430.0, "LOG IN", "YOUR TOKIGAME.COM ACCOUNT");
+        super::screen_title(ctx, 120.0, 430.0, t!("menus.log_in"), t!("menus.login.sub"));
         {
             let g = &ctx.gfx;
-            let lines = ["Toki plays with a free tokigame.com account.", "Log in with your email or player name."];
+            let lines = [t!("menus.login.intro1"), t!("menus.login.intro2")];
             for (i, l) in lines.iter().enumerate() {
                 draw::text_t(g, F::UiSemi, l, 124.0, 540.0 + i as f32 * 30.0, 19.0, 0.02, TEXT_DIM, Align::Left);
             }
@@ -275,7 +314,7 @@ impl Scene for Login {
         draw::poly(&[vec2(card.x, card.y + 24.0), vec2(card.x + 5.0, card.y + 29.0), vec2(card.x + 5.0, card.y + card.h - 5.0), vec2(card.x, card.y + card.h)], alpha(acc, intro));
         let px = card.x + 50.0;
         let pw = cw - 100.0;
-        ui::header(&ctx.gfx, px, 300.0, pw, "SIGN IN", acc);
+        ui::header(&ctx.gfx, px, 300.0, pw, t!("menus.login.sign_in"), acc);
 
         let busy = self.busy();
         let user_r = Rect::new(px, 370.0, pw, 64.0);
@@ -284,7 +323,7 @@ impl Scene for Login {
             &ctx.gfx,
             USER_KEY,
             user_r,
-            "EMAIL OR PLAYER NAME",
+            t!("menus.login.user"),
             &mut self.login,
             &FieldOpts { max_chars: api::LOGIN_MAX, enabled: !busy, scene_keys: true, ..FieldOpts::default() },
         );
@@ -292,7 +331,7 @@ impl Scene for Login {
             &ctx.gfx,
             PASS_KEY,
             pass_r,
-            "PASSWORD",
+            t!("menus.login.password"),
             &mut self.password,
             &FieldOpts { masked: true, max_chars: api::PASSWORD_MAX, enabled: !busy, scene_keys: true, ..FieldOpts::default() },
         );
@@ -303,7 +342,7 @@ impl Scene for Login {
         // "Forgot password?" link.
         {
             let g = &ctx.gfx;
-            let label = "FORGOT PASSWORD?";
+            let label = t!("menus.login.forgot");
             let w = draw::measure(g, F::UiBold, label, 13.0, 0.18);
             let r = Rect::new(pass_r.x + pass_r.w - w - 4.0, pass_r.y + pass_r.h + 10.0, w + 8.0, 26.0);
             let over = ctx.ui.hover(r);
@@ -327,7 +366,7 @@ impl Scene for Login {
         if busy {
             let dots = ".".repeat(1 + (self.t * 3.0) as usize % 3);
             let host = api::host_label().to_uppercase();
-            draw::text_t(&ctx.gfx, F::UiBold, &format!("TALKING TO {host}{dots}"), px, msg_y, 15.0, 0.26, acc, Align::Left);
+            draw::text_t(&ctx.gfx, F::UiBold, &format!("{}{dots}", t!("menus.login.talking", host = host)), px, msg_y, 15.0, 0.26, acc, Align::Left);
             let c = vec2(px + pw - 12.0, msg_y);
             for i in 0..3 {
                 let a = self.t * 6.0 - i as f32 * 0.5;
@@ -340,7 +379,7 @@ impl Scene for Login {
             draw::text_t(&ctx.gfx, F::UiBold, &text, px, msg_y, 17.0, 0.01, alpha(m.color, a), Align::Left);
             if m.retry != Retry::None && self.ping.is_none() {
                 let r = Rect::new(px + pw - 120.0, msg_y - 18.0, 120.0, 36.0);
-                if ctx.ui.chip(&ctx.gfx, "login_retry", r, "RETRY", false, acc) {
+                if ctx.ui.chip(&ctx.gfx, "login_retry", r, t!("menus.retry"), false, acc) {
                     self.click = Some(Click::Retry);
                 }
             }
@@ -349,27 +388,42 @@ impl Scene for Login {
         // Buttons.
         let by = 660.0;
         let bh = 64.0;
-        let label = if busy { "LOGGING IN" } else { "LOG IN" };
-        if ctx.ui.button_ex(&ctx.gfx, "login_go", Rect::new(px, by, 250.0, bh), label, true, !busy) {
+        let label = if busy { t!("menus.login.logging_in") } else { t!("menus.log_in") };
+        // Three buttons share the row: each as wide as its word needs (English keeps 250 / 190 /
+        // the rest), squeezed evenly when the words run long.
+        let need = |s: &str| draw::measure(&ctx.gfx, F::UiBold, s, bh * 0.4, 0.14) + bh * 0.28 + 40.0;
+        let mut ws = [need(t!("menus.log_in")).max(need(t!("menus.login.logging_in"))), need(t!("menus.login.register")), need(t!("ui.login.guest"))];
+        let sum: f32 = ws.iter().sum();
+        if sum > pw - 40.0 {
+            ws.iter_mut().for_each(|w| *w *= (pw - 40.0) / sum);
+        } else {
+            // Room to spare: the English proportions, the rest to the last button.
+            ws[0] = ws[0].max(250.0).min(pw - 40.0 - ws[1] - ws[2]);
+            ws[1] = ws[1].max(190.0).min(pw - 40.0 - ws[0] - ws[2]);
+            ws[2] = pw - 40.0 - ws[0] - ws[1];
+        }
+        if ctx.ui.button_ex(&ctx.gfx, "login_go", Rect::new(px, by, ws[0], bh), label, true, !busy) {
             self.click = Some(Click::LogIn);
         }
-        if ctx.ui.button(&ctx.gfx, "login_register", Rect::new(px + 270.0, by, 190.0, bh), "REGISTER", false) {
+        if ctx.ui.button(&ctx.gfx, "login_register", Rect::new(px + ws[0] + 20.0, by, ws[1], bh), t!("menus.login.register"), false) {
             self.click = Some(Click::Register);
         }
-        if ctx.ui.button(&ctx.gfx, "login_quit", Rect::new(px + 480.0, by, pw - 480.0, bh), "QUIT", false) {
+        if ctx.ui.button(&ctx.gfx, "login_quit", Rect::new(px + ws[0] + ws[1] + 40.0, by, ws[2], bh), t!("ui.login.guest"), false) {
             self.click = Some(Click::Quit);
         }
         {
             let g = &ctx.gfx;
             let host = api::host_label();
-            draw::text_t(g, F::Ui, &format!("no account? register on {host} — same login works here"), px, 776.0, 16.0, 0.02, TEXT_DIM, Align::Left);
-            draw::text_t(g, F::Ui, "Your password is sent only to log in; Toki never stores it.", px, 806.0, 14.0, 0.02, TEXT_FAINT, Align::Left);
+            let line = draw::fit(g, F::Ui, &t!("menus.login.no_account", host = host), 16.0, 0.02, pw);
+            draw::text_t(g, F::Ui, &line, px, 776.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+            let line = draw::fit(g, F::Ui, t!("menus.login.password_note"), 14.0, 0.02, pw);
+            draw::text_t(g, F::Ui, &line, px, 806.0, 14.0, 0.02, TEXT_FAINT, Align::Left);
         }
         // By logging in you agree to the terms (the word opens them in the browser).
         {
-            let lead = "By logging in you agree to the ";
+            let (lead, word, tail) = (t!("menus.login.terms_lead"), t!("menus.login.terms_word"), t!("menus.login.terms_tail"));
             let lw = draw::measure(&ctx.gfx, F::Ui, lead, 14.0, 0.02);
-            let tw = draw::measure(&ctx.gfx, F::UiBold, "terms", 14.0, 0.02);
+            let tw = draw::measure(&ctx.gfx, F::UiBold, word, 14.0, 0.02);
             let tr = Rect::new(px + lw - 4.0, 834.0 - 12.0, tw + 8.0, 24.0);
             let over = tr.contains(ctx.ui.mouse);
             if over {
@@ -383,17 +437,22 @@ impl Scene for Login {
             let acc = ctx.stage.accent;
             draw::text_t(g, F::Ui, lead, px, 834.0, 14.0, 0.02, TEXT_FAINT, Align::Left);
             let c = if over { WHITE } else { acc };
-            draw::text_t(g, F::UiBold, "terms", px + lw, 834.0, 14.0, 0.02, c, Align::Left);
+            draw::text_t(g, F::UiBold, word, px + lw, 834.0, 14.0, 0.02, c, Align::Left);
             draw_line(px + lw, 843.0, px + lw + tw, 843.0, 1.0, alpha(c, 0.8));
-            draw::text_t(g, F::Ui, ".", px + lw + tw + 1.0, 834.0, 14.0, 0.02, TEXT_FAINT, Align::Left);
+            draw::text_t(g, F::Ui, tail, px + lw + tw + 1.0, 834.0, 14.0, 0.02, TEXT_FAINT, Align::Left);
         }
 
         let mute_key = if cfg!(target_os = "macos") { "CMD M" } else { "CTRL M" };
-        hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[(mute_key, "MUTE MUSIC"), ("TAB", "NEXT FIELD"), ("ENTER", "LOG IN"), ("ESC", "QUIT")]);
-        draw::text_t(&ctx.gfx, F::Ui, &format!("v{}", api::game_version()), vw - 40.0, 30.0, 14.0, 0.2, TEXT_FAINT, Align::Right);
+        if self.onboarding {
+            // No music in the setup; Esc goes back to its account step.
+            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[("TAB", t!("menus.login.next_field")), ("ENTER", t!("menus.log_in")), ("ESC", t!("core.common.back"))]);
+        } else {
+            hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &[(mute_key, t!("menus.login.mute_music")), ("TAB", t!("menus.login.next_field")), ("ENTER", t!("menus.log_in")), ("ESC", t!("ui.login.guest"))]);
+        }
+        draw::text_t(&ctx.gfx, F::Ui, &format!("v{}  ·  {}", api::game_version(), api::CODENAME.to_uppercase()), vw - 40.0, 30.0, 14.0, 0.2, TEXT_FAINT, Align::Right);
 
         // Music on/off (top right): a speaker with waves, or crossed out.
-        {
+        if !self.onboarding {
             let r = Rect::new(vw - 250.0, 56.0, 190.0, 44.0);
             let over = ctx.ui.hover(r);
             if over {
@@ -418,7 +477,7 @@ impl Scene for Login {
                 draw::arc(c + vec2(4.0, 0.0), 8.0, 2.0, -0.8, 0.8, col, 10);
                 draw::arc(c + vec2(4.0, 0.0), 14.0 + lvl * 2.0, 2.0, -0.8, 0.8, alpha(col, 0.7), 12);
             }
-            let label = if self.muted { "MUSIC OFF" } else { "MUSIC ON" };
+            let label = if self.muted { t!("menus.login.music_off") } else { t!("menus.login.music_on") };
             draw::text_t(g, F::UiBold, label, r.x + 58.0, r.y + r.h / 2.0, 15.0, 0.2, col, Align::Left);
         }
     }
@@ -448,22 +507,22 @@ impl Login {
             y = if port { 330.0 } else { 330.0 };
         }
         let (tx, tw) = if port { (lx, lw) } else { (lx, lw) };
-        draw::text_t(&ctx.gfx, F::Hero, "LOG IN", tx, y, 56.0, 0.02, WHITE, Align::Left);
-        draw::text_t(&ctx.gfx, F::UiBold, "YOUR TOKIGAME.COM ACCOUNT", tx + 2.0, y + 44.0, 18.0, 0.26, acc, Align::Left);
+        draw::text_t(&ctx.gfx, F::Hero, t!("menus.log_in"), tx, y, 56.0, 0.02, WHITE, Align::Left);
+        draw::text_t(&ctx.gfx, F::UiBold, t!("menus.login.sub"), tx + 2.0, y + 44.0, 18.0, 0.26, acc, Align::Left);
         if !compact {
-            let words = "Toki plays with a free tokigame.com account. Log in with your email or player name.";
-            for (i, l) in crate::ui::wrap_text(&ctx.gfx, F::Ui, words, 22.0, 0.02, tw).iter().enumerate().take(3) {
+            let words = format!("{} {}", t!("menus.login.intro1"), t!("menus.login.intro2"));
+            for (i, l) in crate::ui::wrap_text(&ctx.gfx, F::Ui, &words, 22.0, 0.02, tw).iter().enumerate().take(3) {
                 draw::text_t(&ctx.gfx, F::Ui, l, tx, y + 92.0 + i as f32 * 32.0, 22.0, 0.02, TEXT_DIM, Align::Left);
             }
         }
         let mut fy = if port { y + if compact { 90.0 } else { 200.0 } } else { 60.0 };
 
         // The fields.
-        mui::caption(ctx, "EMAIL OR PLAYER NAME", fx + 4.0, fy);
+        mui::caption(ctx, t!("menus.login.user"), fx + 4.0, fy);
         let user_r = Rect::new(fx, fy + 16.0, fw, 92.0);
         ctx.ui.text_field_ex(&ctx.gfx, USER_KEY, user_r, "", &mut self.login, &FieldOpts { max_chars: api::LOGIN_MAX, enabled: !busy, scene_keys: true, ..FieldOpts::default() });
         fy += 136.0;
-        mui::caption(ctx, "PASSWORD", fx + 4.0, fy);
+        mui::caption(ctx, t!("menus.login.password"), fx + 4.0, fy);
         let pass_r = Rect::new(fx, fy + 16.0, fw, 92.0);
         ctx.ui.text_field_ex(&ctx.gfx, PASS_KEY, pass_r, "", &mut self.password, &FieldOpts { masked: true, max_chars: api::PASSWORD_MAX, enabled: !busy, scene_keys: true, ..FieldOpts::default() });
         if let Some(f) = self.tab_to.take() {
@@ -478,7 +537,7 @@ impl Login {
         if mui::tap(ctx, "m_forgot", fr) {
             self.click = Some(Click::Forgot);
         }
-        draw::text_t(&ctx.gfx, F::UiBold, "FORGOT PASSWORD?", fr.x + fr.w, fr.center().y, 18.0, 0.2, TEXT_DIM, Align::Right);
+        draw::text_t(&ctx.gfx, F::UiBold, t!("menus.login.forgot"), fr.x + fr.w, fr.center().y, 18.0, 0.2, TEXT_DIM, Align::Right);
 
         // Message (+ RETRY when it makes sense).
         if let Some(m) = &self.msg {
@@ -488,20 +547,20 @@ impl Login {
             for (i, l) in crate::ui::wrap_text(&ctx.gfx, F::UiBold, &m.text, 20.0, 0.04, mw).iter().enumerate().take(2) {
                 draw::text_t(&ctx.gfx, F::UiBold, l, fx, fy + 60.0 + i as f32 * 28.0, 20.0, 0.04, alpha(m.color, k), Align::Left);
             }
-            if retry && mui::button(ctx, "m_retry", Rect::new(fx + fw - 180.0, fy + 40.0, 180.0, 72.0), "RETRY", false) {
+            if retry && mui::button(ctx, "m_retry", Rect::new(fx + fw - 180.0, fy + 40.0, 180.0, 72.0), t!("menus.retry"), false) {
                 self.click = Some(Click::Retry);
             }
         }
         fy += if port { 130.0 } else { 100.0 };
 
         // LOG IN, REGISTER.
-        let label = if busy { "LOGGING IN…" } else { "LOG IN" };
+        let label = if busy { t!("menus.login.logging_in_dots") } else { t!("menus.log_in") };
         let (lh, rh) = if port { (120.0, 96.0) } else { (96.0, 80.0) };
         if mui::button(ctx, "m_login", Rect::new(fx, fy, fw, lh), label, true) && !busy {
             self.click = Some(Click::LogIn);
         }
         fy += lh + 16.0;
-        if mui::button(ctx, "m_register", Rect::new(fx, fy, fw, rh), "REGISTER (OPENS THE WEBSITE)", false) {
+        if mui::button(ctx, "m_register", Rect::new(fx, fy, fw, rh), t!("menus.login.register_phone"), false) {
             self.click = Some(Click::Register);
         }
         fy += rh + 24.0;
@@ -509,6 +568,6 @@ impl Login {
         if mui::tap(ctx, "m_terms", tr) {
             self.click = Some(Click::Terms);
         }
-        mui::label(ctx, F::Ui, "By logging in you agree to the terms (tap to read).", fx + fw / 2.0, fy + 14.0, 18.0, fw, TEXT_FAINT, Align::Center);
+        mui::label(ctx, F::Ui, t!("menus.login.terms_phone"), fx + fw / 2.0, fy + 14.0, 18.0, fw, TEXT_FAINT, Align::Center);
     }
 }

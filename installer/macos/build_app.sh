@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
-# Builds "Toki Installer.app" (a few hundred KB) and zips it:
-#   installer/macos/build_app.sh   -> dist/packages/TokiInstaller-macOS.zip
+# Builds "Euphonia Installer.app" (a few hundred KB) and zips it:
+#   installer/macos/build_app.sh   -> dist/packages/EuphoniaInstaller-macOS.zip
 #
 # Runs on Linux or macOS (needs python3 and ImageMagick's `convert` or macOS's `sips` for the
-# icon). The app is just installer/macos/install-toki.sh in an .app bundle, so it runs on Intel
+# icon). The app is just installer/macos/install-euphonia.sh in an .app bundle, so it runs on Intel
 # and Apple Silicon alike and needs no compiling. Not signed: the first open needs
-# right-click -> Open (or System Settings -> Privacy & Security -> Open Anyway); Toki.app,
+# right-click -> Open (or System Settings -> Privacy & Security -> Open Anyway); Euphonia.app,
 # which the installer downloads itself, opens without that.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$REPO/dist/packages"
 WORK="$OUT/macos-installer"
-APP="$WORK/Toki Installer.app"
+APP="$WORK/Euphonia Installer.app"
 
 rm -rf "$WORK" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-install -m 755 "$REPO/installer/macos/install-toki.sh" "$APP/Contents/MacOS/toki-installer"
+install -m 755 "$REPO/installer/macos/install-euphonia.sh" "$APP/Contents/MacOS/euphonia-installer"
 
 # AppIcon.icns from the 1024 px master (PNG-based icns entries, readable by macOS 10.7+).
 ICONS="$WORK/icons"; mkdir -p "$ICONS"
 for s in 128 256 512 1024; do
   if command -v sips >/dev/null 2>&1; then
-    sips -z $s $s "$REPO/assets/icon/toki-1024.png" --out "$ICONS/$s.png" >/dev/null
+    sips -z $s $s "$REPO/assets/icon/euphonia-macos.png" --out "$ICONS/$s.png" >/dev/null
   else
-    convert "$REPO/assets/icon/toki-1024.png" -resize ${s}x${s} "$ICONS/$s.png"
+    convert "$REPO/assets/icon/euphonia-macos.png" -resize ${s}x${s} "$ICONS/$s.png"
   fi
 done
 python3 - "$ICONS" "$APP/Contents/Resources/AppIcon.icns" <<'PY'
@@ -42,10 +42,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Toki Installer</string>
-  <key>CFBundleDisplayName</key><string>Toki Installer</string>
-  <key>CFBundleIdentifier</key><string>com.klokwark.toki.installer</string>
-  <key>CFBundleExecutable</key><string>toki-installer</string>
+  <key>CFBundleName</key><string>Euphonia Installer</string>
+  <key>CFBundleDisplayName</key><string>Euphonia Installer</string>
+  <key>CFBundleIdentifier</key><string>com.klokwark.euphonia.installer</string>
+  <key>CFBundleExecutable</key><string>euphonia-installer</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
@@ -61,8 +61,8 @@ PLIST
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 mkdir -p "$OUT"
-rm -f "$OUT/TokiInstaller-macOS.zip"
+rm -f "$OUT/EuphoniaInstaller-macOS.zip"
 # -y keeps symlinks, zip keeps the executable bit (Archive Utility restores it).
-(cd "$WORK" && zip -q -r -y -9 "$OUT/TokiInstaller-macOS.zip" "Toki Installer.app")
+(cd "$WORK" && zip -q -r -y -9 "$OUT/EuphoniaInstaller-macOS.zip" "Euphonia Installer.app")
 rm -rf "$WORK"
-ls -l "$OUT/TokiInstaller-macOS.zip"
+ls -l "$OUT/EuphoniaInstaller-macOS.zip"

@@ -1,5 +1,6 @@
-# Releases of Toki for macOS (universal) and Windows as a GitHub Release with two assets:
-#   Toki.dmg (the app)  Toki.exe
+# Releases of Euphonia (formerly Euphonia) for Windows as a GitHub Release: Euphonia.exe.
+# macOS is no longer built (no longer developed; scripts/bundle_macos.sh still works by hand).
+# Old Euphonia games (0.4.4 and older) on Windows update to it too (RELEASING.md, the rename bridge).
 # tokigame.com picks new releases up from here (it has the token for this private repo) and
 # serves them to the game's self-updater, so the game never talks to GitHub.
 #
@@ -8,7 +9,7 @@
 # building, so the game knows its own version. Versions with "-" (0.2.0-beta.1) become
 # pre-releases (beta channel). Versions with "-test" (0.3.7-test.1) are test builds for testers:
 # built with the `testbuild` feature (no unlicensed songs, watermark, no capture, pre-release
-# updates only; src/testbuild.rs). Apple / Windows certificates are optional: RELEASING.md.
+# updates only; src/testbuild.rs). A Windows certificate is optional: RELEASING.md.
 # release-all.yml calls this twice to ship a release and its test build in one go.
 name: release
 
@@ -91,45 +92,12 @@ jobs:
               /^## / { if (found) exit; if ($0 ~ "^## \\[?v?" v "\\]?([^0-9.-]|$)") { found=1; next } }
               found { print }' CHANGELOG.md > notes.md
           fi
-          [ -s notes.md ] || echo "Toki $VER" > notes.md
+          [ -s notes.md ] || echo "Euphonia $VER" > notes.md
           cat notes.md
       - uses: actions/upload-artifact@v4
         with:
           name: notes-${{ steps.v.outputs.version }}
           path: notes.md
-
-  macos:
-    needs: meta
-    runs-on: macos-latest
-    env:
-      # Level key(s) for .toki packages (build.rs); see docs/LEVEL_FORMAT.md.
-      TOKI_LEVEL_KEYS: ${{ secrets.TOKI_LEVEL_KEYS }}
-      APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
-      APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-      APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Set Cargo.toml version to ${{ needs.meta.outputs.version }}
-        run: perl -0pi -e 's/^version = "[^"]*"/version = "${{ needs.meta.outputs.version }}"/m' Cargo.toml && grep -m1 '^version' Cargo.toml
-      - name: Build universal Toki.app (arm64 + x86_64, macOS 10.15+)
-        env:
-          TOKI_FEATURES: ${{ needs.meta.outputs.features }}
-        run: scripts/bundle_macos.sh
-      - name: Sign, notarize, staple -> Toki.dmg
-        run: scripts/sign_macos.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-${{ needs.meta.outputs.version }}
-          path: |
-            dist/release/Toki.dmg
-            dist/release/macos-signed.txt
 
   windows:
     needs: meta
@@ -143,10 +111,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Whisper model (cached; build.rs downloads it when missing)
+        uses: actions/cache@v4
+        with:
+          path: assets/models/ggml-small-q8_0.bin
+          key: whisper-ggml-small-q8_0-49c8fb02
       - name: Set Cargo.toml version to ${{ needs.meta.outputs.version }}
         shell: bash
         run: perl -0pi -e 's/^version = "[^"]*"/version = "${{ needs.meta.outputs.version }}"/m' Cargo.toml && grep -m1 '^version' Cargo.toml
-      - name: Build Toki.exe (icon + version info from build.rs)
+      - name: Build Euphonia.exe (icon + version info from build.rs)
         shell: pwsh
         env:
           TOKI_FEATURES: ${{ needs.meta.outputs.features }}
@@ -154,10 +127,10 @@ jobs:
           if ($env:TOKI_FEATURES) { cargo build --profile dist --features $env:TOKI_FEATURES } else { cargo build --profile dist }
           if ($LASTEXITCODE -ne 0) { exit 1 }
           New-Item -ItemType Directory -Force -Path dist/windows, dist/release | Out-Null
-          Copy-Item target/dist/toki.exe dist/windows/Toki.exe
+          Copy-Item target/dist/toki.exe dist/windows/Euphonia.exe
 
-      # --- sign Toki.exe: (a) Azure Trusted Signing / Artifact Signing, or (b) a PFX ---
-      - name: Sign Toki.exe (Azure Trusted Signing)
+      # --- sign Euphonia.exe: (a) Azure Trusted Signing / Artifact Signing, or (b) a PFX ---
+      - name: Sign Euphonia.exe (Azure Trusted Signing)
         if: env.HAS_AZURE == 'true'
         uses: azure/trusted-signing-action@v0
         with:
@@ -172,7 +145,7 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-      - name: Sign Toki.exe (PFX + signtool)
+      - name: Sign Euphonia.exe (PFX + signtool)
         if: env.HAS_AZURE != 'true' && env.HAS_PFX == 'true'
         shell: pwsh
         env:
@@ -182,26 +155,26 @@ jobs:
           $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
           $st = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-          & $st.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD dist/windows/Toki.exe
+          & $st.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD dist/windows/Euphonia.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Remove-Item $pfx
 
       - name: Record signing state
         shell: pwsh
         run: |
-          Copy-Item dist/windows/Toki.exe dist/release/Toki.exe
+          Copy-Item dist/windows/Euphonia.exe dist/release/Euphonia.exe
           if ($env:HAS_AZURE -eq 'true' -or $env:HAS_PFX -eq 'true') { "1" | Out-File -NoNewline dist/release/windows-signed.txt }
-          else { Write-Output "::warning::No Windows signing secrets - Toki.exe is UNSIGNED (SmartScreen will warn)"; "0" | Out-File -NoNewline dist/release/windows-signed.txt }
+          else { Write-Output "::warning::No Windows signing secrets - Euphonia.exe is UNSIGNED (SmartScreen will warn)"; "0" | Out-File -NoNewline dist/release/windows-signed.txt }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ needs.meta.outputs.version }}
           path: |
-            dist/release/Toki.exe
+            dist/release/Euphonia.exe
             dist/release/windows-signed.txt
 
-      # --- the styled installer + a portable zip of the same (signed) Toki.exe ---
+      # --- the styled installer + a portable zip of the same (signed) Euphonia.exe ---
       # Uploaded as a workflow artifact, NOT as release assets: tokigame.com's self-updater
-      # reads this release's Toki.exe (docs/WINDOWS_DISTRIBUTION.md).
+      # reads this release's Euphonia.exe (docs/WINDOWS_DISTRIBUTION.md).
       - name: Install Inno Setup 6.7.4
         shell: pwsh
         run: |
@@ -218,7 +191,7 @@ jobs:
           WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
           $sign = if ($env:HAS_AZURE -ne 'true' -and $env:HAS_PFX -eq 'true') { 'pfx' } else { 'none' }
-          ./scripts/windows/package.ps1 -Channel installer,portable -Exe dist/windows/Toki.exe -Sign $sign
+          ./scripts/windows/package.ps1 -Channel installer,portable -Exe dist/windows/Euphonia.exe -Sign $sign
       - name: Sign the installer (Azure Trusted Signing)
         if: env.HAS_AZURE == 'true'
         uses: azure/trusted-signing-action@v0
@@ -239,11 +212,11 @@ jobs:
           # Doesn't end in "-<version>", so the publish job's download pattern skips it.
           name: windows-installer-${{ needs.meta.outputs.version }}-files
           path: |
-            dist/packages/Toki-Setup-*.exe
-            dist/packages/Toki-*-windows-portable.zip
+            dist/packages/Euphonia-Setup-*.exe
+            dist/packages/Euphonia-*-windows-portable.zip
 
   publish:
-    needs: [meta, macos, windows]
+    needs: [meta, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -257,21 +230,19 @@ jobs:
       - name: Summary
         id: s
         run: |
-          [ "$(cat dist/macos-signed.txt 2>/dev/null)" = 1 ] || echo "::notice::macOS build is ad-hoc signed (no Apple certificate)"
           [ "$(cat dist/windows-signed.txt 2>/dev/null)" = 1 ] || echo "::notice::Windows build is not Authenticode signed (no certificate)"
           PRE="${{ needs.meta.outputs.prerelease }}"
           if [ "$PRE" = true ]; then echo "latest=false" >> "$GITHUB_OUTPUT"; else echo "latest=true" >> "$GITHUB_OUTPUT"; fi
-          cd dist && sha256sum Toki.dmg Toki.exe && ls -l Toki.dmg Toki.exe
+          cd dist && sha256sum Euphonia.exe && ls -l Euphonia.exe
       - uses: softprops/action-gh-release@v2
         with:
           token: ${{ github.token }}
           tag_name: ${{ needs.meta.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: Toki ${{ needs.meta.outputs.tag }}
+          name: Euphonia ${{ needs.meta.outputs.tag }}
           body_path: dist/notes.md
           prerelease: ${{ needs.meta.outputs.prerelease }}
           make_latest: ${{ steps.s.outputs.latest }}
           fail_on_unmatched_files: true
           files: |
-            dist/Toki.dmg
-            dist/Toki.exe
+            dist/Euphonia.exe

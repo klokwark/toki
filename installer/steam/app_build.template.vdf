@@ -1,4 +1,4 @@
-// Steam build script for Toki (Windows depot). scripts/windows/package.ps1 -Channel steam fills
+// Steam build script for Euphonia (Windows depot). scripts/windows/package.ps1 -Channel steam fills
 // in @APPID@ / @DEPOTID@ / @DESC@ and writes it to dist\steam\scripts\app_build.vdf, next to
 // the content folder it uploads (dist\steam\content\windows). Upload with steamcmd:
 //   steamcmd +login <steam account> +run_app_build "<repo>\dist\steam\scripts\app_build.vdf" +quit

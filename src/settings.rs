@@ -12,6 +12,9 @@ pub struct Settings {
     pub master_volume: f32,
     pub music_volume: f32,
     pub sfx_volume: f32,
+    /// The volume sliders are faders (dB taper, `audio::fader`); older settings stored linear
+    /// gains and are converted once on load.
+    pub fader_volumes: bool,
     pub hit_sounds: bool,
     /// Positive = notes are judged later (use when hits feel early).
     pub audio_offset_ms: f32,
@@ -29,6 +32,8 @@ pub struct Settings {
     pub background_dim: f32,
     pub last_song: Option<String>,
     pub last_difficulty: usize,
+    /// Per song: the difficulty and modifiers it was last played with (song select restores them).
+    pub song_prefs: HashMap<String, SongPref>,
     pub first_run: bool,
     /// Logo variant (0..3).
     pub logo: usize,
@@ -82,14 +87,36 @@ pub struct Settings {
     pub hit_pack: String,
     /// Play with the HUD hidden (the HIDE UI button on the start screen; H while playing).
     pub hide_hud: bool,
+    /// What the game sounds like while its window is in the background (`background_audio_names`):
+    /// 0 keeps playing, 1 muffles the music, 2 muffles it and mutes the game after
+    /// `BACKGROUND_MUTE_AFTER` seconds, 3 mutes right away.
+    pub background_audio: u8,
+    /// Switching to another window (Alt+Tab, Cmd+Tab) during a song pauses it.
+    pub pause_on_blur: bool,
+    /// The game's language (src/i18n.rs): a code like "de", or "" for the system's language.
+    pub language: String,
+    /// The first-run setup (scenes/onboarding.rs) is done. Missing in older settings files, so
+    /// every install goes through it once after updating.
+    pub onboarded: bool,
+    /// The sound output by device name (audio.rs `output_devices`); "" = the system's default.
+    pub audio_device: String,
 }
+
+/// The GAME SOUND choices (Settings → AUDIO → WINDOW IN THE BACKGROUND), in `background_audio`
+/// order, in the current language.
+pub fn background_audio_names() -> [&'static str; 4] {
+    [t!("menus.settings.bg_keep"), t!("menus.settings.bg_muffle"), t!("menus.settings.bg_muffle_mute"), t!("menus.settings.bg_mute")]
+}
+/// "MUFFLE, THEN MUTE": seconds in the background before the game goes silent.
+pub const BACKGROUND_MUTE_AFTER: f32 = 10.0;
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            master_volume: 0.8,
-            music_volume: 0.85,
-            sfx_volume: 0.6,
+            master_volume: 0.92,
+            music_volume: 0.95,
+            sfx_volume: 0.88,
+            fader_volumes: true,
             hit_sounds: true,
             audio_offset_ms: 0.0,
             note_speed: 1.0,
@@ -104,6 +131,7 @@ impl Default for Settings {
             background_dim: 0.0,
             last_song: None,
             last_difficulty: 1,
+            song_prefs: HashMap::new(),
             first_run: true,
             logo: 0,
             render_cap: 1080,
@@ -132,6 +160,11 @@ impl Default for Settings {
             select_sort_key: String::new(),
             hit_pack: "toki".into(),
             hide_hud: false,
+            background_audio: 2,
+            pause_on_blur: true,
+            language: String::new(),
+            onboarded: false,
+            audio_device: String::new(),
         }
     }
 }
@@ -157,16 +190,33 @@ impl Settings {
         data_dir().join("settings.json")
     }
     pub fn load() -> Settings {
-        std::fs::read_to_string(Self::path())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        let mut s: Settings = std::fs::read_to_string(Self::path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        if !s.fader_volumes {
+            // Same loudness as before: the old linear gains become fader positions.
+            s.master_volume = crate::audio::fader_pos(s.master_volume);
+            s.music_volume = crate::audio::fader_pos(s.music_volume);
+            s.sfx_volume = crate::audio::fader_pos(s.sfx_volume);
+            s.fader_volumes = true;
+            s.save();
+        }
+        s
     }
     pub fn save(&self) {
         if let Ok(s) = serde_json::to_string_pretty(self) {
             let _ = std::fs::write(Self::path(), s);
         }
     }
+}
+
+/// How a song was last played (song select restores it when the song is picked again).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Default, PartialEq)]
+#[serde(default)]
+pub struct SongPref {
+    pub diff: usize,
+    pub no_fail: bool,
+    pub mirror: bool,
+    /// Practice speed in percent (0 = off).
+    pub practice: u8,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]

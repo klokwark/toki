@@ -20,6 +20,8 @@ enum Look {
     /// SplitScreen: its night sky in two panes and the seam between them (the 3D level
     /// itself is too heavy to keep running behind a menu).
     Split,
+    /// Definite: the burst behind the blade, drawn flat (same reason).
+    Definite,
 }
 
 pub struct Backdrop {
@@ -39,7 +41,7 @@ const NAVY: Color = hex(0x02040d);
 const ICE: Color = hex(0xdaf6ff);
 
 fn themed(e: &SongEntry) -> bool {
-    matches!(e.meta.mode.as_str(), "gothic" | "visualizer" | "splitscreen")
+    matches!(e.meta.mode.as_str(), "gothic" | "visualizer" | "splitscreen" | "definite")
 }
 
 impl Backdrop {
@@ -56,6 +58,7 @@ impl Backdrop {
                 }
                 Look::Split
             }
+            Some(e) if e.meta.mode == "definite" => Look::Definite,
             Some(e) => match Viz::for_song(e, &ctx.gfx) {
                 Some(v) => Look::World(Box::new(v)),
                 None => Look::Stage,
@@ -102,6 +105,7 @@ impl Backdrop {
                     split_sky(g, sky, ctx.time, b.pulse, b.energy);
                 }
             }
+            Look::Definite => definite_sky(g, ctx.time, b.pulse, b.energy),
         }
         if self.veil > 0.0 {
             draw_rectangle(-50.0, -50.0, vw + 100.0, vh + 100.0, alpha(BG0, ease_in_out_cubic(self.veil)));
@@ -162,4 +166,71 @@ fn split_sky(g: &Gfx, sky: &Texture2D, time: f32, pulse: f32, energy: f32) {
     // The menu needs calm at the bottom (hints) and the top (tabs).
     draw::grad_v(Rect::new(-50.0, vh * 0.62, vw + 100.0, vh * 0.38 + 50.0), alpha(NAVY, 0.0), alpha(NAVY, 0.85));
     draw::grad_v(Rect::new(-50.0, -50.0, vw + 100.0, vh * 0.18 + 50.0), alpha(NAVY, 0.55), alpha(NAVY, 0.0));
+}
+
+/// Definite at rest: the light burst behind the blade, its rays turning slowly, the blade a
+/// dark silhouette with burning edges, a red lake under it and drops drifting in the air.
+fn definite_sky(g: &Gfx, time: f32, pulse: f32, energy: f32) {
+    use crate::scenes::definite::HOT;
+    const INK: Color = hex(0x090205);
+    const PEACH: Color = hex(0xfde9e1);
+    let (vw, vh) = (g.vw, g.vh);
+    draw_rectangle(-50.0, -50.0, vw + 100.0, vh + 100.0, INK);
+    // The burst sits in the gap between the song panel and the list, like the seam does.
+    let c = vec2(vw * 0.44, vh * 0.36);
+    let horizon = vh * 0.62;
+    g.additive(true);
+    draw::grad_v(Rect::new(-50.0, -50.0, vw + 100.0, horizon + 50.0), alpha(HOT, 0.02), alpha(HOT, 0.12 + 0.04 * energy));
+    let n = 30;
+    for i in 0..n {
+        let h = hash01(i as u64, 91);
+        let a = i as f32 / n as f32 * std::f32::consts::TAU + time * (0.02 + 0.02 * h) * if i % 2 == 0 { 1.0 } else { -1.0 };
+        let d = vec2(a.cos(), a.sin());
+        let nrm = vec2(-d.y, d.x);
+        let len = vw * (0.45 + 0.4 * h);
+        let w = 14.0 + 50.0 * h;
+        let al = (0.035 + 0.04 * h) * (0.8 + 0.4 * pulse);
+        draw::quad([c + nrm * 2.0, c - nrm * 2.0, c + d * len - nrm * w, c + d * len + nrm * w], [alpha(PEACH, al), alpha(PEACH, al), alpha(HOT, 0.0), alpha(HOT, 0.0)]);
+    }
+    draw::glow_ellipse_raw(g, c, vw * 0.45, 10.0 + 6.0 * pulse, alpha(mix(HOT, PEACH, 0.4), 0.35));
+    draw::glow_raw(g, c, 520.0, alpha(HOT, 0.28 + 0.1 * pulse));
+    draw::glow_raw(g, c, 160.0, alpha(mix(HOT, PEACH, 0.6), 0.6));
+    draw::glow_raw(g, c, 40.0 + 10.0 * pulse, alpha(PEACH, 0.9));
+    g.additive(false);
+    // The lake, mirroring the burst.
+    draw::grad_v(Rect::new(-50.0, horizon, vw + 100.0, vh - horizon + 50.0), hex(0x2c0a12), INK);
+    g.additive(true);
+    draw::glow_ellipse_raw(g, vec2(c.x, horizon + 6.0), 260.0, 90.0, alpha(HOT, 0.22 + 0.08 * pulse));
+    draw_line(-50.0, horizon, vw + 50.0, horizon, 1.5, alpha(mix(HOT, PEACH, 0.5), 0.4));
+    g.additive(false);
+    // The blade: two slabs leaning left, standing in front of the burst.
+    let s = vh / 900.0 * 26.0;
+    let base = vec2(c.x + 0.4 * s, horizon);
+    let pt = |x: f32, y: f32| base + vec2(x * s, -y * s);
+    let slabs = [[pt(1.2, 0.0), pt(3.6, 0.0), pt(0.6, 15.0), pt(-1.8, 15.0)], [pt(-2.1, 0.0), pt(0.3, 0.0), pt(-1.3, 8.0), pt(-3.7, 8.0)]];
+    for q in &slabs {
+        draw::poly(q, hex(0x0d0407));
+        draw::outline(q, 1.5, alpha(mix(HOT, PEACH, 0.35), 0.55 + 0.25 * pulse), true);
+    }
+    // The cut between them burns.
+    g.additive(true);
+    let (a, b) = ((slabs[0][0] + slabs[1][1]) * 0.5, (slabs[0][0].lerp(slabs[0][3], 8.0 / 15.0) + slabs[1][2]) * 0.5);
+    draw_line(a.x, a.y, b.x, b.y, 3.0 + 2.0 * pulse, alpha(PEACH, 0.7));
+    draw_line(a.x, a.y, b.x, b.y, 14.0, alpha(HOT, 0.25));
+    // Drops hanging in the air, drifting.
+    for i in 0..46u64 {
+        let h1 = hash01(i, 3);
+        let h2 = hash01(i, 7);
+        let h3 = hash01(i, 11);
+        let x = ((h1 + time * (0.004 + 0.006 * h3)).fract()) * (vw + 100.0) - 50.0;
+        let y = h2 * horizon * 0.95 + (time * 0.4 + h1 * 20.0).sin() * 6.0;
+        let r = 1.5 + 5.0 * h3 * h3;
+        draw::glow_raw(g, vec2(x, y), r * 3.0, alpha(HOT, 0.18));
+        draw::disc(vec2(x, y), r, alpha(mix(HOT, PEACH, 0.2), 0.7), 12);
+        draw::disc(vec2(x - r * 0.3, y - r * 0.3), r * 0.3, alpha(PEACH, 0.6), 8);
+    }
+    g.additive(false);
+    // Calm at the top and bottom for the menu.
+    draw::grad_v(Rect::new(-50.0, vh * 0.66, vw + 100.0, vh * 0.34 + 50.0), alpha(INK, 0.0), alpha(INK, 0.85));
+    draw::grad_v(Rect::new(-50.0, -50.0, vw + 100.0, vh * 0.18 + 50.0), alpha(INK, 0.55), alpha(INK, 0.0));
 }

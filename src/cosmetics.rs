@@ -11,9 +11,28 @@ use macroquad::prelude::*;
 
 pub struct Style {
     pub id: &'static str,
+    /// English; `label` gives it in the current language.
     pub name: &'static str,
     /// S-ranks needed.
     pub need: u32,
+}
+
+impl Style {
+    /// The style's name as the settings show it, in the current language.
+    #[allow(dead_code)] // for the settings pickers as the menus move to t!
+    pub fn label(&self) -> &'static str {
+        match self.name {
+            "CLASSIC" => t!("core.style.classic"),
+            "NEON" => t!("core.style.neon"),
+            "GOLD" => t!("core.style.gold"),
+            "PRISM" => t!("core.style.prism"),
+            "VOID" => t!("core.style.void"),
+            "NONE" => t!("core.style.none"),
+            "RIBBON" => t!("core.style.ribbon"),
+            "SPARKS" => t!("core.style.sparks"),
+            n => n,
+        }
+    }
 }
 
 pub const PADDLES: [Style; 5] = [
@@ -49,7 +68,7 @@ pub fn s_ranks(ctx: &Ctx) -> u32 {
     }
     for (song, diff, grade) in ctx.online.best_grades() {
         if is_s(&grade) {
-            let d = ["easy", "normal", "hard", "expert"].iter().position(|x| *x == diff).unwrap_or(9);
+            let d = ["easy", "normal", "hard", "expert", "ultra"].iter().position(|x| *x == diff).unwrap_or(9);
             set.insert((song, d));
         }
     }

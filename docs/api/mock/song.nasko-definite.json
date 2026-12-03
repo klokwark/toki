@@ -1,0 +1,152 @@
+{
+  "song": {
+    "id": "77f3901b-0b60-58f6-8236-249f4f6a4a9d",
+    "slug": "nasko-definite",
+    "kind": "official",
+    "title": "Definite",
+    "artist": "Nasko",
+    "bpm": 150.0,
+    "durationMs": 218540,
+    "coverUrl": "/api/downloads/songs/nasko-definite/cover.png",
+    "difficulties": [
+      "easy",
+      "normal",
+      "hard",
+      "expert",
+      "ultra"
+    ],
+    "plays": 78,
+    "showcase": true,
+    "charter": null,
+    "download": {
+      "manifest": "/api/downloads/songs/manifest.json",
+      "folder": "nasko-definite",
+      "base": "/api/downloads/songs/nasko-definite/",
+      "files": [],
+      "package": "/api/downloads/songs/levels/nasko-definite.toki"
+    },
+    "genre": "electronic",
+    "moods": [
+      "epic",
+      "energetic"
+    ],
+    "createdAt": "2026-11-28T20:00:00Z",
+    "status": "approved",
+    "license": "CC-BY-3.0",
+    "ranked": true
+  },
+  "credit": "Nasko - Definite, licensed under CC BY 3.0",
+  "source": "https://soundcloud.com/iamnasko/definite",
+  "license": "CC-BY-3.0",
+  "noteCounts": {
+    "easy": 166,
+    "normal": 341,
+    "hard": 545,
+    "expert": 727,
+    "ultra": 913
+  },
+  "previewUrl": "/api/downloads/songs/nasko-definite/preview.ogg",
+  "previewStart": 49.5,
+  "summary": "Definite by Nasko came to Euphonia on November 28, 2026 with its own hand-made world, licensed under CC BY 3.0.",
+  "colors": {
+    "accent": "#e38384",
+    "dark": "#150809",
+    "light": "#ffaea3"
+  },
+  "attributes": {
+    "easy": {
+      "notes": 166,
+      "notesPerSecond": 0.76,
+      "peakNotesPerSecond": 1.5,
+      "density": 0.13,
+      "burst": 0.15,
+      "tech": 0.17,
+      "stamina": 0.37,
+      "kinds": {
+        "tap": 138,
+        "slide": 8,
+        "comet": 2,
+        "smash": 17,
+        "eclipse": 1
+      }
+    },
+    "normal": {
+      "notes": 341,
+      "notesPerSecond": 1.56,
+      "peakNotesPerSecond": 4.0,
+      "density": 0.26,
+      "burst": 0.4,
+      "tech": 0.27,
+      "stamina": 0.39,
+      "kinds": {
+        "tap": 249,
+        "slide": 8,
+        "curve": 2,
+        "spike": 10,
+        "comet": 3,
+        "smash": 49,
+        "prism": 19,
+        "eclipse": 1
+      }
+    },
+    "hard": {
+      "notes": 545,
+      "notesPerSecond": 2.49,
+      "peakNotesPerSecond": 5.25,
+      "density": 0.42,
+      "burst": 0.53,
+      "tech": 0.28,
+      "stamina": 0.67,
+      "kinds": {
+        "tap": 394,
+        "slide": 8,
+        "curve": 2,
+        "spike": 45,
+        "comet": 3,
+        "smash": 73,
+        "prism": 19,
+        "eclipse": 1
+      }
+    },
+    "expert": {
+      "notes": 727,
+      "notesPerSecond": 3.33,
+      "peakNotesPerSecond": 11.0,
+      "density": 0.55,
+      "burst": 1,
+      "tech": 0.31,
+      "stamina": 0.48,
+      "kinds": {
+        "tap": 501,
+        "slide": 8,
+        "curve": 6,
+        "spike": 45,
+        "chain": 71,
+        "comet": 3,
+        "smash": 73,
+        "prism": 19,
+        "eclipse": 1
+      }
+    },
+    "ultra": {
+      "notes": 913,
+      "notesPerSecond": 4.18,
+      "peakNotesPerSecond": 11.0,
+      "density": 0.7,
+      "burst": 1,
+      "tech": 0.27,
+      "stamina": 0.65,
+      "kinds": {
+        "tap": 668,
+        "slide": 8,
+        "curve": 13,
+        "spike": 45,
+        "chain": 83,
+        "comet": 3,
+        "smash": 73,
+        "prism": 19,
+        "eclipse": 1
+      }
+    }
+  }
+}

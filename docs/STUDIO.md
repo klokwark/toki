@@ -1,4 +1,4 @@
-# Toki Studio
+# Euphonia Studio
 
 The level editor built into the game (Builder > a song > Studio). One level open at a time,
 edited live in the real game renderer. Everything is saved as plain files in the song folder
@@ -121,7 +121,7 @@ from the recipe in `src/gfx/balls.rs`.
 | `balls.rs` | transform commands (Balls / Shape / Chart menus) |
 | `commands.rs` | `Command` registry, shortcut matching, fuzzy search |
 | `chrome.rs` | menu bar, toolbar + tool options, status bar, splitters, palette, shortcut sheet |
-| `kit.rs`, `icons.rs` | widget kit (overlays, menus, popovers, number fields, colour / ease pickers, toasts, dialog) and vector icons |
+| `kit.rs` | widget kit (overlays, menus, popovers, number fields, colour / ease pickers, toasts, dialog); the vector icons are `src/gfx/icons.rs` (shared with Settings) |
 | `viewport.rs` | Game / Top / Side views, picking, handles, gizmos, game preview sync |
 | `timeline.rs` | timeline, tools, context menus, graph editor |
 | `panels.rs` | docks: outliner, ball list, history, inspector, validate, stats |

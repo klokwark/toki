@@ -24,26 +24,26 @@ pub(super) fn commands() -> Vec<Command> {
     vec![
         Command::new("quantize", "Quantize to the grid", Menu::Balls, "Q", |s, _| s.quantize()).icon(Icon::Grid).sep().when(has_sel),
         Command::new("snap_hits", "Snap to drum hits", Menu::Balls, "Shift+Q", |s, _| s.snap_hits()).icon(Icon::Magnet).when(has_sel),
-        Command::new("dist_time", "Space evenly in time", Menu::Balls, "", |s, _| s.tf("Space evenly", |n, sel, _| tf::distribute_time(n, sel))).when(has_many),
-        Command::new("dist_lane", "Spread across the lane", Menu::Balls, "", |s, _| s.tf("Spread lanes", |n, sel, _| tf::distribute_lane(n, sel, -0.8, 0.8))).when(has_many),
-        Command::new("reverse", "Reverse in time", Menu::Balls, "", |s, _| s.tf("Reverse", |n, sel, _| tf::reverse(n, sel))).when(has_many),
-        Command::new("lanes_wide", "Wider lanes (125%)", Menu::Balls, "Alt+=", |s, _| s.tf("Wider", |n, sel, _| tf::scale_lanes(n, sel, 1.25, 0.0))).when(has_sel),
-        Command::new("lanes_narrow", "Narrower lanes (80%)", Menu::Balls, "Alt+-", |s, _| s.tf("Narrower", |n, sel, _| tf::scale_lanes(n, sel, 0.8, 0.0))).when(has_sel),
+        Command::new("dist_time", "Space evenly in time", Menu::Balls, "", |s, _| s.tf(t!("editor.hist.space_evenly"), |n, sel, _| tf::distribute_time(n, sel))).when(has_many),
+        Command::new("dist_lane", "Spread across the lane", Menu::Balls, "", |s, _| s.tf(t!("editor.hist.spread_lanes"), |n, sel, _| tf::distribute_lane(n, sel, -0.8, 0.8))).when(has_many),
+        Command::new("reverse", "Reverse in time", Menu::Balls, "", |s, _| s.tf(t!("editor.hist.reverse"), |n, sel, _| tf::reverse(n, sel))).when(has_many),
+        Command::new("lanes_wide", "Wider lanes (125%)", Menu::Balls, "Alt+=", |s, _| s.tf(t!("editor.hist.wider"), |n, sel, _| tf::scale_lanes(n, sel, 1.25, 0.0))).when(has_sel),
+        Command::new("lanes_narrow", "Narrower lanes (80%)", Menu::Balls, "Alt+-", |s, _| s.tf(t!("editor.hist.narrower"), |n, sel, _| tf::scale_lanes(n, sel, 0.8, 0.0))).when(has_sel),
         Command::new("time_double", "Stretch to double length", Menu::Balls, "", |s, _| s.stretch_sel(2.0)).icon(Icon::Stretch).when(has_many),
         Command::new("time_half", "Squeeze to half length", Menu::Balls, "", |s, _| s.stretch_sel(0.5)).icon(Icon::Stretch).when(has_many),
         Command::new("randomize", "Randomize lanes", Menu::Balls, "R", |s, _| s.randomize()).icon(Icon::Dice).when(has_sel),
         Command::new("humanize", "Humanize (tiny random offsets)", Menu::Balls, "", |s, _| {
             let seed = (s.t * 997.0) as u64;
-            s.tf("Humanize", move |n, sel, _| tf::humanize(n, sel, seed, 0.006, 0.04))
+            s.tf(t!("editor.hist.humanize"), move |n, sel, _| tf::humanize(n, sel, seed, 0.006, 0.04))
         })
         .when(has_sel),
-        Command::new("thin", "Thin out (keep every 2nd)", Menu::Balls, "", |s, _| s.tf("Thin out", |n, sel, _| tf::thin(n, sel, 2))).sep().when(has_many),
+        Command::new("thin", "Thin out (keep every 2nd)", Menu::Balls, "", |s, _| s.tf(t!("editor.hist.thin"), |n, sel, _| tf::thin(n, sel, 2))).sep().when(has_many),
         Command::new("thin_weak", "Thin out the weakest beats (a third)", Menu::Balls, "", |s, _| {
             let hits: Vec<(f64, f32)> = s.drum_hits().iter().map(|h| (h.0, h.1)).collect();
-            s.tf("Thin out weak beats", move |n, sel, _| tf::thin_weakest(n, sel, &hits, 0.33))
+            s.tf(t!("editor.hist.thin_weak"), move |n, sel, _| tf::thin_weakest(n, sel, &hits, 0.33))
         })
         .when(has_many),
-        Command::new("densify", "Double up (a ball between each)", Menu::Balls, "", |s, _| s.tf("Double up", |n, sel, _| tf::densify(n, sel))).when(has_many),
+        Command::new("densify", "Double up (a ball between each)", Menu::Balls, "", |s, _| s.tf(t!("editor.hist.densify"), |n, sel, _| tf::densify(n, sel))).when(has_many),
         path_cmd!("path_straight", "Path: straight", PathPreset::Straight),
         path_cmd!("path_arc_l", "Path: arc left", PathPreset::ArcLeft),
         path_cmd!("path_arc_r", "Path: arc right", PathPreset::ArcRight),
@@ -78,44 +78,44 @@ impl Studio {
 
     fn quantize(&mut self) {
         let (off, step) = (self.p.level.offset, self.p.beat_len() / self.snap_div() as f64);
-        self.tf("Quantize", |n, sel, _| tf::quantize(n, sel, off, step, 1.0));
+        self.tf(t!("editor.hist.quantize"), |n, sel, _| tf::quantize(n, sel, off, step, 1.0));
     }
 
     fn snap_hits(&mut self) {
         let hits: Vec<f64> = self.drum_hits().iter().map(|h| h.0).collect();
-        self.tf("Snap to drum hits", |n, sel, _| tf::snap_to_onsets(n, sel, &hits, 0.12));
+        self.tf(t!("editor.cmd.snap_hits"), |n, sel, _| tf::snap_to_onsets(n, sel, &hits, 0.12));
     }
 
     fn stretch_sel(&mut self, k: f64) {
         let sel = self.sel_notes();
         let Some(&a) = sel.first() else { return };
         let anchor = self.notes()[a].t;
-        self.tf("Stretch", |n, sel, _| tf::stretch(n, sel, anchor, k));
+        self.tf(t!("editor.hist.stretch"), |n, sel, _| tf::stretch(n, sel, anchor, k));
     }
 
     fn randomize(&mut self) {
         let seed = (get_time() * 1000.0) as u64;
-        self.tf("Randomize lanes", |n, sel, _| tf::randomize_lanes(n, sel, seed, 0.25, 1.2));
+        self.tf(t!("editor.cmd.randomize"), |n, sel, _| tf::randomize_lanes(n, sel, seed, 0.25, 1.2));
     }
 
     /// Builds this difficulty from the next harder one (replacing it; one undo step).
     fn reduce_from_harder(&mut self) {
         let harder = Difficulty::WITH_ULTRA.iter().copied().filter(|d| d.index() > self.diff.index() && !self.p.level.notes[d.index()].is_empty()).min_by_key(|d| d.index());
         let Some(h) = harder else {
-            self.say("No harder chart to make this from", AMBER);
+            self.say(t!("editor.toast.no_harder"), AMBER);
             return;
         };
         if self.confirm <= 0.0 && !self.notes().is_empty() {
             self.confirm = 3.0;
-            self.say(format!("Run again within 3 s to replace {} with a reduced {}", self.diff.name(), h.name()), AMBER);
+            self.say(t!("editor.toast.reduce_again", diff = self.diff.name(), from = h.name()), AMBER);
             return;
         }
         self.confirm = 0.0;
-        self.p.checkpoint_named("Reduce chart");
+        self.p.checkpoint_named(t!("editor.hist.reduce"));
         let notes = tf::reduce(&self.p.level.notes[h.index()], self.diff, self.p.beat_len(), self.p.level.offset);
         let n = notes.len();
         *self.notes_mut() = notes;
         self.sel = Sel::None;
-        self.say(format!("Made {} from {}: {n} balls", self.diff.name(), h.name()), MINT);
+        self.say(tn!("editor.toast.reduced", n, diff = self.diff.name(), from = h.name()), MINT);
     }
 }

@@ -1,0 +1,139 @@
+{
+  "playlist": {
+    "id": "a13e6308-3943-5ac3-9f32-2a928b62344b",
+    "kind": "user",
+    "title": "warm-up",
+    "description": "before ranked",
+    "songCount": 3,
+    "covers": [
+      "/covers/juno-late-bus-home.png",
+      "/covers/mira-glass-hours.png",
+      "/api/downloads/songs/nasko-definite/cover.png"
+    ],
+    "isPublic": true,
+    "owner": {
+      "id": "290c1598-eea6-568c-9393-5dafb3f90228",
+      "username": "vexa",
+      "displayName": "Vexa",
+      "image": "/avatars/vexa.png"
+    },
+    "url": "/playlists/a13e6308-3943-5ac3-9f32-2a928b62344b",
+    "followers": 10
+  },
+  "songs": [
+    {
+      "id": "7a932b82-a2c2-5b1e-b4fc-c49ac5ee2506",
+      "slug": "juno-late-bus-home",
+      "kind": "player",
+      "title": "Late Bus Home",
+      "artist": "juno",
+      "bpm": 96.0,
+      "durationMs": 184000,
+      "coverUrl": "/covers/juno-late-bus-home.png",
+      "difficulties": [
+        "easy",
+        "normal",
+        "hard",
+        "expert"
+      ],
+      "plays": 63,
+      "showcase": false,
+      "charter": {
+        "id": "b2fc2ace-c41e-5b98-8b03-07d55177e023",
+        "username": "juno",
+        "displayName": "juno",
+        "image": "/avatars/juno.png"
+      },
+      "download": {
+        "manifest": "",
+        "folder": "juno-late-bus-home",
+        "base": "/api/downloads/player-songs/juno-late-bus-home/",
+        "files": [],
+        "package": "/api/downloads/player-songs/juno-late-bus-home.toki"
+      },
+      "genre": "lo-fi",
+      "moods": [
+        "chill"
+      ],
+      "createdAt": "2026-11-16T21:00:00Z",
+      "status": "approved",
+      "license": "owned",
+      "ranked": false
+    },
+    {
+      "id": "0d232408-8817-543c-9700-8a2a6258448e",
+      "slug": "mira-glass-hours",
+      "kind": "player",
+      "title": "Glass Hours",
+      "artist": "Mira",
+      "bpm": 128.0,
+      "durationMs": 150000,
+      "coverUrl": "/covers/mira-glass-hours.png",
+      "difficulties": [
+        "easy",
+        "normal",
+        "hard",
+        "expert"
+      ],
+      "plays": 59,
+      "showcase": false,
+      "charter": {
+        "id": "73807623-5df1-56d4-a9ee-94ec109faa16",
+        "username": "mira",
+        "displayName": "Mira",
+        "image": "/avatars/mira.png"
+      },
+      "download": {
+        "manifest": "",
+        "folder": "mira-glass-hours",
+        "base": "/api/downloads/player-songs/mira-glass-hours/",
+        "files": [],
+        "package": "/api/downloads/player-songs/mira-glass-hours.toki"
+      },
+      "genre": "electronic",
+      "moods": [
+        "dreamy"
+      ],
+      "createdAt": "2026-11-10T21:00:00Z",
+      "status": "approved",
+      "license": "owned",
+      "ranked": false
+    },
+    {
+      "id": "77f3901b-0b60-58f6-8236-249f4f6a4a9d",
+      "slug": "nasko-definite",
+      "kind": "official",
+      "title": "Definite",
+      "artist": "Nasko",
+      "bpm": 150.0,
+      "durationMs": 218540,
+      "coverUrl": "/api/downloads/songs/nasko-definite/cover.png",
+      "difficulties": [
+        "easy",
+        "normal",
+        "hard",
+        "expert",
+        "ultra"
+      ],
+      "plays": 78,
+      "showcase": true,
+      "charter": null,
+      "download": {
+        "manifest": "/api/downloads/songs/manifest.json",
+        "folder": "nasko-definite",
+        "base": "/api/downloads/songs/nasko-definite/",
+        "files": [],
+        "package": "/api/downloads/songs/levels/nasko-definite.toki"
+      },
+      "genre": "electronic",
+      "moods": [
+        "epic",
+        "energetic"
+      ],
+      "createdAt": "2026-11-28T20:00:00Z",
+      "status": "approved",
+      "license": "CC-BY-3.0",
+      "ranked": true
+    }
+  ]
+}

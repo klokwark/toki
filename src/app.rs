@@ -41,12 +41,20 @@ pub trait Scene {
     }
     /// Phones: the app was in the background (the song should wait in its pause menu).
     fn app_resumed(&mut self, _ctx: &mut Ctx) {}
+    /// Desktop: the window lost focus (Alt+Tab, Cmd+Tab, a click elsewhere) and the player wants
+    /// songs to pause then (Settings → GAMEPLAY).
+    fn focus_lost(&mut self, _ctx: &mut Ctx) {}
+    /// A tool call from Claude (src/mcp/): the scene runs it, or hands it back for the app.
+    fn mcp_call(&mut self, _ctx: &mut Ctx, call: crate::mcp::Call) -> Option<crate::mcp::Call> {
+        Some(call)
+    }
     /// Phones: this screen has its own touch layout (drawn on the phone canvas, Gfx::mobile_ui;
     /// building blocks in scenes/mui.rs).
     fn mobile_ui(&self) -> bool {
         false
     }
-    /// Current song time, for scenes that play one (QA screenshots at exact moments).
+    /// Current song time, for scenes that play one, or a scene's own clock (the Builder's
+    /// loading screen): QA screenshots at exact moments (`TOKI_SHOT_AT`).
     fn song_time(&self) -> Option<f64> {
         None
     }
@@ -69,11 +77,13 @@ pub struct Beat {
 pub struct MenuMusic {
     pub song_id: Option<String>,
     /// Preview we want playing as soon as its clip is decoded.
-    pending: Option<String>,
+    pub pending: Option<String>,
     loading: Vec<(String, Receiver<Result<Preview, String>>)>,
     previews: Vec<Arc<Preview>>,
     /// Song time of music position 0 (clip previews start mid-song).
     pub time_base: f64,
+    /// The loop that plays, in song time (start, end): the top bar's progress runs through it.
+    pub span: (f64, f64),
     pub bpm: f64,
     pub offset: f64,
     pub analysis: Option<Arc<Analysis>>,
@@ -88,6 +98,12 @@ pub struct Transition {
     pending: Option<Box<dyn Scene>>,
     swapped: bool,
     pub color: Color,
+    /// A plain fade through the editor's matte black instead of the wipe (`Ctx::go_quiet`).
+    quiet: bool,
+    /// Between menus: the screens slide (1 = deeper, -1 = back) instead of the wipe.
+    slide: f32,
+    /// From a menu into a song: a quick warp toward the world instead of the wipe.
+    fly: bool,
 }
 
 impl Transition {
@@ -117,6 +133,15 @@ pub struct Ctx {
     pub music: MenuMusic,
     pub quit: bool,
     pub transition: Transition,
+    /// Time scale for the effects this frame (set by the scene, reset every frame).
+    pub fx_scale: f32,
+    /// PLAY ALL: the songs still to come (ids) and how many the list had.
+    pub play_queue: std::collections::VecDeque<String>,
+    pub queue_total: usize,
+    /// The menus' shared frame (scenes/shell.rs).
+    pub shell: crate::scenes::shell::Shell,
+    /// The menus' live level backdrop (scenes/world.rs).
+    pub menu_world: Option<crate::scenes::world::MenuWorld>,
     pub fps_avg: f32,
     pub frame: u64,
     /// Video export: fixed 60 fps steps, offline audio.
@@ -146,7 +171,8 @@ pub const LOADING_MUSIC: &str = "__loading_loop__";
 impl Ctx {
     pub fn new() -> Ctx {
         let settings = Settings::load();
-        let audio = Audio::new();
+        crate::i18n::apply(&settings.language);
+        let audio = Audio::with_device(&settings.audio_device);
         let sfx = SfxBank::new(audio.out_rate).with_hit_pack(&settings.hit_pack);
         let gfx = Gfx::new();
         let mut ctx = Ctx {
@@ -171,6 +197,7 @@ impl Ctx {
                 loading: Vec::new(),
                 previews: Vec::new(),
                 time_base: 0.0,
+                span: (0.0, 1.0),
                 bpm: 120.0,
                 offset: 0.0,
                 analysis: None,
@@ -179,7 +206,12 @@ impl Ctx {
                 artist: String::new(),
             },
             quit: false,
-            transition: Transition { t: 0.0, active: false, pending: None, swapped: false, color: IRIS },
+            fx_scale: 1.0,
+            play_queue: std::collections::VecDeque::new(),
+            queue_total: 0,
+            transition: Transition { t: 0.0, active: false, pending: None, swapped: false, color: IRIS, quiet: false, slide: 0.0, fly: false },
+            shell: Default::default(),
+            menu_world: None,
             fps_avg: 60.0,
             frame: 0,
             recording: false,
@@ -214,6 +246,19 @@ impl Ctx {
 
     pub fn play_v(&self, s: Sfx, vol: f32) {
         self.sfx.play(&self.audio, s, vol);
+    }
+
+    /// The hover tick for item `index` of a list (0 for a lone widget): it climbs a gentle
+    /// scale with the index (wrapping every 8) and is throttled, so call it whenever the
+    /// hovered item changes. Widgets in ui.rs do this themselves (`Ui::hot_at` for custom ones).
+    pub fn hover_sfx(&self, index: usize) {
+        self.sfx.hover(&self.audio, index, self.time as f64);
+    }
+
+    /// A slider / list / carousel tick, its pitch following `value01` (0..1); throttled to
+    /// one per ~35 ms, so it can be called every time the value or the scroll position moves.
+    pub fn tick_sfx(&self, value01: f32) {
+        self.sfx.tick(&self.audio, value01, self.time as f64);
     }
 
     /// Per-frame bookkeeping before the scene updates.
@@ -272,7 +317,7 @@ impl Ctx {
             // Once per start: where the level folder is.
             if self.frame == 90 {
                 if let Some(f) = crate::mobile::folder_label() {
-                    self.online.toast(format!("Put .toki levels in {f}"), true);
+                    self.online.toast(t!("core.app.levels_folder", folder = f), true);
                 }
             }
         }
@@ -287,7 +332,7 @@ impl Ctx {
             self.tags_at = (self.online.studio_rev, self.lib.revision);
         }
         if self.account.poll(self.time as f64) {
-            // Remember the player name for offline mode (the token itself lives in the keychain).
+            // Remember the player name for offline mode (the token itself lives in a private file).
             let name = self.account.user.as_ref().map(|u| u.username.clone());
             if name.is_some() && name != self.settings.account_name {
                 self.settings.account_name = name;
@@ -296,7 +341,9 @@ impl Ctx {
         }
         let energy = self.beat().energy;
         self.stage.update(self.dt, energy);
-        self.fx.update(self.dt);
+        // A scene may slow the effects down for a frame (PERFECT SECTION); back to 1 after.
+        self.fx.update(self.dt * self.fx_scale);
+        self.fx_scale = 1.0;
         // Generate at most one cover per frame (before the scene camera is set).
         if let Some(id) = self.cover_queue.pop() {
             self.generate_cover(&id);
@@ -307,6 +354,12 @@ impl Ctx {
         let sounds = std::mem::take(&mut self.ui.sounds);
         for s in sounds {
             self.play(s);
+        }
+        if let Some(i) = self.ui.hover_sound.take() {
+            self.hover_sfx(i);
+        }
+        if let Some(v) = self.ui.tick_sound.take() {
+            self.tick_sfx(v);
         }
     }
 
@@ -326,12 +379,14 @@ impl Ctx {
     /// the library. One the game can't play still goes in, greyed out with the reason.
     fn take_dropped_levels(&mut self) {
         let mut results = Vec::new();
+        let online = &self.online;
+        let official = |id: &str| online.studio_known(id);
         for f in get_dropped_files() {
             results.push(match (&f.path, &f.bytes) {
-                (Some(p), _) if crate::level::is_package_path(p) => crate::level::import_file(p),
+                (Some(p), _) if crate::level::is_package_path(p) => crate::level::import_file(p, &official),
                 (p, Some(b)) if toki_level::is_package_bytes(b) => {
-                    let name = p.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "the file".into());
-                    crate::level::import_bytes(&name, b)
+                    let name = p.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| t!("core.app.the_file").into());
+                    crate::level::import_bytes(&name, b, &official)
                 }
                 _ => continue,
             });
@@ -342,9 +397,9 @@ impl Ctx {
         opened.extend(crate::macos_open::take());
         for p in opened {
             results.push(if crate::level::is_package_path(&p) {
-                crate::level::import_file(&p)
+                crate::level::import_file(&p, &official)
             } else {
-                Err(format!("{} is not a Toki level", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
+                Err(t!("core.level.not_a_level", file = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
             });
         }
         for r in results {
@@ -352,17 +407,25 @@ impl Ctx {
                 Ok(i) => {
                     self.lib.rescan();
                     match i.lock {
-                        None => self.online.toast(format!("Level added: {}", i.label), true),
-                        Some(l) => self.online.toast(format!("{} can't be played: {}", i.label, l.message().to_lowercase()), false),
+                        None => self.online.toast(t!("core.app.level_added", level = &i.label), true),
+                        Some(l) => self.online.toast(t!("core.app.level_locked", level = &i.label, reason = l.reason()), false),
                     }
                 }
-                Err(e) => self.online.toast(format!("Couldn't add the level: {e}"), false),
+                Err(e) => self.online.toast(t!("core.app.level_failed", error = e), false),
             }
         }
     }
 
     pub fn covers_get(&self, id: &str) -> Option<Texture2D> {
         self.covers.get(id).cloned()
+    }
+
+    /// A cover decoded elsewhere (`cover::decode` on a worker thread), uploaded now.
+    pub fn put_cover(&mut self, id: &str, img: &Image) {
+        let t = Texture2D::from_image(img);
+        t.set_filter(FilterMode::Linear);
+        self.covers.insert(id.to_string(), t);
+        self.cover_queue.retain(|q| q != id);
     }
 
     fn generate_cover(&mut self, id: &str) {
@@ -438,6 +501,7 @@ impl Ctx {
         let end = (start + m.preview_length.max(6.0)).min(dur);
         self.audio.play_music(s.buffer.clone(), start, MusicOpts { volume: 1.0, fade_in: 0.5, loop_region: Some((start, end)), rate: 1.0, seamless: false });
         self.music.time_base = 0.0;
+        self.music.span = (start, end);
         self.music.analysis = Some(s.analysis.clone());
         self.after_start(entry);
     }
@@ -447,15 +511,19 @@ impl Ctx {
         let len = if p.seamless { p.buffer.duration() } else { p.buffer.duration().min(entry.meta.preview_length.max(6.0)) };
         self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.4, loop_region: Some((0.0, len)), rate: 1.0, seamless: p.seamless });
         self.music.time_base = p.start;
+        self.music.span = (p.start, p.start + len);
         // Analysis of the clip is in clip time: shift via time_base when sampling.
         self.music.analysis = Some(p.analysis.clone());
         self.after_start(entry);
     }
 
-    /// Boot music: play a clip from the song's very start, no loop.
+    /// Boot music: a clip from the song's very start, looping (into the menus too: the menu
+    /// music never runs on into the rest of the song or on to another one).
     pub fn start_intro_music(&mut self, entry: &SongEntry, p: Arc<Preview>) {
-        self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.05, loop_region: None, rate: 1.0, seamless: false });
+        let len = p.buffer.duration();
+        self.audio.play_music(p.buffer.clone(), 0.0, MusicOpts { volume: 1.0, fade_in: 0.05, loop_region: Some((0.0, len)), rate: 1.0, seamless: p.seamless });
         self.music.time_base = p.start;
+        self.music.span = (p.start, p.start + len);
         self.music.analysis = Some(p.analysis.clone());
         self.after_start(entry);
     }
@@ -474,7 +542,8 @@ impl Ctx {
     /// Menus call this every frame: if the music died (game quit, fail slowdown,
     /// finished track) restart the preview of the current/last song.
     pub fn keep_music_alive(&mut self, fallback: Option<&SongEntry>) {
-        if self.music.pending.is_some() || self.transition.active {
+        // Paused on purpose (the top bar): it stays paused.
+        if self.music.pending.is_some() || self.transition.active || self.shell.music_paused {
             return;
         }
         let st = self.audio.status();
@@ -494,6 +563,11 @@ impl Ctx {
             self.music.song_id = None;
             self.preview(&e);
         }
+    }
+
+    /// A menu preview is playing or about to start.
+    pub fn preview_active(&self) -> bool {
+        self.music.song_id.is_some() || self.music.pending.is_some()
     }
 
     pub fn stop_preview(&mut self, fade: f32) {
@@ -571,14 +645,74 @@ impl Ctx {
     // ------------------------------------------------------------ transitions
 
     pub fn go(&mut self, next: Box<dyn Scene>) {
+        self.go_dir(next, 1.0);
+    }
+
+    /// Like `go`, for going back up (menus slide the other way).
+    pub fn go_back(&mut self, next: Box<dyn Scene>) {
+        self.go_dir(next, -1.0);
+    }
+
+    fn go_dir(&mut self, next: Box<dyn Scene>, dir: f32) {
         if self.transition.active {
             return;
         }
         self.sfx.muted = false;
         // Text fields of the old scene must not keep swallowing keys (Esc, Tab) in the new one.
         self.ui.focus = 0;
-        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: self.stage.accent };
-        self.play_v(Sfx::Glitch, 0.6);
+        // Menu to menu: a quick slide over the shared backdrop. Into a song (and anything
+        // else): the wipe with its glitch.
+        let menu = matches!(next.name(), "title" | "playmenu" | "playerload" | "select" | "settings" | "friends" | "credits" | "login" | "calibrate");
+        // Home is always back up.
+        let dir = if next.name() == "title" { -1.0 } else { dir };
+        let slide = if menu { dir } else { 0.0 };
+        // Into a song: no wipe, the menu warps toward the level's world (the same world).
+        let fly = next.name() == "game";
+        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: self.stage.accent, quiet: false, slide, fly };
+        if menu {
+            self.play(Sfx::UiSwipe);
+        } else if fly {
+            self.sfx.play_ex(&self.audio, Sfx::WhooshQuick, 0.8, 0.0, 1.15);
+        } else {
+            self.play_v(Sfx::Glitch, 0.6);
+        }
+    }
+
+    /// Slide transitions: (swap time, end time).
+    fn slide_times(&self) -> (f32, f32) {
+        if self.transition.slide != 0.0 {
+            (0.15, 0.5)
+        } else if self.transition.fly {
+            (0.16, 0.5)
+        } else {
+            (0.32, 0.75)
+        }
+    }
+
+    /// Where the UI layer sits during a slide (applied to its camera) and how dark the dip is.
+    pub fn slide_state(&self) -> (Vec2, f32) {
+        let tr = &self.transition;
+        if !tr.active || tr.slide == 0.0 {
+            return (Vec2::ZERO, 0.0);
+        }
+        let (swap, end) = self.slide_times();
+        if !tr.swapped {
+            let k = ease_in_cubic(clamp01(tr.t / swap));
+            (vec2(-tr.slide * 90.0 * k, 0.0), 0.7 * k)
+        } else {
+            let k = 1.0 - (1.0 - clamp01((tr.t - swap) / (end - swap))).powi(5);
+            (vec2(tr.slide * 90.0 * (1.0 - k), 0.0), 0.7 * (1.0 - k).powf(1.5))
+        }
+    }
+
+    /// Like `go`, but a silent fade through the editor's matte black (between two screens on
+    /// that same backdrop, where the wipe and its glitch would only jolt).
+    pub fn go_quiet(&mut self, next: Box<dyn Scene>) {
+        if self.transition.active {
+            return;
+        }
+        self.ui.focus = 0;
+        self.transition = Transition { t: 0.0, active: true, pending: Some(next), swapped: false, color: crate::scenes::studio::BG, quiet: true, slide: 0.0, fly: false };
     }
 
     /// Advance the transition; returns the new scene at the midpoint.
@@ -587,15 +721,16 @@ impl Ctx {
             return None;
         }
         self.transition.t += self.dt;
+        let (swap, end) = self.slide_times();
         let mut out = None;
-        if self.transition.t >= 0.32 && !self.transition.swapped {
+        if self.transition.t >= swap && !self.transition.swapped {
             self.transition.swapped = true;
             out = self.transition.pending.take();
             // A visualizer song mutes the effects while it draws (also under the cover): the
             // next scene starts with them on.
             self.sfx.muted = false;
         }
-        if self.transition.t >= 0.75 {
+        if self.transition.t >= end {
             self.transition.active = false;
         }
         out
@@ -606,13 +741,43 @@ impl Ctx {
             return;
         }
         let g = &self.gfx;
+        if self.transition.slide != 0.0 {
+            let (_, dark) = self.slide_state();
+            draw_rectangle(0.0, 0.0, g.vw, g.vh, alpha(BG0, dark));
+            return;
+        }
         let t = self.transition.t;
+        if self.transition.fly {
+            // Warp: streaks rush out from the middle while the screen dips, then the level is
+            // there (its own camera brings the court in).
+            let (w, h) = (g.vw, g.vh);
+            let cover = if t < 0.16 { ease_in_cubic(t / 0.16) } else { 1.0 - ease_out_cubic(((t - 0.16) / 0.34).min(1.0)) };
+            draw_rectangle(0.0, 0.0, w, h, alpha(BG0, 0.9 * cover));
+            let c = vec2(w / 2.0, h * 0.42);
+            let k = clamp01(t / 0.5);
+            g.additive(true);
+            for i in 0..48u64 {
+                let a = hash01(i, 5) * std::f32::consts::TAU;
+                let d = vec2(a.cos(), a.sin());
+                let r0 = (0.1 + 0.9 * ((hash01(i, 9) + k * 1.8) % 1.0)) * w * 0.7;
+                let len = 60.0 + 260.0 * k;
+                let p0 = c + d * r0;
+                let p1 = c + d * (r0 + len);
+                draw_line(p0.x, p0.y, p1.x, p1.y, 2.0 + 2.0 * hash01(i, 3), alpha(mix(WHITE, self.transition.color, 0.5), 0.5 * (1.0 - k)));
+            }
+            g.additive(false);
+            return;
+        }
         // Cover: 0..0.32, reveal: 0.38..0.75
         let cover = if t < 0.32 { ease_in_out_cubic(t / 0.32) } else { 1.0 - ease_in_out_cubic(((t - 0.38) / 0.37).max(0.0)) };
         if cover <= 0.0 {
             return;
         }
         let (w, h) = (g.vw, g.vh);
+        if self.transition.quiet {
+            draw_rectangle(0.0, 0.0, w, h, alpha(self.transition.color, cover));
+            return;
+        }
         let sk = h * 0.35;
         let c = self.transition.color;
         let bands = [(0.0f32, mix(BG0, c, 0.85)), (0.06, mix(BG0, c, 0.35)), (0.12, BG0)];
@@ -629,7 +794,7 @@ impl Ctx {
     }
 
     pub fn glitch_amount(&self) -> f32 {
-        if !self.transition.active {
+        if !self.transition.active || self.transition.quiet || self.transition.slide != 0.0 || self.transition.fly {
             return 0.0;
         }
         let t = self.transition.t;

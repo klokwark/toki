@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Toki for Android (test build). scripts/build_apk.sh fills in @VERSION@ / @CODE@. -->
+<!-- Euphonia for Android (test build). scripts/build_apk.sh fills in @VERSION@ / @CODE@. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.klokwark.toki"
     android:versionCode="@CODE@"
@@ -10,13 +10,13 @@
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
 
     <application
-        android:label="Toki"
+        android:label="Euphonia"
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
         android:hasCode="true">
 
         <!-- Portrait and landscape both (the game lays out for either); one instance, so
-             "Open with Toki" reaches the running game (onNewIntent). -->
+             "Open with Euphonia" reaches the running game (onNewIntent). -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

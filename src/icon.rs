@@ -1,4 +1,4 @@
-//! Window / dock icon: the Beat Clock mark (rendered by `tools/brand_assets.py appicon`).
+//! Window / dock icon: the Euphonia icon tile (`tools/app_icons.py <brand folder>`).
 
 use macroquad::miniquad::conf::Icon;
 
@@ -14,7 +14,7 @@ pub fn make() -> Icon {
 #[cfg(target_os = "macos")]
 pub fn set_dock_icon() {
     use macroquad::miniquad::native::apple::frameworks::*;
-    static PNG: &[u8] = include_bytes!("../assets/icon/toki-dock.png");
+    static PNG: &[u8] = include_bytes!("../assets/icon/euphonia-macos.png");
     unsafe {
         let data: ObjcId = msg_send![class!(NSData), dataWithBytes: PNG.as_ptr() as *const c_void length: PNG.len()];
         let img: ObjcId = msg_send![class!(NSImage), alloc];

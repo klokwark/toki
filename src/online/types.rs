@@ -68,6 +68,10 @@ pub struct DownloadInfo {
     pub base: String,
     #[serde(default)]
     pub files: Vec<FileEntry>,
+    /// The song as one encrypted `.toki` (its file name under `base`), or None for a plain
+    /// folder of files.
+    #[serde(default)]
+    pub package: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -825,11 +829,18 @@ pub fn now_unix() -> i64 {
 
 /// 1234567 -> "1,234,567"
 pub fn thousands(n: u64) -> String {
+    use crate::i18n::Lang;
+    // Each language's group separator: 1,234 · 1.234 · 1 234 (a no-break space).
+    let sep = match crate::i18n::current() {
+        Lang::De | Lang::Es | Lang::Tr => '.',
+        Lang::Ru | Lang::Fr | Lang::Pl => '\u{a0}',
+        Lang::En | Lang::Ja => ',',
+    };
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
         if i > 0 && (s.len() - i) % 3 == 0 {
-            out.push(',');
+            out.push(sep);
         }
         out.push(c);
     }

@@ -5,10 +5,17 @@
 //!    `GET <base>/api/game/updates?platform=macos|windows&current=<version>[&channel=beta]`
 //! 2. UPDATE downloads `<base><download.url>` next to the install (resumable with `Range`),
 //!    then checks size + SHA-256 against the answer. Any mismatch → deleted, never installed.
-//! 3. macOS: copy Toki.app out of the DMG to `.Toki.app.new`, clear quarantine, swap with the
-//!    running bundle (→ `.Toki.app.old`), `open -n`, quit. Windows: `Toki.exe.new` → swap with the
-//!    running exe (→ `Toki.exe.old`), start it with the same arguments, quit. Leftovers are
-//!    deleted on the next start.
+//! 3. macOS: copy Euphonia.app (older DMGs: Toki.app) out of the DMG to `.Euphonia.app.new`,
+//!    clear quarantine, swap with the running bundle (→ `.Euphonia.app.old`), `open -n`, quit.
+//!    A bundle still called Toki.app (installed before the rename) becomes Euphonia.app.
+//!    Windows: `Euphonia.exe.new` → swap with the running exe (→ `Euphonia.exe.old`; the exe keeps
+//!    its file name so shortcuts stay valid), start it with the same arguments, quit. Leftovers
+//!    (also the Toki-named ones of older versions) are deleted on the next start.
+//!
+//! Rename bridge (Toki → Euphonia): releases carry only `Euphonia.dmg` / `Euphonia.exe`; the server
+//! hands them to Toki 0.4.4 and older too, and the DMG holds a hidden `Toki.app` next to
+//! `Euphonia.app` for their updater (it copies `Toki.app` out of the DMG). Their first update
+//! turns them into Euphonia.
 //!
 //! Steam / Microsoft Store / itch.io / dev builds never self-update. Network errors are silent; nothing blocks a
 //! frame; nothing happens during a song.
@@ -119,16 +126,16 @@ impl Ord for Version {
 /// Why this copy doesn't update itself (None = it does).
 pub fn disabled_reason() -> Option<&'static str> {
     if std::env::var("TOKI_DISABLE_UPDATER").map(|v| v == "1").unwrap_or(false) {
-        return Some("updates are turned off for this copy (TOKI_DISABLE_UPDATER)");
+        return Some(t!("core.update.off"));
     }
     platform()?;
     if std::env::var_os("SteamAppId").is_some() || std::env::var_os("SteamGameId").is_some() {
-        return Some("updates via Steam");
+        return Some(t!("core.update.steam"));
     }
     let exe = std::env::current_exe().ok();
     let exe_dir = exe.as_ref().and_then(|e| e.parent());
     if exe_dir.map(|d| d.join("steam_appid.txt").exists()).unwrap_or(false) {
-        return Some("updates via Steam");
+        return Some(t!("core.update.steam"));
     }
     // Store / Steam packages (scripts/windows/package.ps1) put a distribution.txt next to the
     // exe, so a copy started straight from its folder still leaves updates to the store.
@@ -137,13 +144,13 @@ pub fn disabled_reason() -> Option<&'static str> {
     }
     // MSIX packages (Microsoft Store) are installed read-only under ...\WindowsApps\.
     if cfg!(target_os = "windows") && exe.as_ref().is_some_and(|e| e.to_string_lossy().to_ascii_lowercase().contains("\\windowsapps\\")) {
-        return Some("updates via the Microsoft Store");
+        return Some(t!("core.update.msstore"));
     }
     if cfg!(target_os = "macos") && running_bundle().is_none() {
-        return Some("dev build — not running from Toki.app");
+        return Some(t!("core.update.dev_build"));
     }
     if install_dir().map(|d| d.join(".itch").is_dir()).unwrap_or(false) {
-        return Some("updates via itch");
+        return Some(t!("core.update.itch"));
     }
     None
 }
@@ -152,14 +159,14 @@ pub fn disabled_reason() -> Option<&'static str> {
 /// direct download has no such file, and an unknown name changes nothing.
 fn distribution_reason(text: &str) -> Option<&'static str> {
     match text.trim().to_ascii_lowercase().as_str() {
-        "steam" => Some("updates via Steam"),
-        "msstore" | "microsoft-store" => Some("updates via the Microsoft Store"),
-        "itch" => Some("updates via itch"),
+        "steam" => Some(t!("core.update.steam")),
+        "msstore" | "microsoft-store" => Some(t!("core.update.msstore")),
+        "itch" => Some(t!("core.update.itch")),
         _ => None,
     }
 }
 
-/// macOS: …/Toki.app (from …/Toki.app/Contents/MacOS/<bin>).
+/// macOS: …/Euphonia.app (from …/Euphonia.app/Contents/MacOS/<bin>).
 fn running_bundle() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let b = exe.parent()?.parent()?.parent()?.to_path_buf();
@@ -167,7 +174,7 @@ fn running_bundle() -> Option<PathBuf> {
     is_app.then_some(b)
 }
 
-/// The folder holding Toki.app (macOS) or Toki.exe (Windows).
+/// The folder holding Euphonia.app (macOS) or Euphonia.exe (Windows).
 fn install_dir() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         running_bundle()?.parent().map(Path::to_path_buf)
@@ -177,7 +184,7 @@ fn install_dir() -> Option<PathBuf> {
 }
 
 fn writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".toki-write-test-{}", std::process::id()));
+    let probe = dir.join(format!(".euphonia-write-test-{}", std::process::id()));
     let ok = std::fs::write(&probe, b"x").is_ok();
     let _ = std::fs::remove_file(&probe);
     ok
@@ -312,10 +319,10 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
 pub fn verify(path: &Path, a: &Asset) -> Result<(), String> {
     let size = std::fs::metadata(path).map(|m| m.len()).map_err(|e| e.to_string())?;
     if size != a.size {
-        return Err(format!("size mismatch ({size} bytes, expected {})", a.size));
+        return Err(t!("core.update.size_mismatch", size = size, expected = a.size));
     }
     if sha256_file(path)? != a.sha256.to_lowercase() {
-        return Err("checksum mismatch".into());
+        return Err(t!("core.update.checksum").into());
     }
     Ok(())
 }
@@ -327,16 +334,16 @@ fn download_path(r: &Release) -> Result<PathBuf, String> {
         _ => install_dir().ok_or("no install folder")?,
     };
     if !writable(&dir) {
-        return Err(format!("can't write to the game's folder — download the new version from {SITE}"));
+        return Err(t!("core.update.cant_write", site = SITE));
     }
-    Ok(if cfg!(target_os = "windows") { dir.join("Toki.exe.new") } else { dir.join(format!(".Toki-{}.dmg", r.version)) })
+    Ok(if cfg!(target_os = "windows") { dir.join("Euphonia.exe.new") } else { dir.join(format!(".Euphonia-{}.dmg", r.version)) })
 }
 
 /// Download (resuming a partial file) and verify (worker thread). Returns the verified file.
 pub fn download(r: &Release, done: Arc<AtomicU64>) -> Result<PathBuf, String> {
     use std::io::{Read, Write};
     if cfg!(target_os = "macos") && running_bundle().map(|b| b.to_string_lossy().contains("/AppTranslocation/")).unwrap_or(false) {
-        return Err("move Toki to Applications to enable updates".into());
+        return Err(t!("core.update.move_to_apps").into());
     }
     let path = download_path(r)?;
     let url = if r.asset.url.starts_with("http") { r.asset.url.clone() } else { format!("{}/{}", base(), r.asset.url.trim_start_matches('/')) };
@@ -376,7 +383,7 @@ pub fn download(r: &Release, done: Arc<AtomicU64>) -> Result<PathBuf, String> {
                     pos += n as u64;
                     done.store(pos, Ordering::Relaxed);
                     if pos > r.asset.size {
-                        return Err("download is larger than announced".into());
+                        return Err(t!("core.update.larger").into());
                     }
                 }
                 file.flush().map_err(|e| e.to_string())?;
@@ -389,12 +396,12 @@ pub fn download(r: &Release, done: Arc<AtomicU64>) -> Result<PathBuf, String> {
                 elog!("[update] download: {e} (resuming)");
                 std::thread::sleep(std::time::Duration::from_secs(1 << attempt));
             }
-            Err(e) => return Err(format!("download failed: {e}")),
+            Err(e) => return Err(t!("core.update.download_failed", error = e)),
         }
     }
     if let Err(e) = verify(&path, &r.asset) {
         let _ = std::fs::remove_file(&path);
-        return Err(format!("rejected the download: {e}"));
+        return Err(t!("core.update.rejected", error = e));
     }
     Ok(path)
 }
@@ -415,39 +422,46 @@ pub fn install(file: &Path, r: &Release) -> Result<Installed, String> {
     {
         use std::process::Command;
         let _ = r;
-        let Some(bundle) = running_bundle() else { return Ok(Installed::Message(format!("download the new version from {SITE}"))) };
+        let Some(bundle) = running_bundle() else { return Ok(Installed::Message(t!("core.update.manual", site = SITE))) };
         if bundle.to_string_lossy().contains("/AppTranslocation/") {
-            return Ok(Installed::Message("move Toki to Applications to enable updates".into()));
+            return Ok(Installed::Message(t!("core.update.move_to_apps").into()));
         }
         let dir = bundle.parent().ok_or("no install folder")?.to_path_buf();
         if !writable(&dir) {
-            return Ok(Installed::Message(format!("download the new version from {SITE}")));
+            return Ok(Installed::Message(t!("core.update.manual", site = SITE)));
         }
-        let new_app = dir.join(".Toki.app.new");
-        let old_app = dir.join(".Toki.app.old");
+        let new_app = dir.join(".Euphonia.app.new");
+        let old_app = dir.join(".Euphonia.app.old");
+        // Installed before the rename: the new version moves in as Euphonia.app (a bundle the
+        // player renamed keeps its name; so does Toki.app when Euphonia.app is already there).
+        let target = match bundle.file_name().and_then(|n| n.to_str()) {
+            Some("Toki.app") if !dir.join("Euphonia.app").exists() => dir.join("Euphonia.app"),
+            _ => bundle.clone(),
+        };
         let _ = std::fs::remove_dir_all(&new_app);
-        let mnt = std::env::temp_dir().join(format!("toki-update-mnt-{}", std::process::id()));
+        let mnt = std::env::temp_dir().join(format!("euphonia-update-mnt-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&mnt);
         let attached = Command::new("hdiutil").args(["attach", "-nobrowse", "-noautoopen", "-readonly", "-mountpoint"]).arg(&mnt).arg(file).status().map(|s| s.success()).unwrap_or(false);
         if !attached {
-            return Err("couldn't open the update disk image".into());
+            return Err(t!("core.update.dmg_open").into());
         }
-        let copied = Command::new("ditto").arg(mnt.join("Toki.app")).arg(&new_app).status().map(|s| s.success()).unwrap_or(false);
+        let src = ["Euphonia.app", "Toki.app"].iter().map(|n| mnt.join(n)).find(|p| p.join("Contents").is_dir()).unwrap_or_else(|| mnt.join("Euphonia.app"));
+        let copied = Command::new("ditto").arg(&src).arg(&new_app).status().map(|s| s.success()).unwrap_or(false);
         let _ = Command::new("hdiutil").args(["detach", "-quiet", "-force"]).arg(&mnt).status();
         let _ = std::fs::remove_dir(&mnt);
         if !copied || !new_app.join("Contents").is_dir() {
             let _ = std::fs::remove_dir_all(&new_app);
-            return Err("the update disk image has no Toki.app".into());
+            return Err(t!("core.update.dmg_empty").into());
         }
         let _ = Command::new("xattr").args(["-dr", "com.apple.quarantine"]).arg(&new_app).status();
         let _ = std::fs::remove_dir_all(&old_app);
-        std::fs::rename(&bundle, &old_app).map_err(|e| format!("couldn't move the old app: {e}"))?;
-        if let Err(e) = std::fs::rename(&new_app, &bundle) {
+        std::fs::rename(&bundle, &old_app).map_err(|e| t!("core.update.move_old", error = e))?;
+        if let Err(e) = std::fs::rename(&new_app, &target) {
             let _ = std::fs::rename(&old_app, &bundle);
-            return Err(format!("couldn't move the new app: {e}"));
+            return Err(t!("core.update.move_new", error = e));
         }
         let _ = std::fs::remove_file(file);
-        Command::new("open").arg("-n").arg(&bundle).spawn().map_err(|e| e.to_string())?;
+        Command::new("open").arg("-n").arg(&target).spawn().map_err(|e| e.to_string())?;
         Ok(Installed::Restarting)
     }
     #[cfg(target_os = "windows")]
@@ -456,14 +470,14 @@ pub fn install(file: &Path, r: &Release) -> Result<Installed, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let dir = exe.parent().ok_or("no folder")?.to_path_buf();
         if !writable(&dir) {
-            return Ok(Installed::Message(format!("download the new version from {SITE}")));
+            return Ok(Installed::Message(t!("core.update.manual", site = SITE)));
         }
-        let old = dir.join("Toki.exe.old");
+        let old = dir.join("Euphonia.exe.old");
         let _ = std::fs::remove_file(&old);
-        std::fs::rename(&exe, &old).map_err(|e| format!("couldn't move the old game: {e}"))?;
+        std::fs::rename(&exe, &old).map_err(|e| t!("core.update.move_old", error = e))?;
         if let Err(e) = std::fs::rename(file, &exe) {
             let _ = std::fs::rename(&old, &exe);
-            return Err(format!("couldn't move the new game: {e}"));
+            return Err(t!("core.update.move_new", error = e));
         }
         let args: Vec<String> = std::env::args().skip(1).collect();
         std::process::Command::new(&exe).args(&args).current_dir(&dir).spawn().map_err(|e| format!("couldn't start the new version: {e}"))?;
@@ -472,7 +486,7 @@ pub fn install(file: &Path, r: &Release) -> Result<Installed, String> {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (file, r);
-        Ok(Installed::Message(format!("download the new version from {SITE}")))
+        Ok(Installed::Message(t!("core.update.manual", site = SITE)))
     }
 }
 
@@ -481,11 +495,20 @@ pub fn cleanup_old() {
     std::thread::spawn(|| {
         let Some(dir) = install_dir() else { return };
         if cfg!(target_os = "macos") {
-            for n in [".Toki.app.old", ".Toki.app.new"] {
+            for n in [".Euphonia.app.old", ".Euphonia.app.new", ".Toki.app.old", ".Toki.app.new"] {
                 let _ = std::fs::remove_dir_all(dir.join(n));
             }
+            // Half-finished downloads of versions from before the rename.
+            for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let n = e.file_name().to_string_lossy().into_owned();
+                if n.starts_with(".Toki-") && n.ends_with(".dmg") {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
         } else if cfg!(target_os = "windows") {
-            let _ = std::fs::remove_file(dir.join("Toki.exe.old"));
+            for n in ["Euphonia.exe.old", "Toki.exe.old", "Toki.exe.new"] {
+                let _ = std::fs::remove_file(dir.join(n));
+            }
         }
     });
 }
@@ -493,7 +516,7 @@ pub fn cleanup_old() {
 /// QA (`TOKI_FAKE_UPDATE=1 toki --shot title ...`): pretend an update is on offer.
 pub fn qa_fake() -> Option<State> {
     std::env::var("TOKI_FAKE_UPDATE").ok()?;
-    let asset = Asset { url: "/x".into(), name: "Toki.dmg".into(), size: 1, sha256: "0".repeat(64) };
+    let asset = Asset { url: "/x".into(), name: "Euphonia.dmg".into(), size: 1, sha256: "0".repeat(64) };
     Some(State::Available(Release { version: Version::parse("0.2.0").unwrap(), notes: "- Friends, leaderboards and player maps\n- Faster loading\n- Dev console".into(), asset }))
 }
 
@@ -560,7 +583,7 @@ impl Updater {
                 Ok(None) => self.state = State::UpToDate,
                 Err(e) => {
                     elog!("[update] check failed: {e}");
-                    self.state = if self.manual { State::Failed(format!("couldn't reach {}", crate::online::api::host_label())) } else { State::Idle };
+                    self.state = if self.manual { State::Failed(t!("core.update.unreachable", host = crate::online::api::host_label())) } else { State::Idle };
                 }
             }
         }
@@ -620,9 +643,9 @@ mod tests {
 
     #[test]
     fn distribution_file() {
-        assert_eq!(distribution_reason("steam\r\n"), Some("updates via Steam"));
-        assert_eq!(distribution_reason(" MSStore "), Some("updates via the Microsoft Store"));
-        assert_eq!(distribution_reason("itch"), Some("updates via itch"));
+        assert_eq!(distribution_reason("steam\r\n"), Some(t!("core.update.steam")));
+        assert_eq!(distribution_reason(" MSStore "), Some(t!("core.update.msstore")));
+        assert_eq!(distribution_reason("itch"), Some(t!("core.update.itch")));
         assert_eq!(distribution_reason("direct"), None);
         assert_eq!(distribution_reason(""), None);
     }
@@ -632,8 +655,8 @@ mod tests {
     #[test]
     fn server_answer() {
         let body = format!(
-            r#"{{"latest":{{"version":"0.1.2","tag":"v0.1.2","name":"Toki 0.1.2","notes":"- faster","prerelease":false,"publishedAt":"2026-11-16T07:00:00Z"}},
-            "updateAvailable":true,"download":{{"url":"/api/downloads/releases/v0.1.2/Toki.dmg","name":"Toki.dmg","size":17699390,"sha256":"{SHA}"}}}}"#
+            r#"{{"latest":{{"version":"0.1.2","tag":"v0.1.2","name":"Euphonia 0.1.2","notes":"- faster","prerelease":false,"publishedAt":"2026-11-16T07:00:00Z"}},
+            "updateAvailable":true,"download":{{"url":"/api/downloads/releases/v0.1.2/Euphonia.dmg","name":"Euphonia.dmg","size":17699390,"sha256":"{SHA}"}}}}"#
         );
         let a = parse_answer(&body).unwrap();
         assert_eq!(a.latest.as_ref().unwrap().tag, "v0.1.2");
@@ -690,9 +713,9 @@ mod tests {
     fn corrupted_download_is_rejected() {
         let dir = std::env::temp_dir().join(format!("toki-upd-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let p = dir.join("Toki.dmg");
+        let p = dir.join("Euphonia.dmg");
         std::fs::write(&p, b"abc").unwrap();
-        let good = Asset { url: "/x".into(), name: "Toki.dmg".into(), size: 3, sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into() };
+        let good = Asset { url: "/x".into(), name: "Euphonia.dmg".into(), size: 3, sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into() };
         assert_eq!(verify(&p, &good), Ok(()));
         std::fs::write(&p, b"abd").unwrap();
         assert!(verify(&p, &good).unwrap_err().contains("checksum"));

@@ -1,8 +1,9 @@
 //! Test builds (`--features testbuild`; the release workflow turns it on for versions like
 //! `0.3.7-test.1`, published as GitHub pre-releases):
 //!
-//!   * songs we have no licence or written permission for are gone: never listed, downloaded,
-//!     played or installed from a package (`EXCLUDED_SONGS`);
+//!   * songs we have no licence or written permission for are gone from what Toki ships and
+//!     offers: never listed, downloaded or played from the songs folder (`EXCLUDED_SONGS`). A
+//!     `.toki` package the player imports always goes in, whatever song it is;
 //!   * a watermark on every screen (version + the logged-in player), bottom right;
 //!   * no capture: the recorder, `--shot` screenshots and the results screen's SAVE CARD are off,
 //!     and the window asks the OS to keep it out of screenshots and screen recordings (Windows
@@ -108,8 +109,8 @@ pub fn draw_watermark(ctx: &Ctx) {
     use crate::gfx::draw::{self, Align, F};
     use macroquad::prelude::*;
     let g = &ctx.gfx;
-    let who = ctx.account.user.as_ref().map(|u| format!("@{}", u.username)).unwrap_or_else(|| "NOT LOGGED IN".into());
-    let text = format!("TOKI TEST BUILD  ·  v{}  ·  {}  ·  DO NOT SHARE", crate::update::current_version(), who.to_uppercase());
+    let who = ctx.account.user.as_ref().map(|u| format!("@{}", u.username)).unwrap_or_else(|| t!("core.testbuild.not_logged_in").into());
+    let text = t!("core.testbuild.watermark", version = crate::update::current_version(), who = crate::i18n::upper(&who));
     let (x, y) = (g.vw - 22.0, g.vh - 11.0);
     draw::text_t(g, F::Mono, &text, x + 1.5, y + 1.5, 15.0, 0.06, Color::new(0.0, 0.0, 0.0, 0.55), Align::Right);
     draw::text_t(g, F::Mono, &text, x, y, 15.0, 0.06, Color::new(1.0, 1.0, 1.0, 0.5), Align::Right);

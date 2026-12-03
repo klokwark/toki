@@ -62,6 +62,8 @@ enum Cmd {
     Lowpass { hz: f32, time: f32 },
     /// The window went to the background (true) / came back: muffle + duck the music.
     Background(bool),
+    /// Silence the whole game (music and effects) while it's in the background, and back.
+    BackgroundMute(bool),
     Sfx { buf: Arc<SoundBuffer>, vol: f32, pan: f32, rate: f32 },
     /// Start a sound exactly when the music reaches `at` seconds.
     SfxAt { buf: Arc<SoundBuffer>, vol: f32, pan: f32, at: f64, id: u64 },
@@ -218,8 +220,13 @@ pub struct Audio {
     status: Arc<Mutex<Status>>,
     epoch: Instant,
     _stream: Option<cpal::Stream>,
+    /// The mixer the stream's callback runs, kept here so the output can move to another
+    /// device without losing what plays.
+    mixer: Option<Arc<Mutex<Mixer>>>,
     pub out_rate: u32,
     pub available: bool,
+    /// The output device in use, by name ("" = the system's default).
+    pub device: String,
     next_id: u64,
     pending_id: u64,
     // Fallback clock when no audio device exists.
@@ -238,16 +245,24 @@ struct FakeClock {
 
 impl Audio {
     pub fn new() -> Audio {
+        Audio::with_device("")
+    }
+
+    /// Open `device` (a name from `output_devices`; "" or a device that's gone = the system's
+    /// default).
+    pub fn with_device(device: &str) -> Audio {
         let epoch = Instant::now();
         let status = Arc::new(Mutex::new(Status { rate: 1.0, ..Default::default() }));
-        match start_stream(epoch, status.clone()) {
-            Ok((stream, tx, rate)) => Audio {
+        match start_stream(epoch, status.clone(), device) {
+            Ok((stream, tx, rate, mixer, used)) => Audio {
                 tx: Some(tx),
                 status,
                 epoch,
                 _stream: Some(stream),
+                mixer: Some(mixer),
                 out_rate: rate,
                 available: true,
+                device: used,
                 next_id: 1,
                 pending_id: 0,
                 fake: FakeClock::default(),
@@ -260,13 +275,65 @@ impl Audio {
                     status,
                     epoch,
                     _stream: None,
+                    mixer: None,
                     out_rate: 44100,
                     available: false,
+                    device: String::new(),
                     next_id: 1,
                     pending_id: 0,
                     fake: FakeClock::default(),
                     offline: None,
                 }
+            }
+        }
+    }
+
+    /// Move the output to `device` ("" = the system's default) right away: the stream on the
+    /// old device stops and one on the new device starts with the same mixer, so the music,
+    /// the volumes and the clock carry on. On an error the old device opens again.
+    pub fn set_device(&mut self, device: &str) -> Result<(), String> {
+        if self.offline.is_some() {
+            self.device = device.to_string();
+            return Ok(());
+        }
+        let Some(mixer) = self.mixer.clone() else {
+            // There was no sound at start: try from scratch (nothing plays yet, so nothing is lost).
+            let mut a = Audio::with_device(device);
+            if !a.available {
+                return Err("no output device".into());
+            }
+            self.tx = a.tx.take();
+            self._stream = a._stream.take();
+            self.mixer = a.mixer.take();
+            self.status = a.status.clone();
+            self.epoch = a.epoch;
+            self.out_rate = a.out_rate;
+            self.device = a.device.clone();
+            self.available = true;
+            return Ok(());
+        };
+        let dev = find_device(device).ok_or_else(|| format!("{device}: not found"))?;
+        // The old stream stops first: two callbacks must never run the mixer at once.
+        self._stream = None;
+        match open_stream(&dev, mixer.clone()) {
+            Ok((stream, rate)) => {
+                self._stream = Some(stream);
+                self.out_rate = rate;
+                self.device = device.to_string();
+                elog!("[audio] output now on {}", if device.is_empty() { "the system default" } else { device });
+                Ok(())
+            }
+            Err(e) => {
+                elog!("[audio] couldn't open {device}: {e}");
+                let back = find_device(&self.device).or_else(|| find_device(""));
+                match back.and_then(|d| open_stream(&d, mixer).ok()) {
+                    Some((stream, rate)) => {
+                        self._stream = Some(stream);
+                        self.out_rate = rate;
+                    }
+                    None => self.available = false,
+                }
+                Err(e)
             }
         }
     }
@@ -358,6 +425,12 @@ impl Audio {
         self.send(Cmd::Background(on));
     }
 
+    /// The window has been in the background a while (or the player wants silence there):
+    /// everything fades out, and back in when the window returns.
+    pub fn set_background_mute(&mut self, on: bool) {
+        self.send(Cmd::BackgroundMute(on));
+    }
+
     pub fn play_sfx(&self, buf: &Arc<SoundBuffer>, vol: f32, pan: f32, rate: f32) {
         if let Some(off) = &self.offline {
             off.sfx.borrow_mut().push((off.now, buf.clone(), vol, pan, rate));
@@ -386,8 +459,9 @@ impl Audio {
         self.send(Cmd::CancelSfx(id));
     }
 
+    /// Slider positions (0..1) in; the gains follow the fader curve (`fader`).
     pub fn set_volumes(&self, master: f32, music: f32, sfx: f32) {
-        self.send(Cmd::Volumes { master, music, sfx });
+        self.send(Cmd::Volumes { master: fader(master), music: fader(music), sfx: fader(sfx) });
     }
 
     fn fake_time(&self) -> f64 {
@@ -538,6 +612,10 @@ struct Mixer {
     bg_gain: f32,
     bg_gain_target: f32,
     bg_gain_step: f32,
+    /// Background mute on the whole mix (music + effects), ramped like `bg_gain`.
+    mute_gain: f32,
+    mute_target: f32,
+    mute_step: f32,
     /// Cutoff the biquad is set to right now (min of the two filters).
     lp_eff: f32,
     level: f32,
@@ -614,6 +692,8 @@ const BG_HZ: f32 = 420.0;
 const BG_GAIN: f32 = 0.6;
 const BG_FADE_OUT: f32 = 0.6;
 const BG_FADE_IN: f32 = 0.35;
+/// Background mute: a slow fade, so it doesn't sound like the game crashed.
+const MUTE_FADE_OUT: f32 = 1.5;
 
 /// One 64-frame step of a log-frequency ramp towards `target`.
 fn ramp_log(cur: f32, target: f32, step: f32) -> f32 {
@@ -803,6 +883,12 @@ impl Mixer {
                 self.bg_gain_target = gain;
                 self.bg_gain_step = (gain - self.bg_gain) / blocks;
             }
+            Cmd::BackgroundMute(on) => {
+                let (gain, time) = if on { (0.0, MUTE_FADE_OUT) } else { (1.0, BG_FADE_IN) };
+                let blocks = (time * sr as f32 / 64.0).max(1.0);
+                self.mute_target = gain;
+                self.mute_step = (gain - self.mute_gain) / blocks;
+            }
             Cmd::Sfx { buf, vol, pan, rate } => {
                 if self.sfx.len() >= 48 {
                     self.sfx.remove(0);
@@ -845,6 +931,11 @@ impl Mixer {
                 }
                 if self.bg_hz != self.bg_target {
                     self.bg_hz = ramp_log(self.bg_hz, self.bg_target, self.bg_step);
+                }
+                if self.mute_gain != self.mute_target {
+                    let next = self.mute_gain + self.mute_step;
+                    let done = self.mute_step == 0.0 || (self.mute_step > 0.0 && next >= self.mute_target) || (self.mute_step < 0.0 && next <= self.mute_target);
+                    self.mute_gain = if done { self.mute_target } else { next };
                 }
                 if self.bg_gain != self.bg_gain_target {
                     let next = self.bg_gain + self.bg_gain_step;
@@ -931,7 +1022,8 @@ impl Mixer {
             sl *= self.sfx_vol;
             sr_ *= self.sfx_vol;
 
-            let (l, r) = self.limiter.process((ml + sl) * self.master, (mr + sr_) * self.master);
+            let g = self.master * self.mute_gain;
+            let (l, r) = self.limiter.process((ml + sl) * g, (mr + sr_) * g);
             out[f * 2] = l;
             out[f * 2 + 1] = r;
             sum_sq += l * l + r * r;
@@ -972,27 +1064,100 @@ fn soft_clip(x: f32) -> f32 {
     }
 }
 
-fn start_stream(
-    epoch: Instant,
-    status: Arc<Mutex<Status>>,
-) -> Result<(cpal::Stream, Sender<Cmd>, u32), String> {
+/// The output devices by name, without the system's default (ALSA's "default" is that same
+/// thing). Can take a moment (ALSA opens each one): `device_list` runs it off the main thread.
+/// QA: `TOKI_QA_AUDIO_DEVICES="Speakers|Headphones"` lists made-up devices instead.
+pub fn output_devices() -> Vec<String> {
+    if let Ok(v) = std::env::var("TOKI_QA_AUDIO_DEVICES") {
+        return v.split('|').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    }
+    let mut out: Vec<String> = Vec::new();
+    if let Ok(devs) = cpal::default_host().output_devices() {
+        for d in devs {
+            if let Ok(n) = d.name() {
+                if n != "default" && !out.contains(&n) {
+                    out.push(n);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The name of the system's default output device right now.
+pub fn default_device_name() -> Option<String> {
+    if let Ok(v) = std::env::var("TOKI_QA_AUDIO_DEVICES") {
+        return v.split('|').next().map(|s| s.trim().to_string());
+    }
+    cpal::default_host().default_output_device().and_then(|d| d.name().ok()).filter(|n| n != "default")
+}
+
+/// The device called `name` ("" = the default).
+fn find_device(name: &str) -> Option<cpal::Device> {
     let host = cpal::default_host();
-    let device = host.default_output_device().ok_or("no default output device")?;
+    if name.is_empty() {
+        return host.default_output_device();
+    }
+    host.output_devices().ok()?.find(|d| d.name().is_ok_and(|n| n == name))
+}
+
+/// The devices (`output_devices`) and the default's name, listed on a worker thread and kept.
+/// None until the first scan is done; `refresh` starts a new one (plugged-in headphones).
+pub fn device_list(refresh: bool) -> Option<(Vec<String>, Option<String>)> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    type List = (Vec<String>, Option<String>);
+    static LIST: Mutex<Option<List>> = Mutex::new(None);
+    static SCANNING: AtomicBool = AtomicBool::new(false);
+    let have = LIST.lock().map(|l| l.clone()).unwrap_or(None);
+    if (have.is_none() || refresh) && !SCANNING.swap(true, Ordering::SeqCst) {
+        std::thread::spawn(|| {
+            let found = (output_devices(), default_device_name());
+            if let Ok(mut l) = LIST.lock() {
+                *l = Some(found);
+            }
+            SCANNING.store(false, Ordering::SeqCst);
+        });
+    }
+    have
+}
+
+#[allow(clippy::type_complexity)]
+fn start_stream(epoch: Instant, status: Arc<Mutex<Status>>, device: &str) -> Result<(cpal::Stream, Sender<Cmd>, u32, Arc<Mutex<Mixer>>, String), String> {
+    // The chosen device, or the default when it's gone (unplugged headphones).
+    let (dev, used) = match find_device(device) {
+        Some(d) => (d, device.to_string()),
+        None => {
+            if !device.is_empty() {
+                elog!("[audio] {device} isn't there, using the default output");
+            }
+            (cpal::default_host().default_output_device().ok_or("no default output device")?, String::new())
+        }
+    };
+    let rate = dev.default_output_config().map_err(|e| e.to_string())?.config().sample_rate.0;
+    let (tx, rx) = channel();
+    let mixer = Arc::new(Mutex::new(Mixer::new(rx, status, epoch, rate)));
+    let (stream, rate) = open_stream(&dev, mixer.clone())?;
+    Ok((stream, tx, rate, mixer, used))
+}
+
+/// A playing stream on `device` that renders `mixer` (switched to the device's rate first).
+fn open_stream(device: &cpal::Device, mixer: Arc<Mutex<Mixer>>) -> Result<(cpal::Stream, u32), String> {
     let supported = device.default_output_config().map_err(|e| e.to_string())?;
     let format = supported.sample_format();
     let config: cpal::StreamConfig = supported.config();
     let rate = config.sample_rate.0;
-    let (tx, rx) = channel();
-    let mixer = Mixer::new(rx, status, epoch, rate);
+    if let Ok(mut m) = mixer.lock() {
+        m.set_rate(rate);
+    }
     let stream = match format {
-        cpal::SampleFormat::F32 => build::<f32>(&device, &config, mixer),
-        cpal::SampleFormat::I16 => build::<i16>(&device, &config, mixer),
-        cpal::SampleFormat::U16 => build::<u16>(&device, &config, mixer),
-        cpal::SampleFormat::I32 => build::<i32>(&device, &config, mixer),
+        cpal::SampleFormat::F32 => build::<f32>(device, &config, mixer),
+        cpal::SampleFormat::I16 => build::<i16>(device, &config, mixer),
+        cpal::SampleFormat::U16 => build::<u16>(device, &config, mixer),
+        cpal::SampleFormat::I32 => build::<i32>(device, &config, mixer),
         other => return Err(format!("unsupported sample format {other:?}")),
     }?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok((stream, tx, rate))
+    Ok((stream, rate))
 }
 
 impl Mixer {
@@ -1022,10 +1187,28 @@ impl Mixer {
         bg_gain: 1.0,
         bg_gain_target: 1.0,
         bg_gain_step: 0.0,
+        mute_gain: 1.0,
+        mute_target: 1.0,
+        mute_step: 0.0,
         lp_eff: 22000.0,
         level: 0.0,
         limiter: BusLimiter::new(rate as f64),
         }
+    }
+
+    /// The output moved to a device with another rate: sounds keep their pitch and the
+    /// filter its cutoff.
+    fn set_rate(&mut self, rate: u32) {
+        let (old, new) = (self.out_rate, rate as f64);
+        if old == new {
+            return;
+        }
+        self.out_rate = new;
+        for v in self.sfx.iter_mut() {
+            v.step *= old / new;
+        }
+        self.lp.set_lowpass(self.lp_eff.min(rate as f32 * 0.45), rate as f32, 0.9);
+        self.limiter = BusLimiter::new(new);
     }
 }
 
@@ -1052,7 +1235,7 @@ mod background_tests {
     }
 }
 
-fn build<T>(device: &cpal::Device, config: &cpal::StreamConfig, mut mixer: Mixer) -> Result<cpal::Stream, String>
+fn build<T>(device: &cpal::Device, config: &cpal::StreamConfig, mixer: Arc<Mutex<Mixer>>) -> Result<cpal::Stream, String>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
 {
@@ -1082,7 +1265,12 @@ where
                     elog!("[audio] callback frames {frames} latency {:.1} ms", latency * 1000.0);
                 }
                 scratch.resize(frames * 2, 0.0);
-                mixer.render(&mut scratch, latency);
+                // Only this callback locks the mixer, but for a moment while the output moves
+                // to another device (that block stays silent).
+                match mixer.try_lock() {
+                    Ok(mut m) => m.render(&mut scratch, latency),
+                    Err(_) => scratch.iter_mut().for_each(|s| *s = 0.0),
+                }
                 for (i, frame) in data.chunks_mut(channels.max(1)).enumerate() {
                     let l = scratch[i * 2];
                     let r = scratch[i * 2 + 1];
@@ -1353,5 +1541,43 @@ mod limiter_tests {
             peak = peak.max(l.abs());
         }
         assert!(peak <= 0.931, "peak {peak}");
+    }
+}
+
+/// Range of a volume fader: the bottom of the slider is this far down (dB) before it fades to
+/// silence.
+const FADER_DB: f32 = 48.0;
+
+/// A volume slider position (0..1) as a gain: logarithmic (equal steps sound like equal
+/// steps), -48 dB near the bottom, fading to silence in the last 5 %.
+pub fn fader(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if v <= 0.0 {
+        return 0.0;
+    }
+    10f32.powf((v - 1.0) * FADER_DB / 20.0) * (v / 0.05).min(1.0)
+}
+
+/// The slider position for a gain (the inverse of `fader`, for converting old settings).
+pub fn fader_pos(gain: f32) -> f32 {
+    if gain <= 0.0 {
+        return 0.0;
+    }
+    (1.0 + 20.0 * gain.min(1.0).log10() / FADER_DB).clamp(0.05, 1.0)
+}
+
+#[cfg(test)]
+mod fader_tests {
+    use super::*;
+
+    #[test]
+    fn faders_are_logarithmic_and_round_trip() {
+        assert_eq!(fader(0.0), 0.0);
+        assert!((fader(1.0) - 1.0).abs() < 1e-6);
+        // Half way is about -24 dB, not half the gain.
+        assert!((fader(0.5) - 0.063).abs() < 0.005);
+        for g in [0.6f32, 0.8, 0.85, 0.3] {
+            assert!((fader(fader_pos(g)) - g).abs() < 1e-3, "{g}");
+        }
     }
 }

@@ -32,7 +32,7 @@ enum Act {
 use Act::*;
 
 const SCRIPT: &[(f64, Act)] = &[
-    (0.0, Caption("TOKI STUDIO", "The level editor, built into the game")),
+    (0.0, Caption("EUPHONIA STUDIO", "The level editor, built into the game")),
     (0.6, Move("tb_play", 0.0, 0.0, 1.0)),
     (1.8, Click),
     (2.2, Caption("THE REAL GAME, LIVE", "What you see is exactly what players get")),
@@ -135,7 +135,7 @@ const SCRIPT: &[(f64, Act)] = &[
     (54.2, Caption("STATS", "Density, ball kinds, sections, every difficulty side by side")),
     (56.4, Move("row:Lyrics", 0.0, 0.0, 0.6)),
     (57.1, Click),
-    (57.2, Caption("LYRICS WITH WHISPER", "Built in: paste the words, it times every one")),
+    (57.2, Caption("LYRICS, TIMED FOR YOU", "Built in: paste the words, it times every one")),
     (59.8, Move("tb_test", 0.0, 0.0, 0.7)),
     (60.6, Caption("PLAY-TEST FROM THE PLAYHEAD", "")),
     (60.7, Click),

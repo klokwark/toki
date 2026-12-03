@@ -1,9 +1,10 @@
 //! What every start opens with, before the loading screen: black, the photosensitivity warning,
 //! "best played with a mouse", "best with headphones", then the boot / loading screen. 25 s in
-//! all, silent (the music starts with the loading screen). SPACE (or ENTER / ESC / a click /
-//! the controller's A) skips to the loading screen once the warning has been on screen briefly.
+//! all, silent (the music starts with the loading screen). The warning always plays in full;
+//! after it, SPACE (or ENTER / ESC / a click / the controller's A) skips to the loading screen.
 //!
-//! The library, song download and account check keep loading behind it.
+//! The library, song download and account check keep loading behind it. On the first start
+//! (`Settings::onboarded`) it leads into the setup (onboarding.rs) instead of the boot screen.
 
 use crate::app::{Ctx, Scene};
 use crate::gfx::draw::{self, Align, F};
@@ -19,15 +20,14 @@ const MOUSE: (f32, f32) = (13.0, 18.0);
 const HEADPHONES: (f32, f32) = (19.0, 24.0);
 const TOTAL: f32 = 25.0;
 const FADE: f32 = 0.7;
-/// The warning has to be readable for a moment before the intro can be skipped.
-const SKIP_AFTER: f32 = WARNING.0 + FADE + 0.6;
+/// The photosensitivity warning can't be skipped: only the cards after it can.
+const SKIP_AFTER: f32 = WARNING.1;
 const SKIP_FADE: f32 = 0.35;
 
-const WARNING_TEXT: [&str; 3] = [
-    "A very small percentage of people may have a seizure when exposed to certain visual images, including the flashing lights, patterns and fast motion in video games. Even people with no history of seizures or epilepsy may have an undiagnosed condition that can cause these photosensitive epileptic seizures.",
-    "If you or anyone in your family has epilepsy, talk to a doctor before playing. Stop playing right away and see a doctor if you notice light-headedness, changes in vision, eye or face twitching, jerking of arms or legs, disorientation, confusion or a brief loss of awareness.",
-    "Play in a well-lit room, sit back from the screen and take breaks.",
-];
+/// The warning's paragraphs, in the current language.
+fn warning_text() -> [&'static str; 3] {
+    [t!("core.intro.warning_1"), t!("core.intro.warning_2"), t!("core.intro.warning_3")]
+}
 
 pub struct Intro {
     t: f32,
@@ -82,6 +82,11 @@ impl Scene for Intro {
         let over = self.t >= TOTAL || self.skip_t.is_some_and(|s| self.t - s >= SKIP_FADE);
         if over && !self.done {
             self.done = true;
+            // First start (or after an update to 0.4.1, or `--onboarding`): the setup, while the
+            // songs download behind it; it ends in the main menu. Otherwise the boot screen.
+            if super::onboarding::wanted(ctx) {
+                return Some(Box::new(super::onboarding::Onboarding::new(ctx)));
+            }
             return Some(Box::new(super::boot::Boot::new(ctx)));
         }
         None
@@ -108,7 +113,7 @@ impl Scene for Intro {
             let size = if phone { if vh > vw { 25.0 } else { 21.0 } } else { 24.0 };
             let lh = size * 1.48;
             let mut lines: Vec<(String, bool)> = Vec::new();
-            for (i, p) in WARNING_TEXT.iter().enumerate() {
+            for (i, p) in warning_text().iter().enumerate() {
                 if i > 0 {
                     lines.push((String::new(), false));
                 }
@@ -117,7 +122,9 @@ impl Scene for Intro {
                 }
             }
             lines.push((String::new(), false));
-            lines.push(("You can turn on REDUCE FLASHING any time in SETTINGS  ›  VIDEO.".into(), true));
+            for l in crate::ui::wrap_text(g, F::UiBold, t!("core.intro.reduce_flashing"), size, 0.0, w) {
+                lines.push((l, true));
+            }
             let block = 64.0 + 60.0 + lines.len() as f32 * lh;
             let mut y = vh / 2.0 - block / 2.0;
             // warning sign
@@ -128,7 +135,7 @@ impl Scene for Intro {
             draw::disc(c + vec2(0.0, 17.0), 3.2, alpha(AMBER, a), 12);
             y += 64.0;
             let tsize = if phone { 44.0 } else { 40.0 };
-            let title = draw::fit(g, F::Hero, "PHOTOSENSITIVITY WARNING", tsize, 0.06, w);
+            let title = draw::fit(g, F::Hero, t!("core.intro.warning_title"), tsize, 0.06, w);
             draw::text_t(g, F::Hero, &title, vw / 2.0, y + 30.0, tsize, 0.06, alpha(WHITE, a), Align::Center);
             y += 60.0 + lh;
             for (l, hi) in &lines {
@@ -155,13 +162,13 @@ impl Scene for Intro {
             draw::skew(Rect::new(c.x - 70.0, py, 140.0, 16.0), 6.0, alpha(acc, a));
             draw::glow(g, vec2(c.x, py + 8.0), 90.0, alpha(acc, 0.25 * a));
             let (head, sub) = if phone {
-                ("MADE FOR YOUR THUMBS", "Slide to move the paddle, tap to bounce.")
+                (t!("core.intro.thumbs"), t!("core.intro.thumbs_sub"))
             } else {
-                ("BEST PLAYED WITH A MOUSE", "The paddle follows it one to one. Keyboard and controllers work too.")
+                (t!("core.intro.mouse"), t!("core.intro.mouse_sub"))
             };
             let hs = draw::fit(g, F::Hero, head, 48.0, 0.05, vw - 56.0);
             draw::text_t(g, F::Hero, &hs, vw / 2.0, vh * 0.40 + 250.0, 48.0, 0.05, alpha(WHITE, a), Align::Center);
-            draw::text_t(g, F::UiSemi, sub, vw / 2.0, vh * 0.40 + 300.0, 22.0, 0.0, alpha(TEXT_DIM, a), Align::Center);
+            sub_lines(g, sub, vw / 2.0, vh * 0.40 + 300.0, vw - 56.0, alpha(TEXT_DIM, a));
         }
 
         // ---- best with headphones
@@ -170,26 +177,32 @@ impl Scene for Intro {
             let k = self.t - HEADPHONES.0;
             let c = vec2(vw / 2.0, vh * 0.40);
             headphones_icon(c, a, acc, k);
-            let hs = draw::fit(g, F::Hero, "BEST WITH HEADPHONES", 48.0, 0.05, vw - 56.0);
+            let hs = draw::fit(g, F::Hero, t!("core.intro.headphones"), 48.0, 0.05, vw - 56.0);
             draw::text_t(g, F::Hero, &hs, vw / 2.0, vh * 0.40 + 250.0, 48.0, 0.05, alpha(WHITE, a), Align::Center);
-            let sub = draw::fit(g, F::UiSemi, "Every ball lands on the beat. You'll hear it before you see it.", 22.0, 0.0, vw - 56.0);
-            draw::text_t(g, F::UiSemi, &sub, vw / 2.0, vh * 0.40 + 300.0, 22.0, 0.0, alpha(TEXT_DIM, a), Align::Center);
+            sub_lines(g, t!("core.intro.headphones_sub"), vw / 2.0, vh * 0.40 + 300.0, vw - 56.0, alpha(TEXT_DIM, a));
         }
 
         // ---- skip hint
         if self.skip_t.is_none() && self.t >= SKIP_AFTER {
             let ha = clamp01((self.t - SKIP_AFTER) / 0.5) * 0.7 * (1.0 - clamp01((self.t - (TOTAL - 1.0)) / 0.6));
             if phone {
-                draw::text_t(g, F::UiBold, "TAP TO SKIP", vw / 2.0, vh - 60.0, 22.0, 0.2, alpha(TEXT_DIM, ha), Align::Center);
+                draw::text_t(g, F::UiBold, t!("core.intro.tap_to_skip"), vw / 2.0, vh - 60.0, 22.0, 0.2, alpha(TEXT_DIM, ha), Align::Center);
                 return;
             }
-            let label = "SKIP";
+            let label = t!("core.intro.skip");
             let lw = draw::measure(g, F::UiBold, label, 20.0, 0.16);
             let kw = draw::keycap_width(g, "SPACE", 20.0);
             let x = vw - 56.0 - lw - 14.0 - kw;
             draw::keycap(g, x, vh - 60.0, "SPACE", 20.0, alpha(WHITE, ha));
             draw::text_t(g, F::UiBold, label, x + kw + 14.0, vh - 69.0, 20.0, 0.16, alpha(TEXT_DIM, ha), Align::Left);
         }
+    }
+}
+
+/// A card's line under its heading, centred on (x, y), on two lines on a narrow screen.
+fn sub_lines(g: &crate::gfx::Gfx, s: &str, x: f32, y: f32, w: f32, col: Color) {
+    for (i, l) in crate::ui::wrap_text(g, F::UiSemi, s, 22.0, 0.0, w).iter().take(2).enumerate() {
+        draw::text_t(g, F::UiSemi, l, x, y + i as f32 * 32.0, 22.0, 0.0, col, Align::Center);
     }
 }
 

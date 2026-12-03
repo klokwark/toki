@@ -1,0 +1,105 @@
+{
+  "challenges": [
+    {
+      "id": "2026-w49",
+      "song": {
+        "id": "77f3901b-0b60-58f6-8236-249f4f6a4a9d",
+        "slug": "nasko-definite",
+        "kind": "official",
+        "title": "Definite",
+        "artist": "Nasko",
+        "bpm": 150.0,
+        "durationMs": 218540,
+        "coverUrl": "/api/downloads/songs/nasko-definite/cover.png",
+        "difficulties": [
+          "easy",
+          "normal",
+          "hard",
+          "expert",
+          "ultra"
+        ],
+        "plays": 78,
+        "showcase": true,
+        "charter": null,
+        "download": {
+          "manifest": "/api/downloads/songs/manifest.json",
+          "folder": "nasko-definite",
+          "base": "/api/downloads/songs/nasko-definite/",
+          "files": [],
+          "package": "/api/downloads/songs/levels/nasko-definite.toki"
+        },
+        "genre": "electronic",
+        "moods": [
+          "epic",
+          "energetic"
+        ],
+        "createdAt": "2026-11-28T20:00:00Z",
+        "status": "approved",
+        "license": "CC-BY-3.0",
+        "ranked": true
+      },
+      "difficulty": "expert",
+      "mods": [
+        "hd"
+      ],
+      "startsAt": "2026-11-30T00:00:00Z",
+      "endsAt": "2026-12-07T00:00:00Z",
+      "me": {
+        "rank": 2,
+        "score": 1162176
+      },
+      "top": [
+        {
+          "rank": 1,
+          "user": {
+            "id": "ed7692bc-bfe1-5d86-a29c-4fc1758e6468",
+            "username": "nori",
+            "displayName": "nori",
+            "image": "/avatars/nori.png"
+          },
+          "score": 1170801
+        },
+        {
+          "rank": 2,
+          "user": {
+            "id": "e677316f-1a2c-5ce5-9c9f-f0ab7bf51ba0",
+            "username": "kaito",
+            "displayName": "Kaito",
+            "image": "/avatars/kaito.png"
+          },
+          "score": 1162176
+        },
+        {
+          "rank": 3,
+          "user": {
+            "id": "290c1598-eea6-568c-9393-5dafb3f90228",
+            "username": "vexa",
+            "displayName": "Vexa",
+            "image": "/avatars/vexa.png"
+          },
+          "score": 1150100
+        },
+        {
+          "rank": 4,
+          "user": {
+            "id": "c59d2bb8-133e-539c-9d5a-597755a6c44e",
+            "username": "pixl",
+            "displayName": "PIXL",
+            "image": "/avatars/pixl.png"
+          },
+          "score": 1042142
+        },
+        {
+          "rank": 5,
+          "user": {
+            "id": "73807623-5df1-56d4-a9ee-94ec109faa16",
+            "username": "mira",
+            "displayName": "Mira",
+            "image": "/avatars/mira.png"
+          },
+          "score": 1036175
+        }
+      ]
+    }
+  ]
+}

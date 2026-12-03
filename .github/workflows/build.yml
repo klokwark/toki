@@ -1,6 +1,6 @@
-# Test build of Toki for macOS + Windows — only when you start it by hand
+# Test build of Euphonia for Windows — only when you start it by hand
 # (Actions -> build -> Run workflow), so everyday pushes cost no CI minutes.
-# Artifacts: Toki.dmg (ad-hoc signed app inside) and Toki.exe. Signed releases: release.yml.
+# Artifact: Euphonia.exe. Signed releases: release.yml. macOS is no longer built.
 name: build
 
 on:
@@ -17,6 +17,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Whisper model (cached; build.rs downloads it when missing)
+        uses: actions/cache@v4
+        with:
+          path: assets/models/ggml-small-q8_0.bin
+          key: whisper-ggml-small-q8_0-49c8fb02
       - name: Test
         run: cargo test --workspace
       - name: Build
@@ -24,29 +29,8 @@ jobs:
         run: |
           cargo build --profile dist --features playtest
           New-Item -ItemType Directory -Force -Path pkg | Out-Null
-          Copy-Item target/dist/toki.exe pkg/Toki.exe
+          Copy-Item target/dist/toki.exe pkg/Euphonia.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: Toki-Windows
-          path: pkg/Toki.exe
-
-  macos:
-    runs-on: macos-latest
-    env:
-      TOKI_LEVEL_KEYS: ${{ secrets.TOKI_LEVEL_KEYS }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Test
-        run: cargo test --workspace
-      - name: Build universal Toki.app + Toki.dmg
-        run: |
-          TOKI_FEATURES=playtest scripts/bundle_macos.sh
-          scripts/sign_macos.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Toki-macOS
-          path: dist/release/Toki.dmg
+          name: Euphonia-Windows
+          path: pkg/Euphonia.exe

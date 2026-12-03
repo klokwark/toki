@@ -101,6 +101,13 @@ pub struct View {
     pub pics: (f64, Vec<String>),
 }
 
+impl View {
+    /// The game preview's last frame (the MCP server's screenshots).
+    pub fn preview(&self) -> Option<&Texture2D> {
+        self.tex.as_ref()
+    }
+}
+
 impl Default for View {
     fn default() -> View {
         View { mode: Mode::Game, game: None, paths: true, landing: true, safe: false, gizmos: true, hud: false, menu_open: None, shot_menu: None, autosaved: None, reorder: None, ball_query: String::new(), ball_scroll: 0.0, drag: None, frame: Rect::new(0.0, 0.0, 1.0, 1.0), tex: None, game_diff: None, game_failed: false, last_notes: None, last_doc: None, last_show: None, last_words: None, last_timing: None, pics: (-10.0, Vec::new()) }
@@ -228,7 +235,7 @@ impl Studio {
 
     pub(super) fn draw_viewport(&mut self, ctx: &mut Ctx, r: Rect) {
         let acc = ctx.stage.accent;
-        draw_rectangle(r.x, r.y, r.w, r.h, hex(0x040309));
+        draw_rectangle(r.x, r.y, r.w, r.h, hex(0x141618));
         // Tabs + overlay toggles strip.
         let bar = Rect::new(r.x, r.y, r.w, 34.0);
         draw_rectangle(bar.x, bar.y, bar.w, bar.h, kit::PANEL);
@@ -239,16 +246,16 @@ impl Studio {
             Mode::Side => 2,
         };
         let tabs = Rect::new(bar.x + 6.0, bar.y, 330.0f32.min(bar.w * 0.5), bar.h);
-        if self.kit.tabs(&mut ctx.ui, &ctx.gfx, "vp_tabs", tabs, &[(Icon::ViewGame, "GAME"), (Icon::ViewTop, "TOP"), (Icon::ViewSide, "SIDE")], &mut mi) {
+        if self.kit.tabs(&mut ctx.ui, &ctx.gfx, "vp_tabs", tabs, &[(Icon::ViewGame, t!("editor.vp.game")), (Icon::ViewTop, t!("editor.vp.top")), (Icon::ViewSide, t!("editor.vp.side"))], &mut mi) {
             self.view.mode = [Mode::Game, Mode::Top, Mode::Side][mi];
         }
         let mut x = bar.x + bar.w - 6.0;
         for (key, icon, tip, on, id) in [
-            ("vp_hud", Icon::Chart, "Game HUD", self.view.hud, "ov_hud"),
-            ("vp_safe", Icon::Fit, "Safe area", self.view.safe, "ov_safe"),
-            ("vp_giz", Icon::Shape, "Layer gizmos", self.view.gizmos, "ov_gizmos"),
-            ("vp_land", Icon::Marker, "Landing spots", self.view.landing, "ov_landing"),
-            ("vp_paths", Icon::Path, "Ball paths", self.view.paths, "ov_paths"),
+            ("vp_hud", Icon::Chart, t!("editor.cmd.ov_hud"), self.view.hud, "ov_hud"),
+            ("vp_safe", Icon::Fit, t!("editor.cmd.ov_safe"), self.view.safe, "ov_safe"),
+            ("vp_giz", Icon::Shape, t!("editor.cmd.ov_gizmos"), self.view.gizmos, "ov_gizmos"),
+            ("vp_land", Icon::Marker, t!("editor.cmd.ov_landing"), self.view.landing, "ov_landing"),
+            ("vp_paths", Icon::Path, t!("editor.cmd.ov_paths"), self.view.paths, "ov_paths"),
         ] {
             x -= 30.0;
             if self.kit.icon_button(&mut ctx.ui, &ctx.gfx, key, Rect::new(x, bar.y + 3.0, 28.0, 28.0), icon, tip, "", on, true) {
@@ -433,7 +440,7 @@ impl Studio {
             hair(s, alpha(AMBER, 0.5));
         }
         hair(f, HAIR);
-        draw::text_t(&ctx.gfx, F::UiBold, "DRAWN PREVIEW (THE GAME PREVIEW ISN'T AVAILABLE)", f.x + 10.0, f.y + 16.0, 11.0, 0.24, alpha(TEXT_FAINT, 0.9), Align::Left);
+        draw::text_t(&ctx.gfx, F::UiBold, t!("editor.vp.drawn_preview"), f.x + 10.0, f.y + 16.0, 11.0, 0.24, alpha(TEXT_FAINT, 0.9), Align::Left);
         self.handle_ball_clicks(ctx, body, &marks, move |s, idx, q| {
             let n = s.notes()[idx];
             fl.get(idx).map(|fi| Self::lane_proj(f, fx(&n, fi, q), fy(&n, fi, q), (1.0 - q) * LEN).0).unwrap_or(vec2(-1.0e5, -1.0e5))
@@ -474,11 +481,11 @@ impl Studio {
             };
             self.kit.anchor(name, Rect::new(p.x - 8.0, p.y - 8.0, 16.0, 16.0));
             let (col, label, side) = match h {
-                Handle::Land => (WHITE, "LAND", vec2(14.0, 10.0)),
-                Handle::From => (CYAN, "FROM", vec2(12.0, -16.0)),
-                Handle::Curve => (AMBER, "CURVE", vec2(-14.0, 0.0)),
-                Handle::Swing => (FUCHSIA, "SWING", vec2(14.0, 4.0)),
-                Handle::Arc => (MINT, "LOB", vec2(12.0, -12.0)),
+                Handle::Land => (WHITE, t!("editor.vp.h_land"), vec2(14.0, 10.0)),
+                Handle::From => (CYAN, t!("editor.vp.h_from"), vec2(12.0, -16.0)),
+                Handle::Curve => (AMBER, t!("editor.vp.h_curve"), vec2(-14.0, 0.0)),
+                Handle::Swing => (FUCHSIA, t!("editor.vp.h_swing"), vec2(14.0, 4.0)),
+                Handle::Arc => (MINT, t!("editor.vp.h_lob"), vec2(12.0, -12.0)),
             };
             let hot = (m - *p).length() < 10.0;
             draw::aa_diamond(*p, if hot { 9.5 } else { 7.5 }, col);
@@ -491,13 +498,13 @@ impl Studio {
             draw::text_t(&ctx.gfx, F::UiBold, label, tag.x + w / 2.0, tag.y + 8.5, 10.0, 0.2, col, Align::Center);
             if hot {
                 let tip = match h {
-                    Handle::Land => "Where it lands: drag across the lane",
-                    Handle::From => "Launch point on the far wall",
-                    Handle::Curve => "Swerve at mid-flight",
-                    Handle::Swing => "S-curve: out one way, back the other",
-                    Handle::Arc => "Lob height",
+                    Handle::Land => t!("editor.vp.h_land_tip"),
+                    Handle::From => t!("editor.vp.h_from_tip"),
+                    Handle::Curve => t!("editor.vp.h_curve_tip"),
+                    Handle::Swing => t!("editor.vp.h_swing_tip"),
+                    Handle::Arc => t!("editor.vp.h_lob_tip"),
                 };
-                self.kit.tip(crate::ui::id(label), Rect::new(p.x - 8.0, p.y - 8.0, 16.0, 16.0), &format!("{tip} · right-click resets"), "");
+                self.kit.tip(crate::ui::id(name), Rect::new(p.x - 8.0, p.y - 8.0, 16.0, 16.0), &t!("editor.vp.h_tip", tip = tip), "");
             }
         }
         if !over && self.view.drag.is_none() {
@@ -510,7 +517,7 @@ impl Studio {
                 let i = sel[0];
                 ctx.ui.consumed = true;
                 if rpressed {
-                    self.p.checkpoint_named("Reset path handle");
+                    self.p.checkpoint_named(t!("editor.hist.reset_handle"));
                     let n = &mut self.notes_mut()[i];
                     match h {
                         Handle::From => n.from = None,
@@ -520,7 +527,7 @@ impl Studio {
                         Handle::Land => {}
                     }
                 } else {
-                    self.p.checkpoint_named("Edit ball path");
+                    self.p.checkpoint_named(t!("editor.hist.edit_path"));
                     self.view.drag = Some(VDrag::Handle { idx: i, h: *h });
                 }
                 return;
@@ -528,7 +535,7 @@ impl Studio {
             let hit = marks.iter().rev().find(|(_, p, r)| (m - *p).length() < r.max(9.0)).map(|(i, _, _)| *i);
             if rpressed {
                 if let Some(i) = hit {
-                    self.p.checkpoint_named("Delete ball");
+                    self.p.checkpoint_named(t!("editor.hist.delete_ball"));
                     self.notes_mut().remove(i);
                     self.sel = Sel::None;
                 }
@@ -537,13 +544,13 @@ impl Studio {
             ctx.ui.consumed = true;
             match (self.tool, hit) {
                 (Tool::Erase, Some(i)) => {
-                    self.p.checkpoint_named("Erase ball");
+                    self.p.checkpoint_named(t!("editor.hist.erase_ball"));
                     self.notes_mut().remove(i);
                     self.sel = Sel::None;
                 }
                 (Tool::Speed, Some(i)) => {
                     self.sel = Sel::Notes(vec![i]);
-                    self.p.checkpoint_named("Ball speed");
+                    self.p.checkpoint_named(t!("editor.hist.ball_speed"));
                     let v0 = self.notes()[i].speed.unwrap_or(1.0);
                     self.view.drag = Some(VDrag::Speed { idx: i, y0: m.y, v0 });
                 }
@@ -561,7 +568,7 @@ impl Studio {
                         if !v.contains(&i) {
                             self.sel = Sel::Notes(vec![i]);
                         }
-                        self.p.checkpoint_named("Move ball");
+                        self.p.checkpoint_named(t!("editor.hist.move_ball"));
                         let x0 = self.notes()[i].x;
                         self.view.drag = Some(VDrag::Ball { idx: i, x0, mx0: m.x });
                     }
@@ -571,7 +578,7 @@ impl Studio {
                     let x = self.lane_x_for(f, m, 0.0).clamp(-1.0, 1.0);
                     let tsnap = self.p.snap(self.t, self.snap_div());
                     let kind = KINDS[self.kind];
-                    self.p.checkpoint_named("Place ball");
+                    self.p.checkpoint_named(t!("editor.hist.place_ball"));
                     let mut n = Note::new(tsnap, (x * 20.0).round() / 20.0, kind);
                     if kind == NoteKind::Slide {
                         n.end_t = Some(tsnap + self.p.beat_len());
@@ -648,7 +655,7 @@ impl Studio {
                     let n = self.notes()[idx];
                     let ft = n.flight_time(self.approach());
                     let beats = ft / self.p.beat_len();
-                    let tip = format!("SPEED {v:.2}x  ·  {ft:.2} s  ·  {beats:.1} beats");
+                    let tip = format!("{}  ·  {ft:.2} s  ·  {}", t!("editor.speed_x", v = format!("{v:.2}")), t!("editor.vp.beats", n = format!("{beats:.1}")));
                     draw::text_t(&ctx.gfx, F::Mono, &tip, m.x + 16.0, m.y - 16.0, 14.0, 0.0, WHITE, Align::Left);
                 }
                 Some(VDrag::Speed { idx, y0, v0 })
@@ -736,8 +743,8 @@ impl Studio {
         draw_rectangle(xs(-RAIL) - 1.0, f.y, 2.0, f.h, alpha(CYAN, 0.5));
         draw_rectangle(xs(RAIL) - 1.0, f.y, 2.0, f.h, alpha(CYAN, 0.5));
         draw_rectangle(xs(-RAIL), zy(0.0) - 1.0, xs(RAIL) - xs(-RAIL), 3.0, alpha(WHITE, 0.8));
-        draw::text_t(g, F::UiBold, "FAR WALL", cx, f.y - 10.0, 10.0, 0.24, TEXT_FAINT, Align::Center);
-        draw::text_t(g, F::UiBold, "PADDLE LINE", cx, f.y + f.h + 12.0, 10.0, 0.24, TEXT_FAINT, Align::Center);
+        draw::text_t(g, F::UiBold, t!("editor.vp.far_wall"), cx, f.y - 10.0, 10.0, 0.24, TEXT_FAINT, Align::Center);
+        draw::text_t(g, F::UiBold, t!("editor.vp.paddle_line"), cx, f.y + f.h + 12.0, 10.0, 0.24, TEXT_FAINT, Align::Center);
         // Paths and balls.
         let fl = self.flights();
         let sel = self.sel_notes();
@@ -791,8 +798,8 @@ impl Studio {
         let hs = f.h * 0.5;
         let zx = |z: f32| f.x + f.w - z / LEN * f.w;
         draw_rectangle(f.x, ground, f.w, 2.0, alpha(WHITE, 0.6));
-        draw::text_t(g, F::UiBold, "FAR WALL", f.x, ground + 18.0, 10.0, 0.24, TEXT_FAINT, Align::Left);
-        draw::text_t(g, F::UiBold, "PADDLE", f.x + f.w, ground + 18.0, 10.0, 0.24, TEXT_FAINT, Align::Right);
+        draw::text_t(g, F::UiBold, t!("editor.vp.far_wall"), f.x, ground + 18.0, 10.0, 0.24, TEXT_FAINT, Align::Left);
+        draw::text_t(g, F::UiBold, t!("editor.vp.paddle"), f.x + f.w, ground + 18.0, 10.0, 0.24, TEXT_FAINT, Align::Right);
         for k in 1..=3 {
             let y = ground - k as f32 * 0.4 * hs;
             draw_rectangle(f.x, y, f.w, 1.0, alpha(WHITE, 0.05));
@@ -841,7 +848,7 @@ impl Studio {
             let hp = vec2(zx(0.5 * LEN), ground - fy(n, &fl[sel[0]], 0.5) * hs);
             self.kit.anchor("handle:LOB", Rect::new(hp.x - 8.0, hp.y - 8.0, 16.0, 16.0));
             draw::aa_diamond(hp, if (m - hp).length() < 10.0 { 9.0 } else { 7.0 }, MINT);
-            draw::text_t(g, F::UiBold, "LOB", hp.x + 12.0, hp.y - 10.0, 10.0, 0.2, MINT, Align::Left);
+            draw::text_t(g, F::UiBold, t!("editor.vp.h_lob"), hp.x + 12.0, hp.y - 10.0, 10.0, 0.2, MINT, Align::Left);
             lob = Some((sel[0], hp));
         }
         hair(f, HAIR);
@@ -849,11 +856,11 @@ impl Studio {
             ctx.ui.consumed = true;
             if let Some((i, hp)) = lob.filter(|(_, hp)| (m - *hp).length() < 11.0) {
                 let _ = hp;
-                self.p.checkpoint_named("Ball lob");
+                self.p.checkpoint_named(t!("editor.hist.ball_lob"));
                 self.view.drag = Some(VDrag::Handle { idx: i, h: Handle::Arc });
             } else if let Some(i) = hit {
                 if self.tool == Tool::Speed {
-                    self.p.checkpoint_named("Ball speed");
+                    self.p.checkpoint_named(t!("editor.hist.ball_speed"));
                     let v0 = self.notes()[i].speed.unwrap_or(1.0);
                     self.view.drag = Some(VDrag::Speed { idx: i, y0: m.y, v0 });
                 }
@@ -864,7 +871,7 @@ impl Studio {
         }
         if body.contains(m) && ctx.ui.rpressed {
             if let Some((i, _)) = lob.filter(|(_, hp)| (m - *hp).length() < 11.0) {
-                self.p.checkpoint_named("Reset lob");
+                self.p.checkpoint_named(t!("editor.hist.reset_lob"));
                 self.notes_mut()[i].arc = None;
             }
         }
@@ -886,7 +893,7 @@ impl Studio {
                     let v = (v * 20.0).round() / 20.0;
                     self.notes_mut()[idx].speed = if (v - 1.0).abs() < 1e-3 { None } else { Some(v) };
                     let ft = self.notes()[idx].flight_time(approach);
-                    draw::text_t(&ctx.gfx, F::Mono, &format!("SPEED {v:.2}x  ·  {ft:.2} s"), m.x + 16.0, m.y - 16.0, 14.0, 0.0, WHITE, Align::Left);
+                    draw::text_t(&ctx.gfx, F::Mono, &format!("{}  ·  {ft:.2} s", t!("editor.speed_x", v = format!("{v:.2}"))), m.x + 16.0, m.y - 16.0, 14.0, 0.0, WHITE, Align::Left);
                 }
                 if ctx.ui.down {
                     self.view.drag = Some(VDrag::Speed { idx, y0, v0 });
@@ -951,15 +958,15 @@ impl Studio {
                 if ctx.ui.pressed && !ctx.ui.consumed && f.contains(m) {
                     if (m - top).length() < 9.0 {
                         ctx.ui.consumed = true;
-                        self.p.checkpoint_named("Rotate layer");
+                        self.p.checkpoint_named(t!("editor.hist.rotate_layer"));
                         self.view.drag = Some(VDrag::LayerRotate { id: l.id.clone(), rot0: get("rot"), a0: (m - center).y.atan2((m - center).x) });
                     } else if let Some(cp) = corners.iter().find(|p| (m - **p).length() < 9.0) {
                         ctx.ui.consumed = true;
-                        self.p.checkpoint_named("Scale layer");
+                        self.p.checkpoint_named(t!("editor.hist.scale_layer"));
                         self.view.drag = Some(VDrag::LayerScale { id: l.id.clone(), sx0: sx, sy0: sy, d0: *cp - center });
                     } else if inside {
                         ctx.ui.consumed = true;
-                        self.p.checkpoint_named("Move layer");
+                        self.p.checkpoint_named(t!("editor.hist.move_layer"));
                         self.view.drag = Some(VDrag::LayerMove { id: l.id.clone(), grab: m, x0: x, y0: y });
                     }
                 }

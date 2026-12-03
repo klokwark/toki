@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Toki for Android (test build): an APK for 64-bit ARM phones, Android 8 or newer, signed with
+# Euphonia for Android (test build): an APK for 64-bit ARM phones, Android 8 or newer, signed with
 # a local debug key. The game is the same Rust code as on desktop, built as libtoki.so; the
 # Java around it is miniquad's activity plus scripts/android/*.java (files from other apps,
 # full screen, keeping clear of the notch and the gesture bar, the app's folders).
 #
-#   scripts/build_apk.sh [out.apk]          (default: dist/Toki.apk)
+#   scripts/build_apk.sh [out.apk]          (default: dist/Euphonia.apk)
 #
 # Needs: rustup target aarch64-linux-android, a JDK (javac, keytool), the Android NDK
 # (ANDROID_NDK_HOME, r25+) and SDK (ANDROID_HOME) with build-tools and platforms;android-34.
@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-OUT=${1:-dist/Toki.apk}
+OUT=${1:-dist/Euphonia.apk}
 NDK=${ANDROID_NDK_HOME:-/opt/android/android-ndk-r27c}
 SDK=${ANDROID_HOME:-/opt/android/sdk}
 API=26
@@ -106,8 +106,8 @@ cp "$WORK/dex/classes.dex" "$WORK/apk/"
 KS=${TOKI_APK_KEYSTORE:-$HOME/.android/toki-debug.keystore}
 if [ ! -f "$KS" ]; then
   mkdir -p "$(dirname "$KS")"
-  keytool -genkeypair -keystore "$KS" -alias toki -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Toki test build" >/dev/null 2>&1
+  keytool -genkeypair -keystore "$KS" -alias toki -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Euphonia test build" >/dev/null 2>&1
 fi
 "$BT/apksigner" sign --ks "$KS" --ks-key-alias toki --ks-pass pass:android --key-pass pass:android --out "$OUT" "$WORK/aligned.apk"
 "$BT/apksigner" verify "$OUT"
-echo "== $OUT ($(du -h "$OUT" | cut -f1), Toki $VERSION, versionCode $CODE)"
+echo "== $OUT ($(du -h "$OUT" | cut -f1), Euphonia $VERSION, versionCode $CODE)"

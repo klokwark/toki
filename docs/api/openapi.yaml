@@ -1,0 +1,1315 @@
+openapi: 3.1.0
+info:
+  title: Euphonia API
+  version: "1.0"
+  description: |
+    The API of tokigame.com, shared by the game and the website. See README.md for the
+    rules (auth, errors, pagination, compatibility). `x-status: game` = used by released games
+    (do not change); `x-status: new` = designed for upcoming versions.
+servers:
+  - url: https://tokigame.com
+security:
+  - bearer: []
+tags:
+  - name: account
+  - name: songs
+  - name: player-songs
+  - name: scores
+  - name: social
+  - name: playlists
+  - name: reports
+  - name: updates
+  - name: ghosts
+  - name: competitive
+  - name: progress
+  - name: events
+
+paths:
+  # ------------------------------------------------------------------ account
+  /api/game/login:
+    post:
+      tags: [account]
+      x-status: game
+      security: []
+      summary: Log in with username or e-mail + password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password]
+              properties:
+                login: { type: string, example: liliya }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, user]
+                properties:
+                  token: { type: string }
+                  user: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/game/login/steam:
+    post:
+      tags: [account]
+      x-status: new
+      security: []
+      summary: Log in (or sign up) with a Steam session ticket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticket]
+              properties:
+                ticket: { type: string, description: hex session ticket from ISteamUser::GetAuthTicketForWebApi }
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  user: { $ref: "#/components/schemas/User" }
+                  created: { type: boolean, description: a new account was made }
+  /api/game/me:
+    get:
+      tags: [account]
+      x-status: game
+      summary: The logged-in user (checks the token)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/game/logout:
+    post:
+      tags: [account]
+      x-status: game
+      summary: Revoke the token
+      responses:
+        "200": { description: OK }
+  /api/me/profile:
+    patch:
+      tags: [account]
+      x-status: game
+      summary: Edit display name and bio
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName: { type: string, maxLength: 32 }
+                bio: { type: string, maxLength: 280 }
+                favoriteSong: { type: string, description: "song slug (new)" }
+                title: { type: string, description: "an unlocked title id (new)" }
+      responses:
+        "200": { description: OK }
+
+  # ------------------------------------------------------------------ songs
+  /api/songs:
+    get:
+      tags: [songs]
+      x-status: game
+      security: [{}, { bearer: [] }]
+      summary: Song catalog
+      parameters:
+        - { name: kind, in: query, schema: { type: string, enum: [official, player, all] } }
+        - { name: sort, in: query, schema: { type: string, enum: [new, popular, title, artist, bpm] } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: genre, in: query, schema: { type: string } }
+        - { name: mood, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  songs: { type: array, items: { $ref: "#/components/schemas/Song" } }
+  /api/songs/{song}:
+    get:
+      tags: [songs]
+      x-status: new
+      security: [{}, { bearer: [] }]
+      summary: One song (website song page)
+      parameters: [{ $ref: "#/components/parameters/song" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  song: { $ref: "#/components/schemas/Song" }
+                  credit: { type: string, example: "Nasko - Definite, licensed under CC BY 3.0" }
+                  source: { type: string, format: uri }
+                  license: { type: string, example: CC-BY-3.0 }
+                  noteCounts: { type: object, additionalProperties: { type: integer }, example: { easy: 212, hard: 618 } }
+                  previewUrl: { type: string, description: 30 s preview clip (website player) }
+                  previewStart: { type: number, description: "seconds into the song where the preview starts (new)" }
+                  summary: { type: string, description: "one-sentence intro for the song page (new)", example: "Definite by Nasko came to Euphonia on November 28, 2026 with its own hand-made world, licensed under CC BY 3.0." }
+                  colors:
+                    type: object
+                    description: "new: the song's look, for tinting its page (title highlight, cover card)"
+                    properties:
+                      accent: { type: string, example: "#e38384" }
+                      dark: { type: string, example: "#150809" }
+                      light: { type: string, example: "#ffaea3" }
+                  attributes:
+                    type: object
+                    description: |
+                      new: per difficulty, computed from the chart, for the detail bars on the song page.
+                      Bars are 0..1; the raw numbers are next to them.
+                    additionalProperties:
+                      type: object
+                      properties:
+                        notes: { type: integer }
+                        notesPerSecond: { type: number }
+                        peakNotesPerSecond: { type: number, description: busiest 4 seconds }
+                        density: { type: number, description: "notesPerSecond / 6, capped at 1" }
+                        burst: { type: number, description: "peakNotesPerSecond / 10, capped at 1" }
+                        tech: { type: number, description: "share of notes that aren't plain taps (smash, slide, spike, curve, chain, prism, comet, eclipse)" }
+                        stamina: { type: number, description: "share of the song spent in passages at or above the average density" }
+                        kinds: { type: object, additionalProperties: { type: integer }, description: "note count per kind" }
+  /api/downloads/songs/manifest.json:
+    get:
+      tags: [songs]
+      x-status: game
+      security: []
+      summary: The official song pack manifest (static file)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Manifest" }
+  /api/downloads/songs/{slug}/{file}:
+    get:
+      tags: [songs]
+      x-status: game
+      security: []
+      summary: One file of an official song folder (static)
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+        - { name: file, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The file }
+  /api/downloads/songs/levels/{package}:
+    get:
+      tags: [songs]
+      x-status: game
+      security: []
+      summary: An encrypted `.toki` level package (static)
+      parameters: [{ name: package, in: path, required: true, schema: { type: string, example: nasko-definite.toki } }]
+      responses:
+        "200": { description: The package (application/octet-stream) }
+
+  # ------------------------------------------------------------------ player songs
+  /api/game/songs:
+    get:
+      tags: [player-songs]
+      x-status: game
+      summary: My published player maps (with review status)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  songs: { type: array, items: { $ref: "#/components/schemas/Song" } }
+    post:
+      tags: [player-songs]
+      x-status: game
+      summary: Publish a player map
+      description: |
+        multipart/form-data, one `files` part per file. Either one `.toki` package + `song.json`
+        + cover, or the plain bundle (song.json, one audio file, cover, charts easy/normal/hard/
+        expert/ultra.json, show.json, lyrics.json). New maps start `pending` (review queue).
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                files: { type: array, items: { type: string, format: binary } }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  song: { $ref: "#/components/schemas/Song" }
+        "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+  /api/game/songs/{id}:
+    put:
+      tags: [player-songs]
+      x-status: game
+      summary: Update a player map (same body as publishing; goes back to review)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Updated }
+    delete:
+      tags: [player-songs]
+      x-status: game
+      summary: Delete a player map
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Deleted }
+  /api/admin/songs/{id}/review:
+    post:
+      tags: [player-songs]
+      x-status: new
+      summary: Moderator decision on a player map (sends the `map` live event)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [approved, rejected, hidden] }
+                note: { type: string }
+      responses:
+        "200": { description: OK }
+
+  # ------------------------------------------------------------------ scores
+  /api/game/scores:
+    post:
+      tags: [scores]
+      x-status: game
+      summary: Upload a finished run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScoreSubmit" }
+      responses:
+        "200":
+          description: Stored (or a duplicate runId, answered the same)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScoreResult" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/game/bests:
+    get:
+      tags: [scores]
+      x-status: game
+      summary: My best per song + difficulty
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bests: { type: array, items: { $ref: "#/components/schemas/OnlineBest" } }
+  /api/leaderboards/{song}:
+    get:
+      tags: [scores]
+      x-status: game
+      security: [{}, { bearer: [] }]
+      summary: A song's board for one difficulty
+      parameters:
+        - { $ref: "#/components/parameters/song" }
+        - { name: difficulty, in: query, required: true, schema: { $ref: "#/components/schemas/Difficulty" } }
+        - { name: scope, in: query, schema: { type: string, enum: [global, friends, country], default: global } }
+        - { name: season, in: query, description: "season id (new); omitted = all time", schema: { type: string } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/offset" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Board" }
+  /api/rankings:
+    get:
+      tags: [scores]
+      x-status: game
+      security: [{}, { bearer: [] }]
+      summary: Player rankings (total score over every song's best)
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [global, friends], default: global } }
+        - { name: season, in: query, description: "season id (new)", schema: { type: string } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/offset" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  players: { type: array, items: { $ref: "#/components/schemas/RankedPlayer" } }
+                  me: { $ref: "#/components/schemas/RankedPlayer" }
+                  total: { type: integer }
+
+  # ------------------------------------------------------------------ ghosts
+  /api/ghosts/{song}/{difficulty}:
+    get:
+      tags: [ghosts]
+      x-status: new
+      security: [{}, { bearer: [] }]
+      summary: One ghost replay (see ghosts.md)
+      parameters:
+        - { $ref: "#/components/parameters/song" }
+        - { name: difficulty, in: path, required: true, schema: { $ref: "#/components/schemas/Difficulty" } }
+        - { name: who, in: query, schema: { type: string, default: top, example: "friend:vexa" }, description: "top | me | friend:<username> | rank:<n> | user:<username>" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/UserRef" }
+                  rank: { type: integer }
+                  createdAt: { type: string, format: date-time }
+                  ghost: { $ref: "#/components/schemas/Ghost" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/ghosts/{song}/{difficulty}/list:
+    get:
+      tags: [ghosts]
+      x-status: new
+      security: [{}, { bearer: [] }]
+      summary: Ghosts on a board (top 50 + friends) for a picker
+      parameters:
+        - { $ref: "#/components/parameters/song" }
+        - { name: difficulty, in: path, required: true, schema: { $ref: "#/components/schemas/Difficulty" } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ghosts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        user: { $ref: "#/components/schemas/UserRef" }
+                        rank: { type: integer }
+                        score: { type: integer }
+                        accuracy: { type: number }
+                        mods: { type: array, items: { type: string } }
+                        friend: { type: boolean }
+                        outdated: { type: boolean }
+
+  # ------------------------------------------------------------------ social
+  /api/friends:
+    get:
+      tags: [social]
+      x-status: game
+      summary: Friends, incoming and outgoing requests
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Friends" }
+    post:
+      tags: [social]
+      x-status: game
+      summary: Send a friend request (by username or friend code)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target]
+              properties:
+                target: { type: string }
+      responses:
+        "200":
+          description: Sent (or accepted at once if they had asked you)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [requested, accepted] }
+                  username: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/friends/{id}:
+    patch:
+      tags: [social]
+      x-status: game
+      summary: Accept or decline a request
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: { type: string, enum: [accept, decline] }
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [social]
+      x-status: game
+      summary: Remove a friend or cancel a request
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK }
+  /api/friends/feed:
+    get:
+      tags: [social]
+      x-status: game
+      summary: Friends' recent runs (with beatMeBy when they beat your best)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  feed: { type: array, items: { $ref: "#/components/schemas/FeedItem" } }
+  /api/players:
+    get:
+      tags: [social]
+      x-status: game
+      security: [{}, { bearer: [] }]
+      summary: Search players
+      parameters: [{ name: q, in: query, required: true, schema: { type: string, minLength: 2 } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  players: { type: array, items: { $ref: "#/components/schemas/UserRef" } }
+  /api/players/{username}:
+    get:
+      tags: [social]
+      x-status: game
+      security: [{}, { bearer: [] }]
+      summary: A player's profile
+      parameters: [{ name: username, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  player: { $ref: "#/components/schemas/Profile" }
+                  relationship:
+                    type: object
+                    nullable: true
+                    properties:
+                      state: { type: string, enum: [none, friends, outgoing, incoming, self] }
+                      friendshipId: { type: string, nullable: true }
+  /api/game/events:
+    get:
+      tags: [social]
+      x-status: game
+      summary: Live events (Server-Sent Events)
+      description: |
+        `text/event-stream`. Events: hello {userId}, presence {userId, online},
+        friend {type: request|accepted|removed, by, friendshipId, user},
+        map {id, title, status, note}; new: rival, season, event (see README).
+      responses:
+        "200": { description: event stream }
+
+  # ------------------------------------------------------------------ playlists
+  /api/playlists:
+    get:
+      tags: [playlists]
+      x-status: game
+      security: [{}, { bearer: [] }]
+      summary: "Playlists: mine (with favorites) when logged in, plus featured / public ones"
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [mine, featured, public], description: "new; omitted = what the game gets today" } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  playlists: { type: array, items: { $ref: "#/components/schemas/Playlist" } }
+    post:
+      tags: [playlists]
+      x-status: game
+      summary: Create a playlist
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 60 }
+                description: { type: string, maxLength: 280 }
+                isPublic: { type: boolean, default: false }
+                songs: { type: array, items: { type: string } }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  playlist: { $ref: "#/components/schemas/Playlist" }
+  /api/playlists/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string }, description: "id, or `favorites`" }]
+    get:
+      tags: [playlists]
+      x-status: game
+      security: [{}, { bearer: [] }]
+      summary: A playlist with its songs
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  playlist: { $ref: "#/components/schemas/Playlist" }
+                  songs: { type: array, items: { $ref: "#/components/schemas/Song" } }
+    patch:
+      tags: [playlists]
+      x-status: game
+      summary: Edit title / description / isPublic / song order
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { type: string }
+                isPublic: { type: boolean }
+                songs: { type: array, items: { type: string }, description: full new order }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  playlist: { $ref: "#/components/schemas/Playlist" }
+    delete:
+      tags: [playlists]
+      x-status: game
+      summary: Delete a playlist (not favorites)
+      responses:
+        "200": { description: OK }
+  /api/playlists/{id}/songs/{songId}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: songId, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [playlists]
+      x-status: game
+      summary: Add a song
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { songCount: { type: integer } } }
+    delete:
+      tags: [playlists]
+      x-status: game
+      summary: Remove a song
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { songCount: { type: integer } } }
+  /api/playlists/{id}/follow:
+    put:
+      tags: [playlists]
+      x-status: new
+      summary: Follow someone's public playlist (shows in the game's playlists tab)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK }
+    delete:
+      tags: [playlists]
+      x-status: new
+      summary: Unfollow
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK }
+
+  # ------------------------------------------------------------------ competitive
+  /api/seasons:
+    get:
+      tags: [competitive]
+      x-status: new
+      security: [{}, { bearer: [] }]
+      summary: Seasons (current first)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  seasons: { type: array, items: { $ref: "#/components/schemas/Season" } }
+  /api/seasons/{id}:
+    get:
+      tags: [competitive]
+      x-status: new
+      security: [{}, { bearer: [] }]
+      summary: A season with its ranked song pool and my standing
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, description: "id or `current`" } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  season: { $ref: "#/components/schemas/Season" }
+                  pool: { type: array, items: { type: object, properties: { song: { $ref: "#/components/schemas/Song" }, difficulties: { type: array, items: { $ref: "#/components/schemas/Difficulty" } } } } }
+                  me: { $ref: "#/components/schemas/SeasonStanding" }
+  /api/seasons/{id}/standings:
+    get:
+      tags: [competitive]
+      x-status: new
+      security: [{}, { bearer: [] }]
+      summary: Season standings (rating, division)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: division, in: query, schema: { $ref: "#/components/schemas/Division" } }
+        - { name: scope, in: query, schema: { type: string, enum: [global, friends] } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/offset" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  me: { $ref: "#/components/schemas/SeasonStanding" }
+                  entries: { type: array, items: { $ref: "#/components/schemas/SeasonStanding" } }
+  /api/challenges:
+    get:
+      tags: [competitive]
+      x-status: new
+      security: [{}, { bearer: [] }]
+      summary: This week's challenges (one song + difficulty + mods, one board, resets Monday 00:00 UTC)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  challenges: { type: array, items: { $ref: "#/components/schemas/Challenge" } }
+
+  # ------------------------------------------------------------------ progress
+  /api/players/{username}/medals:
+    get:
+      tags: [progress]
+      x-status: new
+      security: [{}, { bearer: [] }]
+      summary: Mastery medals per song and difficulty
+      parameters: [{ name: username, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  completion: { type: number, description: "percent of all (song × difficulty × medal)" }
+                  counts: { type: object, additionalProperties: { type: integer }, example: { clear: 41, a: 30, s: 12, fc: 9, ap: 2 } }
+                  medals:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        song: { type: string }
+                        difficulty: { $ref: "#/components/schemas/Difficulty" }
+                        earned: { type: array, items: { $ref: "#/components/schemas/Medal" } }
+                        at: { type: string, format: date-time }
+  /api/me/progress:
+    get:
+      tags: [progress]
+      x-status: new
+      summary: My XP, level and unlocks (computed by the server from submitted runs)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Progress" }
+
+  # ------------------------------------------------------------------ events (Marathon)
+  /api/events:
+    get:
+      tags: [events]
+      x-status: new
+      security: [{}, { bearer: [] }]
+      summary: Events (live, upcoming, past)
+      parameters: [{ name: state, in: query, schema: { type: string, enum: [upcoming, live, ended] } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events: { type: array, items: { $ref: "#/components/schemas/Event" } }
+  /api/events/{id}:
+    get:
+      tags: [events]
+      x-status: new
+      security: [{}, { bearer: [] }]
+      summary: An event with its set list (revealed when it starts) and my entry
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event: { $ref: "#/components/schemas/Event" }
+                  setList: { type: array, items: { $ref: "#/components/schemas/EventSegment" } }
+                  me: { $ref: "#/components/schemas/EventEntry" }
+  /api/events/{id}/enter:
+    post:
+      tags: [events]
+      x-status: new
+      summary: Start an attempt (returns the attempt id the game uploads with)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  attemptId: { type: string }
+                  attemptsLeft: { type: integer }
+                  package: { type: string, description: "URL of the event's .toki package" }
+  /api/events/{id}/runs:
+    post:
+      tags: [events]
+      x-status: new
+      summary: Upload a finished attempt (with ghost; pauses are part of it)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attemptId, score, accuracy, segments, replay]
+              properties:
+                attemptId: { type: string }
+                score: { type: integer }
+                accuracy: { type: number }
+                maxCombo: { type: integer }
+                pauses: { type: array, items: { type: object, properties: { at: { type: number }, seconds: { type: number } } }, description: "each pause costs points; one over 600 s voids the attempt" }
+                segments: { type: array, items: { type: object, properties: { index: { type: integer }, score: { type: integer }, accuracy: { type: number } } } }
+                replay: { $ref: "#/components/schemas/Ghost" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventEntry" }
+  /api/events/{id}/standings:
+    get:
+      tags: [events]
+      x-status: new
+      security: [{}, { bearer: [] }]
+      summary: Event standings (best attempt per player)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/limit" }
+        - { $ref: "#/components/parameters/offset" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  me: { $ref: "#/components/schemas/EventEntry" }
+                  entries: { type: array, items: { $ref: "#/components/schemas/EventEntry" } }
+
+  # ------------------------------------------------------------------ reports, updates
+  /api/reports:
+    post:
+      tags: [reports]
+      x-status: game
+      security: [{}, { bearer: [] }]
+      summary: A bug report or a content report
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [kind, summary, gameVersion, platform, os]
+                  properties:
+                    kind: { const: bug }
+                    summary: { type: string, maxLength: 120 }
+                    details: { type: string, maxLength: 5000 }
+                    gameVersion: { type: string }
+                    platform: { type: string, enum: [macos, windows, linux, android] }
+                    os: { type: string }
+                    log: { type: string }
+                - type: object
+                  required: [kind, targetType, target, reason]
+                  properties:
+                    kind: { const: content }
+                    targetType: { type: string, enum: [song, user, playlist] }
+                    target: { type: string, description: song id, username or playlist id }
+                    reason: { type: string, enum: [hateful, harassment, sexual, violent, ai_music, spam, cheating, impersonation, broken, other] }
+                    details: { type: string, maxLength: 2000 }
+      responses:
+        "201":
+          description: Received
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string } } }
+  /api/game/updates:
+    get:
+      tags: [updates]
+      x-status: game
+      security: []
+      summary: Latest release for a platform
+      parameters:
+        - { name: platform, in: query, required: true, schema: { type: string, enum: [macos, windows, linux, android] } }
+        - { name: current, in: query, required: true, schema: { type: string, example: 0.4.4 } }
+        - { name: channel, in: query, schema: { type: string, enum: [stable, beta], default: stable } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updateAvailable: { type: boolean }
+                  latest:
+                    type: object
+                    properties:
+                      version: { type: string }
+                      tag: { type: string }
+                      name: { type: string }
+                      notes: { type: string, description: markdown }
+                      prerelease: { type: boolean }
+                      publishedAt: { type: string, format: date-time }
+                  download:
+                    type: object
+                    properties:
+                      url: { type: string }
+                      name: { type: string }
+                      size: { type: integer }
+                      sha256: { type: string }
+  /api/releases:
+    get:
+      tags: [updates]
+      x-status: new
+      security: []
+      summary: Release history for the website (download page, changelog)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  releases:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        version: { type: string }
+                        codename: { type: string, example: Aioli }
+                        publishedAt: { type: string, format: date-time }
+                        notes: { type: string }
+                        assets: { type: array, items: { type: object, properties: { platform: { type: string }, url: { type: string }, size: { type: integer }, sha256: { type: string } } } }
+
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    song: { name: song, in: path, required: true, schema: { type: string }, description: song id or slug }
+    limit: { name: limit, in: query, schema: { type: integer, default: 50, maximum: 100 } }
+    offset: { name: offset, in: query, schema: { type: integer, default: 0 } }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, example: not_found }
+        message: { type: string }
+        details: { type: object, description: "e.g. {file: \"cover.jpg\"} for upload errors" }
+    Difficulty: { type: string, enum: [easy, normal, hard, expert, ultra] }
+    Grade: { type: string, enum: [SS, S, A, B, C, D, F] }
+    Medal: { type: string, enum: [clear, a, s, fc, ap] }
+    Division: { type: string, enum: [bronze, silver, gold, platinum, diamond, toki] }
+    Mod: { type: string, enum: [nf, mr, hd, fl, su, sd, po], description: "no fail, mirror, hidden, flashlight, speed up, sudden death, perfect only" }
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        username: { type: string }
+        displayName: { type: string, nullable: true }
+        image: { type: string, nullable: true, description: "absolute URL or a path on the site" }
+        friendCode: { type: string, nullable: true }
+        level: { type: integer, description: new }
+        title: { type: string, nullable: true, description: new }
+    UserRef:
+      type: object
+      properties:
+        id: { type: string }
+        username: { type: string }
+        displayName: { type: string, nullable: true }
+        image: { type: string, nullable: true }
+    Song:
+      type: object
+      required: [id, slug, title, artist]
+      properties:
+        id: { type: string }
+        slug: { type: string, example: nasko-definite }
+        kind: { type: string, enum: [official, player] }
+        title: { type: string }
+        artist: { type: string }
+        bpm: { type: number }
+        durationMs: { type: integer }
+        coverUrl: { type: string, nullable: true }
+        difficulties: { type: array, items: { $ref: "#/components/schemas/Difficulty" } }
+        plays: { type: integer }
+        showcase: { type: boolean, description: hand-made world / featured }
+        charter: { $ref: "#/components/schemas/UserRef" }
+        download:
+          type: object
+          properties:
+            manifest: { type: string }
+            folder: { type: string }
+            base: { type: string }
+            files: { type: array, items: { type: object, properties: { name: { type: string }, size: { type: integer } } } }
+            package: { type: string, nullable: true, description: ".toki package URL" }
+        genre: { type: string }
+        moods: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+        status: { type: string, enum: [approved, pending, rejected, hidden], description: player maps only }
+        reviewNote: { type: string }
+        submittedAt: { type: string }
+        license: { type: string, description: "new, e.g. CC-BY-3.0" }
+        ranked: { type: boolean, description: "new: in the current season pool" }
+    Manifest:
+      type: object
+      properties:
+        version: { type: integer }
+        songs:
+          type: array
+          items:
+            type: object
+            properties:
+              slug: { type: string }
+              title: { type: string }
+              artist: { type: string }
+              package: { type: string }
+              files: { type: array, items: { type: object, properties: { name: { type: string }, size: { type: integer }, sha256: { type: string } } } }
+    ScoreSubmit:
+      type: object
+      required: [song, difficulty, score, accuracy, maxCombo, perfect, great, good, miss, failed]
+      properties:
+        song: { type: string, description: slug or id }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        score: { type: integer }
+        accuracy: { type: number }
+        maxCombo: { type: integer }
+        perfect: { type: integer }
+        great: { type: integer }
+        good: { type: integer }
+        miss: { type: integer }
+        failed: { type: boolean }
+        runId: { type: string, format: uuid, description: makes retries idempotent }
+        mods: { type: array, items: { $ref: "#/components/schemas/Mod" }, description: new }
+        replay: { $ref: "#/components/schemas/Ghost" }
+        season: { type: string, description: "new: counted for this season (server checks it is live)" }
+        challenge: { type: string, description: "new: weekly challenge id" }
+    ScoreResult:
+      type: object
+      properties:
+        grade: { $ref: "#/components/schemas/Grade" }
+        newBest: { type: boolean }
+        best: { description: "the best score (number) or the best run (object with score)" }
+        rank: { type: integer, nullable: true }
+        previousRank: { type: integer, nullable: true }
+        xp: { type: object, description: "new", properties: { gained: { type: integer }, total: { type: integer }, level: { type: integer }, levelUp: { type: boolean }, unlocked: { type: array, items: { type: string } } } }
+        medals: { type: array, items: { $ref: "#/components/schemas/Medal" }, description: "new: medals earned for the first time by this run" }
+        rating: { type: object, description: "new: season rating change", properties: { before: { type: number }, after: { type: number }, division: { $ref: "#/components/schemas/Division" } } }
+    Board:
+      type: object
+      properties:
+        total: { type: integer }
+        me: { type: object, nullable: true, properties: { rank: { type: integer }, score: { type: integer } } }
+        entries:
+          type: array
+          items:
+            type: object
+            properties:
+              rank: { type: integer }
+              user: { $ref: "#/components/schemas/UserRef" }
+              score: { type: integer }
+              accuracy: { type: number }
+              maxCombo: { type: integer }
+              grade: { $ref: "#/components/schemas/Grade" }
+              fullCombo: { type: boolean }
+              createdAt: { type: string, format: date-time }
+              mods: { type: array, items: { $ref: "#/components/schemas/Mod" }, description: new }
+              hasGhost: { type: boolean, description: new }
+    OnlineBest:
+      type: object
+      properties:
+        song: { type: object, properties: { id: { type: string }, slug: { type: string } } }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        score: { type: integer }
+        accuracy: { type: number }
+        grade: { $ref: "#/components/schemas/Grade" }
+        fullCombo: { type: boolean }
+        maxCombo: { type: integer }
+        at: { type: string, format: date-time }
+    RankedPlayer:
+      type: object
+      properties:
+        rank: { type: integer }
+        user: { $ref: "#/components/schemas/UserRef" }
+        totalScore: { type: integer }
+        sRanks: { type: integer }
+        fullCombos: { type: integer }
+        songsPlayed: { type: integer }
+        avgAccuracy: { type: number, nullable: true }
+    SongBrief:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        slug: { type: string }
+        coverUrl: { type: string, nullable: true }
+    Friends:
+      type: object
+      properties:
+        friends:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, description: friendship id }
+              username: { type: string }
+              displayName: { type: string, nullable: true }
+              image: { type: string, nullable: true }
+              online: { type: boolean }
+              lastPlayed: { type: object, nullable: true, properties: { at: { type: string }, song: { $ref: "#/components/schemas/SongBrief" }, score: { type: integer } } }
+        incoming: { type: array, items: { type: object, properties: { id: { type: string }, createdAt: { type: string }, from: { $ref: "#/components/schemas/UserRef" } } } }
+        outgoing: { type: array, items: { type: object, properties: { id: { type: string }, createdAt: { type: string }, to: { $ref: "#/components/schemas/UserRef" } } } }
+    FeedItem:
+      type: object
+      properties:
+        user: { $ref: "#/components/schemas/UserRef" }
+        song: { $ref: "#/components/schemas/SongBrief" }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        score: { type: integer }
+        grade: { $ref: "#/components/schemas/Grade" }
+        fullCombo: { type: boolean }
+        createdAt: { type: string }
+        beatMeBy: { type: integer, nullable: true, description: "points over your best on that board" }
+    Playlist:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [favorites, user, featured, genre] }
+        title: { type: string }
+        description: { type: string }
+        songCount: { type: integer }
+        covers: { type: array, items: { type: string, nullable: true }, description: up to 4 covers for the tile }
+        isPublic: { type: boolean }
+        owner: { $ref: "#/components/schemas/UserRef" }
+        url: { type: string }
+        followers: { type: integer, description: new }
+    Profile:
+      type: object
+      properties:
+        username: { type: string }
+        displayName: { type: string, nullable: true }
+        image: { type: string, nullable: true }
+        bio: { type: string, nullable: true }
+        joinedAt: { type: string }
+        favoriteSong: { description: "song object or null" }
+        stats:
+          type: object
+          properties:
+            globalRank: { type: integer, nullable: true }
+            totalScore: { type: integer }
+            sRanks: { type: integer }
+            fullCombos: { type: integer }
+            songsPlayed: { type: integer }
+            avgAccuracy: { type: number, nullable: true }
+            allPerfects: { type: integer, description: new }
+            clears: { type: integer, description: new }
+            playTimeSeconds: { type: integer, description: new }
+        friendCount: { type: integer }
+        recentClears: { type: array, items: { type: object } }
+        maps: { type: array, items: { $ref: "#/components/schemas/Song" } }
+        level: { type: integer, description: new }
+        xp: { type: integer, description: new }
+        title: { type: string, nullable: true, description: new }
+        medals: { type: object, additionalProperties: { type: integer }, description: new }
+        season: { $ref: "#/components/schemas/SeasonStanding" }
+        country: { type: string, nullable: true, description: "new, ISO 3166 alpha-2" }
+    Ghost:
+      type: object
+      description: see ghosts.md
+      required: [v, song, difficulty, chartHash, rate, duration, paddle, notes, result]
+      properties:
+        v: { type: integer, const: 1 }
+        song: { type: string }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        chartHash: { type: string }
+        gameVersion: { type: string }
+        mods: { type: array, items: { $ref: "#/components/schemas/Mod" } }
+        rate: { type: integer }
+        duration: { type: number }
+        offsetMs: { type: integer }
+        paddle: { type: string, contentEncoding: base64 }
+        smash: { type: array, items: { type: number } }
+        notes: { type: string, contentEncoding: base64 }
+        result: { type: object }
+    Season:
+      type: object
+      properties:
+        id: { type: string, example: s1 }
+        number: { type: integer }
+        name: { type: string, example: "Season 1: Aioli" }
+        state: { type: string, enum: [upcoming, live, ended] }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        rewards: { type: array, items: { type: object, properties: { division: { $ref: "#/components/schemas/Division" }, item: { type: string } } } }
+    SeasonStanding:
+      type: object
+      properties:
+        rank: { type: integer }
+        user: { $ref: "#/components/schemas/UserRef" }
+        rating: { type: number, description: "sum of the top 20 weighted performances in the season pool" }
+        division: { $ref: "#/components/schemas/Division" }
+        played: { type: integer }
+        peakRating: { type: number }
+    Challenge:
+      type: object
+      properties:
+        id: { type: string }
+        song: { $ref: "#/components/schemas/Song" }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        mods: { type: array, items: { $ref: "#/components/schemas/Mod" } }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        me: { type: object, nullable: true, properties: { rank: { type: integer }, score: { type: integer } } }
+        top: { type: array, items: { type: object, properties: { rank: { type: integer }, user: { $ref: "#/components/schemas/UserRef" }, score: { type: integer } } } }
+    Progress:
+      type: object
+      properties:
+        xp: { type: integer }
+        level: { type: integer }
+        xpIntoLevel: { type: integer }
+        xpForNext: { type: integer, description: "500 + 150 × level" }
+        unlocked: { type: array, items: { type: string, example: "paddle.neon" } }
+        title: { type: string, nullable: true }
+    Event:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [marathon, challenge] }
+        title: { type: string, example: "Marathon #1: Night Drive" }
+        description: { type: string }
+        state: { type: string, enum: [upcoming, live, ended] }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        durationSeconds: { type: integer }
+        genre: { type: string }
+        mood: { type: string }
+        attempts: { type: integer, description: attempts allowed per player }
+        winners: { type: integer, description: "how many win (best 5)" }
+        cover: { type: string }
+        entrants: { type: integer }
+    EventSegment:
+      type: object
+      properties:
+        index: { type: integer }
+        song: { $ref: "#/components/schemas/SongBrief" }
+        artist: { type: string }
+        license: { type: string }
+        start: { type: number, description: seconds into the marathon }
+        length: { type: number, description: "~90 s snippet" }
+        difficulty: { type: number, description: "ramps 1.0 → 3.0 over the set" }
+        transition: { type: string, enum: [cut, rewind, riser, drop] }
+    EventEntry:
+      type: object
+      properties:
+        rank: { type: integer }
+        user: { $ref: "#/components/schemas/UserRef" }
+        score: { type: integer }
+        accuracy: { type: number }
+        attemptsUsed: { type: integer }
+        pausePenalty: { type: integer }
+        finishedAt: { type: string, format: date-time }

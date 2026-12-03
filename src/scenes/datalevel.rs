@@ -110,6 +110,7 @@ fn font(g: &Gfx, f: F) -> &Font {
     match f {
         F::Hero => &g.fonts.hero,
         F::HeroB => &g.fonts.hero_b,
+        F::Light => &g.fonts.light,
         F::Ui => &g.fonts.ui,
         F::UiSemi => &g.fonts.ui_semi,
         F::UiBold => &g.fonts.ui_bold,

@@ -51,9 +51,9 @@ impl Target {
     }
     fn head(&self) -> &'static str {
         match self.kind {
-            TargetType::Song => "REPORT MAP",
-            TargetType::User => "REPORT PLAYER",
-            TargetType::Playlist => "REPORT PLAYLIST",
+            TargetType::Song => t!("menus.select.report_map"),
+            TargetType::User => t!("menus.report.player"),
+            TargetType::Playlist => t!("menus.select.report_playlist"),
         }
     }
 }
@@ -346,7 +346,7 @@ impl ReportDialog {
             }
             (Item::Copyright, _) => {
                 crate::online::open_in_browser(crate::online::types::copyright_notice_url());
-                self.msg = Some(("Opened the copyright notice page in your browser.".into(), TEXT_DIM));
+                self.msg = Some((t!("menus.report.copyright_opened").into(), TEXT_DIM));
                 ctx.play(Sfx::UiSelect);
             }
             (Item::Send, _) => self.send(ctx),
@@ -394,7 +394,7 @@ impl ReportDialog {
                 v.push((format!("{:<13}{l}", if i == 0 { k } else { "" }), TEXT));
             }
         };
-        field(&mut v, "summary", if summary.is_empty() { "(empty: write one before sending)" } else { &summary });
+        field(&mut v, "summary", if summary.is_empty() { t!("menus.report.summary_empty") } else { &summary });
         if !details.is_empty() {
             field(&mut v, "details", &details);
         }
@@ -404,17 +404,17 @@ impl ReportDialog {
         match &log {
             Some(l) => {
                 let n = if l.is_empty() { 0 } else { l.lines().count() };
-                field(&mut v, "log", &format!("{n} line{}, {} characters (below)", if n == 1 { "" } else { "s" }, l.chars().count()));
+                field(&mut v, "log", &tn!("menus.report.log_lines", n, chars = l.chars().count()));
                 v.push((String::new(), TEXT));
-                v.push(("— game log —".into(), TEXT_DIM));
+                v.push((t!("menus.report.log_head").into(), TEXT_DIM));
                 if l.is_empty() {
-                    v.push(("(nothing logged yet)".into(), TEXT_DIM));
+                    v.push((t!("menus.report.log_empty").into(), TEXT_DIM));
                 }
                 for line in l.lines() {
                     v.push((line.to_string(), TEXT_DIM));
                 }
             }
-            None => field(&mut v, "log", "not sent (the box is unticked)"),
+            None => field(&mut v, "log", t!("menus.report.log_not_sent")),
         }
         v
     }
@@ -435,7 +435,7 @@ impl ReportDialog {
         draw::chamfer_line(r, 24.0, 1.5, alpha(acc, 0.8));
         let (x, iw) = (r.x + 50.0, w - 100.0);
         let head = match &self.form {
-            Form::Bug { .. } => "REPORT A BUG",
+            Form::Bug { .. } => t!("menus.settings.report_bug"),
             Form::Content { target, .. } => target.head(),
         };
         draw::text_t(&ctx.gfx, F::UiBold, head, x, r.y + 52.0, 15.0, 0.4, acc, Align::Left);
@@ -460,10 +460,10 @@ impl ReportDialog {
         let sr = Rect::new(x + iw - 500.0, by, 280.0, 62.0);
         let cr = Rect::new(x + iw - 200.0, by, 200.0, 62.0);
         let busy = self.job.is_some();
-        if ctx.ui.button_ex(&ctx.gfx, "report_send", sr, if busy { "SENDING…" } else { "SEND" }, true, !busy) {
+        if ctx.ui.button_ex(&ctx.gfx, "report_send", sr, if busy { t!("menus.report.sending") } else { t!("menus.report.send") }, true, !busy) {
             self.act = Some(self.index_of(Item::Send));
         }
-        if ctx.ui.button(&ctx.gfx, "report_cancel", cr, "CANCEL", false) {
+        if ctx.ui.button(&ctx.gfx, "report_cancel", cr, t!("menus.cancel"), false) {
             self.act = Some(self.index_of(Item::Cancel));
         }
         let g = &ctx.gfx;
@@ -471,7 +471,7 @@ impl ReportDialog {
         focus_ring(cr, self.sel == self.index_of(Item::Cancel));
         let (line, col) = match &self.msg {
             Some((m, c)) => (m.clone(), *c),
-            None if busy => (format!("Sending to {}…", crate::online::api::host_label()), TEXT_DIM),
+            None if busy => (t!("menus.report.sending_to", host = crate::online::api::host_label()), TEXT_DIM),
             None => (String::new(), TEXT_DIM),
         };
         let lines = ui::wrap_text(g, F::UiSemi, &line, 16.0, 0.02, iw - 530.0);
@@ -480,9 +480,9 @@ impl ReportDialog {
             draw::text_t(g, F::UiSemi, l, x, y, 16.0, 0.02, col, Align::Left);
         }
         let hints: &[(&str, &str)] = if self.typing(ctx) {
-            &[("ENTER", "NEXT"), ("ESC", "DONE TYPING")]
+            &[("ENTER", t!("menus.results.next")), ("ESC", t!("menus.report.done_typing"))]
         } else {
-            &[("↑ ↓ ← →", "MOVE"), ("ENTER", "SELECT"), ("ESC", "CANCEL")]
+            &[("↑ ↓ ← →", t!("menus.hint_navigate")), ("ENTER", t!("menus.settings.hint_select")), ("ESC", t!("menus.cancel"))]
         };
         hint_bar(g, x + iw, r.y + h - 38.0, hints);
     }
@@ -494,20 +494,21 @@ impl ReportDialog {
         let sel = self.sel;
         let Form::Bug { summary, details, include_log, os, .. } = &mut self.form else { return };
         let g = &ctx.gfx;
-        draw::text_t(g, F::Hero, "WHAT WENT WRONG?", x, r.y + 96.0, 40.0, 0.02, WHITE, Align::Left);
-        draw::text_t(g, F::Ui, "Tell us what happened and what you expected. A moderator reads every report.", x, r.y + 134.0, 17.0, 0.02, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::Hero, t!("menus.report.bug_head"), x, r.y + 96.0, 40.0, 0.02, WHITE, Align::Left);
+        let sub = draw::fit(g, F::Ui, t!("menus.report.bug_sub"), 17.0, 0.02, iw);
+        draw::text_t(g, F::Ui, &sub, x, r.y + 134.0, 17.0, 0.02, TEXT_DIM, Align::Left);
         // Summary (required).
         let fy = r.y + 196.0;
-        label(g, x, fy - 19.0, "SUMMARY", mix(TEXT_DIM, CORAL, nudge));
+        label(g, x, fy - 19.0, t!("menus.report.summary"), mix(TEXT_DIM, CORAL, nudge));
         counter(g, x + iw, fy - 19.0, summary.chars().count(), reports::SUMMARY_MAX);
         let fr = Rect::new(x, fy, iw, 56.0);
-        ctx.ui.text_field_ex(&ctx.gfx, SUMMARY, fr, "", summary, &FieldOpts { max_chars: reports::SUMMARY_MAX, placeholder: "the paddle froze after I paused", scene_keys: true, ..FieldOpts::default() });
+        ctx.ui.text_field_ex(&ctx.gfx, SUMMARY, fr, "", summary, &FieldOpts { max_chars: reports::SUMMARY_MAX, placeholder: t!("menus.report.summary_placeholder"), scene_keys: true, ..FieldOpts::default() });
         // Details.
         let dy = r.y + 296.0;
-        label(&ctx.gfx, x, dy - 19.0, "DETAILS · OPTIONAL", TEXT_DIM);
+        label(&ctx.gfx, x, dy - 19.0, t!("menus.report.details"), TEXT_DIM);
         counter(&ctx.gfx, x + iw, dy - 19.0, details.chars().count(), reports::BUG_DETAILS_MAX);
         let dr = Rect::new(x, dy, iw, 190.0);
-        ctx.ui.text_area(&ctx.gfx, DETAILS, dr, details, &FieldOpts { max_chars: reports::BUG_DETAILS_MAX, placeholder: "what you did, what happened, how often", scene_keys: true, ..FieldOpts::default() });
+        ctx.ui.text_area(&ctx.gfx, DETAILS, dr, details, &FieldOpts { max_chars: reports::BUG_DETAILS_MAX, placeholder: t!("menus.report.details_placeholder"), scene_keys: true, ..FieldOpts::default() });
         let g = &ctx.gfx;
         if nudge > 0.0 {
             draw::chamfer_line(Rect::new(fr.x - 3.0, fr.y - 3.0, fr.w + 6.0, fr.h + 6.0), 8.0, 2.0, alpha(CORAL, nudge));
@@ -516,8 +517,8 @@ impl ReportDialog {
         focus_ring(dr, sel == 1);
         // What's sent with it.
         let iy = r.y + 524.0;
-        label(g, x, iy, "SENT WITH IT", TEXT_DIM);
-        let info = format!("TOKI {}  ·  {}", env!("CARGO_PKG_VERSION"), os);
+        label(g, x, iy, t!("menus.report.sent_with"), TEXT_DIM);
+        let info = format!("EUPHONIA {} {}  ·  {}", env!("CARGO_PKG_VERSION"), crate::online::api::CODENAME.to_uppercase(), os);
         let info = draw::fit(g, F::UiSemi, &info, 16.0, 0.02, iw);
         draw::text_t(g, F::UiSemi, &info, x, iy + 28.0, 16.0, 0.02, TEXT, Align::Left);
         // The log tick, and a look at what goes out (the chip sits on the row, so it's drawn
@@ -529,10 +530,10 @@ impl ReportDialog {
         draw::chamfer(tr, 12.0, alpha(hex(0x161230), if over { 1.0 } else { 0.85 }));
         draw::chamfer_line(tr, 12.0, 1.5, if on { alpha(acc, 0.9) } else { alpha(LINE, 1.0) });
         tick_box(Rect::new(tr.x + 22.0, tr.y + tr.h / 2.0 - 18.0, 36.0, 36.0), on, acc);
-        draw::text_t(g, F::UiSemi, "Include the game log", tr.x + 78.0, tr.y + 27.0, 19.0, 0.02, WHITE, Align::Left);
-        let sub = draw::fit(g, F::Ui, "Toki's own log, the last 20 KB. No other files; your home folder shows as ~.", 15.0, 0.02, see.x - tr.x - 100.0);
+        draw::text_t(g, F::UiSemi, t!("menus.report.include_log"), tr.x + 78.0, tr.y + 27.0, 19.0, 0.02, WHITE, Align::Left);
+        let sub = draw::fit(g, F::Ui, t!("menus.report.include_log_sub"), 15.0, 0.02, see.x - tr.x - 100.0);
         draw::text_t(g, F::Ui, &sub, tr.x + 78.0, tr.y + 55.0, 15.0, 0.02, TEXT_DIM, Align::Left);
-        if ctx.ui.chip(&ctx.gfx, "report_see", see, "SEE WHAT'S SENT", false, acc) {
+        if ctx.ui.chip(&ctx.gfx, "report_see", see, t!("menus.report.see_sent"), false, acc) {
             self.act = Some(3);
         }
         if over && ctx.ui.pressed && !ctx.ui.consumed {
@@ -552,9 +553,9 @@ impl ReportDialog {
         let g = &ctx.gfx;
         let title = draw::fit(g, F::Hero, &target.name.to_uppercase(), 40.0, 0.02, iw);
         draw::text_t(g, F::Hero, &title, x, r.y + 96.0, 40.0, 0.02, WHITE, Align::Left);
-        draw::text_t(g, F::Ui, "What's wrong with it? Reports go to the moderators and stay private.", x, r.y + 134.0, 17.0, 0.02, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::Ui, t!("menus.report.content_sub"), x, r.y + 134.0, 17.0, 0.02, TEXT_DIM, Align::Left);
         // Why (one of ten).
-        label(g, x, r.y + 176.0, "WHY?", mix(TEXT_DIM, CORAL, nudge));
+        label(g, x, r.y + 176.0, t!("menus.report.why"), mix(TEXT_DIM, CORAL, nudge));
         let colw = (iw - 20.0) / 2.0;
         let mut picked = None;
         for (i, (_, text)) in REASONS.iter().enumerate() {
@@ -580,21 +581,21 @@ impl ReportDialog {
         }
         // Details.
         let dy = r.y + 508.0;
-        label(g, x, dy - 19.0, "DETAILS · OPTIONAL", TEXT_DIM);
+        label(g, x, dy - 19.0, t!("menus.report.details"), TEXT_DIM);
         counter(g, x + iw, dy - 19.0, details.chars().count(), reports::CONTENT_DETAILS_MAX);
         let dr = Rect::new(x, dy, iw, 100.0);
-        ctx.ui.text_area(&ctx.gfx, DETAILS, dr, details, &FieldOpts { max_chars: reports::CONTENT_DETAILS_MAX, placeholder: "anything that helps the moderators (optional)", scene_keys: true, ..FieldOpts::default() });
+        ctx.ui.text_area(&ctx.gfx, DETAILS, dr, details, &FieldOpts { max_chars: reports::CONTENT_DETAILS_MAX, placeholder: t!("menus.report.content_placeholder"), scene_keys: true, ..FieldOpts::default() });
         focus_ring(dr, sel == 10);
         // Copyright is a legal process: the notice page, not this form.
         let cy = r.y + 652.0;
-        label(&ctx.gfx, x, cy, "COPYRIGHT PROBLEM?", TEXT_DIM);
-        let lw = draw::measure(&ctx.gfx, F::UiBold, "COPYRIGHT PROBLEM?", 14.0, 0.4);
+        label(&ctx.gfx, x, cy, t!("menus.report.copyright"), TEXT_DIM);
+        let lw = draw::measure(&ctx.gfx, F::UiBold, t!("menus.report.copyright"), 14.0, 0.4);
         let cr = Rect::new(x + lw + 24.0, cy - 22.0, 220.0, 44.0);
-        if ctx.ui.chip(&ctx.gfx, "report_copyright", cr, "FILE A NOTICE", false, acc) {
+        if ctx.ui.chip(&ctx.gfx, "report_copyright", cr, t!("menus.report.file_notice"), false, acc) {
             picked = Some(11);
         }
         let g = &ctx.gfx;
-        draw::text_t(g, F::Ui, "a legal process on the website · opens in your browser", cr.x + cr.w + 18.0, cy, 15.0, 0.02, TEXT_FAINT, Align::Left);
+        draw::text_t(g, F::Ui, t!("menus.report.legal"), cr.x + cr.w + 18.0, cy, 15.0, 0.02, TEXT_FAINT, Align::Left);
         focus_ring(cr, sel == 11);
         if let Some(i) = picked {
             self.act = Some(i);
@@ -608,21 +609,22 @@ impl ReportDialog {
         let k = ease_out_back(clamp01(self.t / 0.35));
         draw::disc(c, 46.0 * k, alpha(acc, 0.9), 40);
         crate::icons::draw(crate::icons::Icon::Check, c, 56.0 * k, BG0);
-        draw::text_t(g, F::Hero, "THANKS, A MODERATOR WILL LOOK AT IT.", c.x, c.y + 104.0, 36.0, 0.02, WHITE, Align::Center);
+        let thanks = draw::fit(g, F::Hero, t!("menus.report.thanks"), 36.0, 0.02, r.w - 80.0);
+        draw::text_t(g, F::Hero, &thanks, c.x, c.y + 104.0, 36.0, 0.02, WHITE, Align::Center);
         let sub = match &self.form {
-            Form::Bug { .. } => "Your report reached the tokigame.com team.",
-            Form::Content { .. } => "Reports are private: nobody else sees who sent one.",
+            Form::Bug { .. } => t!("menus.report.thanks_bug"),
+            Form::Content { .. } => t!("menus.report.thanks_content"),
         };
         draw::text_t(g, F::Ui, sub, c.x, c.y + 150.0, 17.0, 0.02, TEXT_DIM, Align::Center);
         if !id.is_empty() {
-            draw::text_t(g, F::Mono, &format!("report {id}"), c.x, c.y + 182.0, 14.0, 0.0, TEXT_FAINT, Align::Center);
+            draw::text_t(g, F::Mono, &t!("menus.report.id", id = id), c.x, c.y + 182.0, 14.0, 0.0, TEXT_FAINT, Align::Center);
         }
         let br = Rect::new(c.x - 120.0, r.y + r.h - 128.0, 240.0, 62.0);
-        if ctx.ui.button(&ctx.gfx, "report_close", br, "CLOSE", true) {
+        if ctx.ui.button(&ctx.gfx, "report_close", br, t!("menus.close"), true) {
             self.act = Some(0);
         }
         focus_ring(br, true);
-        hint_bar(&ctx.gfx, r.x + r.w - 50.0, r.y + r.h - 38.0, &[("ENTER", "CLOSE")]);
+        hint_bar(&ctx.gfx, r.x + r.w - 50.0, r.y + r.h - 38.0, &[("ENTER", t!("menus.close"))]);
     }
 
     fn draw_preview(&mut self, ctx: &mut Ctx, r: Rect) {
@@ -631,10 +633,10 @@ impl ReportDialog {
         let wheel = ctx.ui.wheel;
         let over_panel = ctx.ui.hover(r);
         let back_r = Rect::new(x + iw - 200.0, r.y + r.h - 128.0, 200.0, 62.0);
-        let back = ctx.ui.button(&ctx.gfx, "report_back", back_r, "BACK", true);
+        let back = ctx.ui.button(&ctx.gfx, "report_back", back_r, t!("menus.back"), true);
         let g = &ctx.gfx;
-        draw::text_t(g, F::Hero, "WHAT'S SENT", x, r.y + 96.0, 40.0, 0.02, WHITE, Align::Left);
-        draw::text_t(g, F::Ui, "Exactly what goes to the moderators with this report. Nothing else from your computer.", x, r.y + 134.0, 17.0, 0.02, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::Hero, t!("menus.report.sent_head"), x, r.y + 96.0, 40.0, 0.02, WHITE, Align::Left);
+        draw::text_t(g, F::Ui, t!("menus.report.sent_sub"), x, r.y + 134.0, 17.0, 0.02, TEXT_DIM, Align::Left);
         let Form::Bug { preview: Some(p), .. } = &mut self.form else { return };
         let bx = Rect::new(x, r.y + 166.0, iw, r.h - 166.0 - 156.0);
         draw::chamfer(bx, 10.0, alpha(BG0, 0.9));
@@ -655,7 +657,7 @@ impl ReportDialog {
         }
         p.first = p.first.min(max_first);
         for (i, (l, c)) in p.lines.iter().skip(p.first).take(p.shown).enumerate() {
-            let c = if l.starts_with("— game log") { acc } else { *c };
+            let c = if l == t!("menus.report.log_head") { acc } else { *c };
             draw::text_t(g, F::Mono, l, bx.x + 18.0, bx.y + 12.0 + lh / 2.0 + i as f32 * lh, size, 0.0, c, Align::Left);
         }
         // Scrollbar.
@@ -669,9 +671,9 @@ impl ReportDialog {
         }
         let n = p.lines.len();
         let end = (p.first + p.shown).min(n);
-        draw::text_t(g, F::UiSemi, &format!("lines {}–{end} of {n}", (p.first + 1).min(n)), x, r.y + r.h - 97.0, 16.0, 0.02, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::UiSemi, &t!("menus.report.lines_of", from = (p.first + 1).min(n), to = end, n = n), x, r.y + r.h - 97.0, 16.0, 0.02, TEXT_DIM, Align::Left);
         focus_ring(back_r, true);
-        hint_bar(g, x + iw, r.y + r.h - 38.0, &[("↑ ↓", "SCROLL"), ("PGUP PGDN", "PAGE"), ("ESC", "BACK")]);
+        hint_bar(g, x + iw, r.y + r.h - 38.0, &[("↑ ↓", t!("menus.report.scroll")), ("PGUP PGDN", t!("menus.report.page")), ("ESC", t!("menus.back"))]);
         if back {
             if let Form::Bug { preview, .. } = &mut self.form {
                 *preview = None;

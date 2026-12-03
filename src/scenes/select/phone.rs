@@ -39,18 +39,18 @@ impl Select {
         // Header over the list's top: back, tabs, search.
         mui::mask(ctx, Rect::new(0.0, 0.0, if port { vw } else { list_x + list_w + pad * 0.5 }, top - 8.0));
         let n = self.items.len();
-        let count = format!("{n} {}", if self.tab == Tab::Players { "MAPS" } else { "SONGS" });
-        if mui::top_bar(ctx, "SONG SELECT", &count) {
+        let count = if self.tab == Tab::Players { tn!("menus.select.n_maps", n) } else { tn!("menus.select.n_songs", n) };
+        if mui::top_bar(ctx, t!("menus.select.title"), &count) {
             self.acts.push(Act::Back);
         }
         let tabs = [Tab::Songs, Tab::Players];
         let ti = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
         let seg_w = if port { list_w * 0.5 } else { list_w * 0.5 };
-        if let Some(i) = mui::segmented(ctx, "m_tabs", Rect::new(list_x, 132.0, seg_w - 8.0, 70.0), &["SONGS", "PLAYER MAPS"], ti) {
+        if let Some(i) = mui::segmented(ctx, "m_tabs", Rect::new(list_x, 132.0, seg_w - 8.0, 70.0), &[t!("menus.select.tab_songs"), t!("menus.select.tab_player_maps")], ti) {
             self.acts.push(Act::Tab(tabs[i]));
         }
         let sr = Rect::new(list_x + seg_w + 8.0, 132.0, list_w - seg_w - 8.0, 70.0);
-        let ph = if self.tab == Tab::Players { "SEARCH MAPS" } else { "SEARCH SONGS" };
+        let ph = if self.tab == Tab::Players { t!("menus.select.search_maps") } else { t!("menus.select.search_songs") };
         ctx.ui.text_field_ex(&ctx.gfx, SEARCH, sr, "", &mut self.q_edit, &FieldOpts { max_chars: 60, placeholder: ph, scene_keys: true, ..FieldOpts::default() });
         if !self.q_edit.is_empty() {
             let cr = Rect::new(sr.x + sr.w - 62.0, sr.y + 8.0, 54.0, 54.0);
@@ -92,7 +92,7 @@ impl Select {
         }
         self.m_scroll.update(ctx, area, content);
         if n == 0 {
-            let msg = if self.tab == Tab::Players { "NO PLAYER MAPS FOUND" } else { "NO SONGS YET · THEY DOWNLOAD IN THE BACKGROUND" };
+            let msg = if self.tab == Tab::Players { t!("menus.select.phone_no_maps") } else { t!("menus.select.phone_no_songs") };
             mui::label(ctx, F::UiBold, msg, area.center().x, area.y + 80.0, 22.0, area.w, TEXT_DIM, Align::Center);
             return;
         }
@@ -132,7 +132,7 @@ impl Select {
             let right_w = 150.0;
             let tw = r.w - cs - 40.0 - right_w;
             let title_col = if sel { WHITE } else { mix(TEXT_DIM, TEXT, 0.7) };
-            mui::label(ctx, F::Hero, &e.meta.title.to_uppercase(), tx, r.y + 40.0, 32.0, tw, alpha(title_col, fade.max(0.7)), Align::Left);
+            mui::label(ctx, F::Hero, &crate::i18n::upper(&e.meta.title), tx, r.y + 40.0, 32.0, tw, alpha(title_col, fade.max(0.7)), Align::Left);
             match e.locked {
                 Some(l) => mui::label(ctx, F::UiBold, l.message(), tx, r.y + 82.0, 18.0, tw + right_w - 20.0, mix(TEXT_DIM, TEXT, 0.45), Align::Left),
                 None => mui::label(ctx, F::UiSemi, &e.meta.artist, tx, r.y + 82.0, 22.0, tw, TEXT_DIM, Align::Left),
@@ -178,11 +178,11 @@ impl Select {
         }
         let tx = inner.x + cs + 24.0;
         let tw = inner.w - cs - 24.0;
-        mui::label(ctx, F::Hero, &e.meta.title.to_uppercase(), tx, inner.y + 34.0, 44.0, tw - 60.0, WHITE, Align::Left);
-        mui::label(ctx, F::UiBold, &e.meta.artist.to_uppercase(), tx, inner.y + 80.0, 22.0, tw - 60.0, TEXT, Align::Left);
+        mui::label(ctx, F::Hero, &crate::i18n::upper(&e.meta.title), tx, inner.y + 34.0, 44.0, tw - 60.0, WHITE, Align::Left);
+        mui::label(ctx, F::UiBold, &crate::i18n::upper(&e.meta.artist), tx, inner.y + 80.0, 22.0, tw - 60.0, TEXT, Align::Left);
         let mut meta = vec![format!("{:.0} BPM", e.meta.bpm), fmt_time(e.meta.duration)];
         if !e.meta.genre.is_empty() {
-            meta.push(e.meta.genre.to_uppercase());
+            meta.push(crate::i18n::upper(&e.meta.genre));
         }
         mui::label(ctx, F::UiSemi, &meta.join("  ·  "), tx, inner.y + 116.0, 19.0, tw, TEXT_DIM, Align::Left);
         // ♥ (online songs).
@@ -213,8 +213,7 @@ impl Select {
         y += 92.0;
 
         // Mods: NO FAIL, AUTO, MIRROR, PRACTICE (greyed and inert when locked).
-        let practice = if self.mods.practice > 0 && self.mods.practice != 100 { format!("PRACTICE {}%", self.mods.practice) } else { "PRACTICE".to_string() };
-        let names = [("NO FAIL".to_string(), self.mods.no_fail), ("AUTO".to_string(), self.mods.auto), ("MIRROR".to_string(), self.mods.mirror), (practice, self.mods.practice > 0)];
+        let names = self.mod_names();
         let widths = [0.24f32, 0.18, 0.22, 0.36];
         let mut mx = inner.x;
         for (i, (name, on)) in names.iter().enumerate() {
@@ -232,8 +231,17 @@ impl Select {
         if !locked {
             let best = Self::best_of(ctx, &e, self.diff);
             let line = match &best {
-                Some((b, online)) => format!("BEST  {}  ·  {:.2}%{}{}", thousands(b.score), b.accuracy * 100.0, if b.full_combo { "  ·  FULL COMBO" } else { "" }, if *online { "  ·  ONLINE" } else { "" }),
-                None => "NO PLAYS YET".to_string(),
+                Some((b, online)) => {
+                    let mut line = format!("{}  {}  ·  {:.2}%", t!("menus.select.best"), thousands(b.score), b.accuracy * 100.0);
+                    if b.full_combo {
+                        line += &format!("  ·  {}", t!("menus.full_combo"));
+                    }
+                    if *online {
+                        line += &format!("  ·  {}", t!("menus.select.online"));
+                    }
+                    line
+                }
+                None => t!("menus.no_plays_yet").to_string(),
             };
             if let Some((b, _)) = &best {
                 draw::grade(&ctx.gfx, &b.grade, vec2(inner.x + 26.0, y + 22.0), 34.0, 1.0);

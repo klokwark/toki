@@ -144,21 +144,21 @@ impl Friends {
         if let Some(p) = &self.profile {
             let mut v = Vec::new();
             if p.edit.is_none() && !super::report::is_me(ctx, &p.name) {
-                v.push((if crate::prompts::active() { "P" } else { "R" }, "REPORT"));
+                v.push((if crate::prompts::active() { "P" } else { "R" }, t!("menus.report")));
             }
-            v.push(("ESC", "CLOSE"));
+            v.push(("ESC", t!("menus.close")));
             return v;
         }
         match ctx.account.status {
             Status::Online => {}
-            Status::Offline => return vec![("ENTER", "RECONNECT"), ("ESC", "BACK")],
-            _ => return vec![("ENTER", "LOG IN"), ("ESC", "BACK")],
+            Status::Offline => return vec![("ENTER", t!("menus.reconnect")), ("ESC", t!("menus.back"))],
+            _ => return vec![("ENTER", t!("menus.log_in")), ("ESC", t!("menus.back"))],
         }
-        let mut v = vec![("ENTER", "ADD")];
+        let mut v = vec![("ENTER", t!("menus.select.drawer.add"))];
         if let Some(l) = live {
             v.push(l);
         }
-        v.push(("ESC", "BACK"));
+        v.push(("ESC", t!("menus.back")));
         v
     }
 
@@ -246,7 +246,7 @@ impl Scene for Friends {
                     match r {
                         Ok(()) => {
                             p.edit = None;
-                            self.msg = Some(("PROFILE SAVED".into(), MINT, 4.0));
+                            self.msg = Some((t!("menus.friends.profile_saved").into(), MINT, 4.0));
                             self.reload_profile(ctx);
                         }
                         Err(err) => self.msg = Some((err.message().to_uppercase(), CORAL, 5.0)),
@@ -283,7 +283,7 @@ impl Scene for Friends {
                 Click::Add => {
                     let target = self.add_text.trim().to_string();
                     if target.chars().count() < 2 {
-                        self.say("TYPE A PLAYER NAME OR A FRIEND CODE (ABCD-1234)", AMBER);
+                        self.say(t!("menus.friends.type_name"), AMBER);
                     } else {
                         let t = Self::token(ctx);
                         ctx.online.social.add(&target, t.as_ref());
@@ -400,21 +400,27 @@ impl Scene for Friends {
         if self.report.is_some() {
             ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
         }
-        super::screen_title(ctx, 120.0, 150.0, "FRIENDS", "PLAY TOGETHER ON TOKIGAME.COM");
+        {
+            // 0.4.1 title: a small-caps kicker with a diamond, the name big and thin.
+            let g = &ctx.gfx;
+            draw::diamond(vec2(126.0, 96.0), 4.0, acc);
+            draw::text_t(g, F::UiBold, &crate::i18n::upper(t!("menus.friends.sub")), 140.0, 96.0, 14.0, 0.36, acc, Align::Left);
+            draw::text_t(g, F::Light, t!("ui.home.friends"), 120.0, 156.0, 84.0, 0.0, WHITE, Align::Left);
+        }
         let blocked = self.profile.is_some();
         if ctx.account.status != Status::Online {
             let g = &ctx.gfx;
             let (head, sub) = match ctx.account.status {
-                Status::Offline => ("YOU'RE OFFLINE", "Friends live on tokigame.com — Toki keeps trying to reconnect."),
-                _ => ("NOT LOGGED IN", "Log in to add friends and see what they play."),
+                Status::Offline => (t!("menus.select.drawer.offline"), t!("menus.friends.offline_sub")),
+                _ => (t!("menus.select.drawer.logged_out"), t!("menus.friends.login_sub")),
             };
-            draw::text_t(g, F::Hero, head, 124.0, 380.0, 56.0, 0.0, WHITE, Align::Left);
+            draw::text_t(g, F::Light, head, 124.0, 380.0, 60.0, 0.0, WHITE, Align::Left);
             draw::text_t(g, F::UiSemi, sub, 126.0, 440.0, 20.0, 0.02, TEXT_DIM, Align::Left);
             if ctx.account.status == Status::Offline {
-                if ctx.ui.button(&ctx.gfx, "fr_retry", Rect::new(124.0, 500.0, 280.0, 60.0), if ctx.account.checking() { "CHECKING…" } else { "RECONNECT" }, true) {
+                if ctx.ui.button(&ctx.gfx, "fr_retry", Rect::new(124.0, 500.0, 320.0, 60.0), if ctx.account.checking() { t!("menus.checking") } else { t!("menus.reconnect") }, true) {
                     self.clicks.push(Click::Retry);
                 }
-            } else if ctx.ui.button(&ctx.gfx, "fr_login", Rect::new(124.0, 500.0, 280.0, 60.0), "LOG IN", true) {
+            } else if ctx.ui.button(&ctx.gfx, "fr_login", Rect::new(124.0, 500.0, 320.0, 60.0), t!("menus.log_in"), true) {
                 self.clicks.push(Click::Login);
             }
         } else {
@@ -428,18 +434,21 @@ impl Scene for Friends {
         if self.profile.is_some() {
             self.draw_profile(ctx);
         }
-        if !blocked && !self.esc_eaten && ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
+        if !blocked && !self.esc_eaten && (super::shell::back_button(ctx, 1.0) || (is_key_pressed(KeyCode::Escape) && !ctx.ui.typing())) {
+            if !ctx.ui.consumed {
+                ctx.play(Sfx::UiBack);
+            }
             self.back = true;
         }
         let _ = acc;
         let live = match ctx.online.social.live_state {
-            crate::online::social::LiveState::Live => ("", "LIVE"),
-            _ => ("R", "REFRESH"),
+            crate::online::social::LiveState::Live => ("", t!("menus.friends.live")),
+            _ => ("R", t!("menus.friends.refresh")),
         };
         if live.0.is_empty() && ctx.account.status == Status::Online && self.profile.is_none() {
             let g = &ctx.gfx;
             draw::disc(vec2(vw - 470.0, vh - 56.0), 5.0, alpha(MINT, 0.6 + 0.4 * (ctx.time * 3.0).sin().abs()), 14);
-            draw::text_t(g, F::UiBold, "LIVE", vw - 458.0, vh - 56.0, 13.0, 0.24, MINT, Align::Left);
+            draw::text_t(g, F::UiBold, t!("menus.friends.live"), vw - 458.0, vh - 56.0, 13.0, 0.24, MINT, Align::Left);
             hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &self.hints(ctx, None));
         } else {
             hint_bar(&ctx.gfx, vw - 60.0, vh - 56.0, &self.hints(ctx, Some(live)));
@@ -476,11 +485,11 @@ impl Friends {
         let code = ctx.account.user.as_ref().and_then(|u| u.friend_code.clone());
         {
             let g = &ctx.gfx;
-            draw::text_t(g, F::UiBold, "YOUR CODE", x + 4.0, 262.0, 14.0, 0.3, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::UiBold, t!("menus.friends.your_code"), x + 4.0, 262.0, 14.0, 0.3, TEXT_DIM, Align::Left);
             draw::text_t(g, F::Mono, code.as_deref().unwrap_or("—"), x + 130.0, 262.0, 24.0, 0.0, WHITE, Align::Left);
         }
         if code.is_some() {
-            let label = if self.copied > 0.0 { "COPIED" } else { "COPY" };
+            let label = if self.copied > 0.0 { t!("menus.friends.copied") } else { t!("menus.friends.copy") };
             if ctx.ui.chip(&ctx.gfx, "fr_copy", Rect::new(x + 300.0, 244.0, 110.0, 36.0), label, self.copied > 0.0, acc) && !blocked {
                 self.clicks.push(Click::CopyCode);
             }
@@ -492,11 +501,11 @@ impl Friends {
             &ctx.gfx,
             ADD_KEY,
             fr,
-            "ADD FRIEND — PLAYER NAME OR FRIEND CODE",
+            t!("menus.friends.add_label"),
             &mut self.add_text,
-            &FieldOpts { max_chars: 40, placeholder: "vexa  or  ABCD-1234", enabled: !blocked && !busy, scene_keys: true, ..FieldOpts::default() },
+            &FieldOpts { max_chars: 40, placeholder: t!("menus.friends.add_placeholder"), enabled: !blocked && !busy, scene_keys: true, ..FieldOpts::default() },
         );
-        if ctx.ui.button_ex(&ctx.gfx, "fr_add", Rect::new(x + w - 164.0, 330.0, 164.0, 54.0), if busy { "SENDING" } else { "ADD" }, true, !busy && !blocked) {
+        if ctx.ui.button_ex(&ctx.gfx, "fr_add", Rect::new(x + w - 164.0, 330.0, 164.0, 54.0), if busy { t!("menus.friends.sending") } else { t!("menus.select.drawer.add") }, true, !busy && !blocked) {
             self.clicks.push(Click::Add);
         }
         let mut y = 410.0;
@@ -506,13 +515,13 @@ impl Friends {
             let texs: Vec<Option<Texture2D>> = results.iter().map(|p| Self::img(ctx, &p.image)).collect();
             let g = &ctx.gfx;
             let box_r = Rect::new(x, y - 14.0, w - 180.0, results.len() as f32 * 46.0 + 8.0);
-            draw::chamfer(box_r, 8.0, alpha(BG1, 0.97));
-            draw::chamfer_line(box_r, 8.0, 1.0, alpha(acc, 0.6));
+            draw_rectangle(box_r.x, box_r.y, box_r.w, box_r.h, super::shell::PLATE);
+            draw_rectangle(box_r.x, box_r.y + box_r.h, box_r.w, 3.0, acc);
             for (i, p) in results.iter().enumerate() {
                 let r = Rect::new(x + 6.0, y - 10.0 + i as f32 * 46.0, w - 192.0, 42.0);
                 let over = r.contains(ctx.ui.mouse);
                 if over {
-                    draw::chamfer(r, 6.0, alpha(acc, 0.2));
+                    draw::poly(&super::shell::slant(r, 10.0), alpha(acc, 0.2));
                     if ctx.ui.pressed && !ctx.ui.consumed && !blocked {
                         ctx.ui.consumed = true;
                         self.clicks.push(Click::Open(p.username.clone()));
@@ -524,7 +533,7 @@ impl Friends {
                     let lw = draw::measure(g, F::UiBold, &p.username, 17.0, 0.0);
                     draw::text_t(g, F::Ui, d, r.x + 62.0 + lw, r.y + 21.0, 15.0, 0.0, TEXT_DIM, Align::Left);
                 }
-                draw::text_t(g, F::UiBold, "PROFILE ›", r.x + r.w - 8.0, r.y + 21.0, 12.0, 0.2, TEXT_DIM, Align::Right);
+                draw::text_t(g, F::UiBold, &format!("{} ›", t!("menus.select.hint_profile")), r.x + r.w - 8.0, r.y + 21.0, 12.0, 0.2, TEXT_DIM, Align::Right);
             }
             return;
         }
@@ -533,7 +542,7 @@ impl Friends {
             let g = &ctx.gfx;
             let m = match &ctx.online.social.friends_err {
                 Some(e) => e.message().to_uppercase(),
-                None => "LOADING…".into(),
+                None => t!("menus.friends.loading_caps").into(),
             };
             draw::text_t(g, F::UiBold, &m, x + 4.0, y + 10.0, 15.0, 0.2, TEXT_DIM, Align::Left);
             return;
@@ -544,7 +553,7 @@ impl Friends {
         // Requests.
         if !data.incoming.is_empty() || !data.outgoing.is_empty() {
             if y > top {
-                ui::header(&ctx.gfx, x, y, w, "REQUESTS", AMBER);
+                ui::header(&ctx.gfx, x, y, w, t!("menus.select.drawer.requests"), AMBER);
             }
             y += 30.0;
             for r in &data.incoming {
@@ -553,11 +562,11 @@ impl Friends {
                     let g = &ctx.gfx;
                     avatar(g, tex.as_ref(), &r.from.username, x, y, 40.0, acc);
                     draw::text_t(g, F::UiBold, &r.from.username, x + 54.0, y + 12.0, 18.0, 0.0, WHITE, Align::Left);
-                    draw::text_t(g, F::Ui, &format!("wants to be friends · {}", ago(&r.created_at, now_unix())), x + 54.0, y + 32.0, 14.0, 0.0, TEXT_DIM, Align::Left);
-                    if ctx.ui.chip(&ctx.gfx, &format!("acc{}", r.id), Rect::new(x + w - 250.0, y + 2.0, 120.0, 36.0), "ACCEPT", false, MINT) && !blocked {
+                    draw::text_t(g, F::Ui, &format!("{} · {}", t!("menus.select.drawer.wants_friends"), ago(&r.created_at, now_unix())), x + 54.0, y + 32.0, 14.0, 0.0, TEXT_DIM, Align::Left);
+                    if ctx.ui.chip(&ctx.gfx, &format!("acc{}", r.id), Rect::new(x + w - 250.0, y + 2.0, 120.0, 36.0), t!("menus.select.drawer.accept"), false, MINT) && !blocked {
                         self.clicks.push(Click::Accept(r.id.clone()));
                     }
-                    if ctx.ui.chip(&ctx.gfx, &format!("dec{}", r.id), Rect::new(x + w - 120.0, y + 2.0, 120.0, 36.0), "DECLINE", false, CORAL) && !blocked {
+                    if ctx.ui.chip(&ctx.gfx, &format!("dec{}", r.id), Rect::new(x + w - 120.0, y + 2.0, 120.0, 36.0), t!("menus.select.drawer.hint_decline"), false, CORAL) && !blocked {
                         self.clicks.push(Click::Decline(r.id.clone()));
                     }
                 }
@@ -569,8 +578,8 @@ impl Friends {
                     let g = &ctx.gfx;
                     avatar(g, tex.as_ref(), &r.to.username, x, y, 40.0, acc);
                     draw::text_t(g, F::UiBold, &r.to.username, x + 54.0, y + 12.0, 18.0, 0.0, TEXT, Align::Left);
-                    draw::text_t(g, F::Ui, &format!("request sent · {}", ago(&r.created_at, now_unix())), x + 54.0, y + 32.0, 14.0, 0.0, TEXT_DIM, Align::Left);
-                    if ctx.ui.chip(&ctx.gfx, &format!("can{}", r.id), Rect::new(x + w - 120.0, y + 2.0, 120.0, 36.0), "CANCEL", false, TEXT_DIM) && !blocked {
+                    draw::text_t(g, F::Ui, &format!("{} · {}", t!("menus.select.drawer.request_sent"), ago(&r.created_at, now_unix())), x + 54.0, y + 32.0, 14.0, 0.0, TEXT_DIM, Align::Left);
+                    if ctx.ui.chip(&ctx.gfx, &format!("can{}", r.id), Rect::new(x + w - 120.0, y + 2.0, 120.0, 36.0), t!("menus.cancel"), false, TEXT_DIM) && !blocked {
                         self.clicks.push(Click::Cancel(r.id.clone()));
                     }
                 }
@@ -580,12 +589,12 @@ impl Friends {
         }
         // Friends.
         if y > top {
-            ui::header(&ctx.gfx, x, y, w, &format!("FRIENDS  {}", data.friends.len()), acc);
+            ui::header(&ctx.gfx, x, y, w, &format!("{}  {}", t!("menus.title.friends"), data.friends.len()), acc);
         }
         y += 30.0;
         if data.friends.is_empty() && y > top {
             let g = &ctx.gfx;
-            draw::text_t(g, F::UiSemi, "No friends yet — share your code or add someone by name.", x + 4.0, y + 14.0, 17.0, 0.02, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::UiSemi, t!("menus.friends.none"), x + 4.0, y + 14.0, 17.0, 0.02, TEXT_DIM, Align::Left);
         }
         for f in &data.friends {
             if y > top && y < bottom {
@@ -598,16 +607,17 @@ impl Friends {
                 }
                 let g = &ctx.gfx;
                 if over {
-                    draw::chamfer(r, 8.0, alpha(acc, 0.14));
+                    draw::poly(&super::shell::slant(r, 14.0), alpha(WHITE, 0.06));
+                    draw::outline(&super::shell::slant(r, 14.0), 1.5, alpha(WHITE, 0.5), true);
                 }
                 avatar(g, tex.as_ref(), &f.username, x, y, 50.0, acc);
                 let dot = vec2(x + 46.0, y + 44.0);
                 draw::disc(dot, 8.0, BG0, 16);
                 draw::disc(dot, 5.5, if f.online { MINT } else { TEXT_FAINT }, 16);
-                draw::text_t(g, F::HeroB, &f.username, x + 66.0, y + 16.0, 22.0, 0.0, WHITE, Align::Left);
+                draw::text_t(g, F::UiBold, &f.username, x + 66.0, y + 16.0, 22.0, 0.04, WHITE, Align::Left);
                 let last = match &f.last_played {
-                    Some(l) => format!("played {} · {} · {}", l.song.title, thousands(l.score), ago(&l.at, now_unix())),
-                    None => "hasn't played yet".into(),
+                    Some(l) => format!("{} · {} · {}", t!("menus.select.drawer.played", song = l.song.title), thousands(l.score), ago(&l.at, now_unix())),
+                    None => t!("menus.friends.not_played").into(),
                 };
                 let last = draw::fit(g, F::Ui, &last, 15.0, 0.0, w - 100.0);
                 draw::text_t(g, F::Ui, &last, x + 66.0, y + 40.0, 15.0, 0.0, TEXT_DIM, Align::Left);
@@ -628,19 +638,21 @@ impl Friends {
         let bottom = ctx.gfx.vh - 130.0;
         {
             let g = &ctx.gfx;
-            draw::chamfer(Rect::new(x - 24.0, top - 26.0, w + 48.0, bottom - top + 40.0), 20.0, alpha(hex(0x0d0a1e), 0.8));
-            ui::header(g, x, top, w, "WHAT YOUR FRIENDS PLAYED", acc);
+            let fr = Rect::new(x - 24.0, top - 26.0, w + 48.0, bottom - top + 40.0);
+            draw::poly(&super::shell::slant(fr, 30.0), super::shell::PLATE);
+            draw_rectangle(fr.x + 10.0, fr.y + fr.h + 4.0, fr.w * 0.6, 4.0, acc);
+            ui::header(g, x, top, w, t!("menus.friends.feed_head"), acc);
         }
         let Some(feed) = ctx.online.social.feed.clone() else {
             let m = match &ctx.online.social.feed_err {
                 Some(e) => e.message().to_uppercase(),
-                None => "LOADING…".into(),
+                None => t!("menus.friends.loading_caps").into(),
             };
             draw::text_t(&ctx.gfx, F::UiBold, &m, x + 4.0, top + 44.0, 15.0, 0.2, TEXT_DIM, Align::Left);
             return;
         };
         if feed.is_empty() {
-            draw::text_t(&ctx.gfx, F::UiSemi, "Nothing yet — scores your friends set show up here.", x + 4.0, top + 46.0, 17.0, 0.02, TEXT_DIM, Align::Left);
+            draw::text_t(&ctx.gfx, F::UiSemi, t!("menus.select.drawer.feed_empty"), x + 4.0, top + 46.0, 17.0, 0.02, TEXT_DIM, Align::Left);
         }
         let mut y = top + 34.0 - self.scroll_r;
         for it in &feed {
@@ -658,17 +670,17 @@ impl Friends {
                     draw::chamfer(r, 8.0, alpha(acc, 0.12));
                 }
                 avatar(g, tex.as_ref(), &it.user.username, x, y + 6.0, 44.0, acc);
-                let head = format!("{} scored {} on {}", it.user.username, thousands(it.score), it.song.title);
+                let head = t!("menus.friends.feed_scored", name = it.user.username, score = thousands(it.score), song = it.song.title);
                 let head = draw::fit(g, F::UiBold, &head, 18.0, 0.0, w - 200.0);
                 draw::text_t(g, F::UiBold, &head, x + 60.0, y + 16.0, 18.0, 0.0, WHITE, Align::Left);
                 let mut sub = format!("{} · {}", it.difficulty.to_uppercase(), ago(&it.created_at, now_unix()));
                 if it.full_combo {
-                    sub += " · FULL COMBO";
+                    sub += &format!(" · {}", t!("menus.full_combo"));
                 }
                 draw::text_t(g, F::Ui, &sub, x + 60.0, y + 40.0, 14.0, 0.06, TEXT_DIM, Align::Left);
                 draw::grade(g, &it.grade, vec2(x + w - 80.0, y + 30.0), 34.0 * 0.72, 1.0);
                 if let Some(by) = it.beat_me_by.filter(|b| *b > 0) {
-                    draw::text_t(g, F::UiBold, &format!("beat your score by +{}", thousands(by as u64)), x + 60.0, y + 62.0, 14.0, 0.1, CORAL, Align::Left);
+                    draw::text_t(g, F::UiBold, &t!("menus.friends.beat_by", by = thousands(by as u64)), x + 60.0, y + 62.0, 14.0, 0.1, CORAL, Align::Left);
                 }
                 if let Some(c) = &cover {
                     draw_texture_ex(c, x + w - 40.0, y + 6.0, WHITE, DrawTextureParams { dest_size: Some(vec2(40.0, 40.0)), ..Default::default() });
@@ -689,17 +701,18 @@ impl Friends {
         draw_rectangle(0.0, 0.0, vw, vh, alpha(BG0, 0.8 * k));
         let pw = 1180.0f32.min(vw - 120.0);
         let pr = Rect::new((vw - pw) / 2.0, 150.0 + (1.0 - k) * 40.0, pw, 780.0);
-        draw::chamfer(pr, 26.0, alpha(hex(0x0d0a1e), 0.97));
-        draw::chamfer_line(pr, 26.0, 1.5, alpha(acc, 0.7));
+        draw_rectangle(pr.x + 8.0, pr.y + 14.0, pr.w, pr.h, alpha(BLACK, 0.35 * k));
+        draw_rectangle(pr.x, pr.y, pr.w, pr.h, alpha(Color::new(0.06, 0.055, 0.09, 1.0), 0.98));
+        draw_rectangle(pr.x, pr.y, 4.0, pr.h, acc);
         let data = p.data.clone();
         let editing = p.edit.is_some();
         let Some(Ok(resp)) = data else {
             let m = match data {
-                Some(Err(e)) => if e.code() == Some("not_found") { "PLAYER NOT FOUND".to_string() } else { e.message().to_uppercase() },
-                _ => "LOADING PROFILE…".into(),
+                Some(Err(e)) => if e.code() == Some("not_found") { t!("menus.friends.not_found").to_string() } else { crate::i18n::upper(&e.message()) },
+                _ => t!("menus.friends.loading_profile").into(),
             };
             draw::text_t(&ctx.gfx, F::UiBold, &m, pr.x + 60.0, pr.y + 80.0, 18.0, 0.2, TEXT_DIM, Align::Left);
-            if ctx.ui.button(&ctx.gfx, "pf_close", Rect::new(pr.x + pr.w - 240.0, pr.y + pr.h - 100.0, 190.0, 60.0), "CLOSE", false) {
+            if ctx.ui.button(&ctx.gfx, "pf_close", Rect::new(pr.x + pr.w - 240.0, pr.y + pr.h - 100.0, 190.0, 60.0), t!("menus.close"), false) {
                 self.clicks.push(Click::ProfileClose);
             }
             return;
@@ -712,13 +725,13 @@ impl Friends {
             let g = &ctx.gfx;
             avatar(g, tex.as_ref(), &pl.username, x, y, 120.0, acc);
             let shown = pl.display_name.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| pl.username.clone());
-            let shown = draw::fit(g, F::Hero, &shown, 52.0, 0.0, pr.w - 520.0);
-            draw::text_t(g, F::Hero, &shown, x + 150.0, y + 30.0, 52.0, 0.0, WHITE, Align::Left);
+            let shown = draw::fit(g, F::Light, &shown, 58.0, 0.0, pr.w - 520.0);
+            draw::text_t(g, F::Light, &shown, x + 150.0, y + 30.0, 58.0, 0.0, WHITE, Align::Left);
             draw::text_t(g, F::UiBold, &format!("@{}", pl.username), x + 152.0, y + 74.0, 17.0, 0.04, acc, Align::Left);
-            let mut meta = format!("{} friend{}", pl.friend_count, if pl.friend_count == 1 { "" } else { "s" });
+            let mut meta = tn!("menus.friends.n_friends", pl.friend_count);
             if let Some(t) = types::parse_iso(&pl.joined_at) {
                 let days = (now_unix() - t) / 86400;
-                meta += &format!(" · joined {}", if days < 1 { "today".into() } else { format!("{days} days ago") });
+                meta += &format!(" · {}", if days < 1 { t!("menus.friends.joined_today").to_string() } else { tn!("menus.friends.joined_days", days) });
             }
             draw::text_t(g, F::Ui, &meta, x + 152.0, y + 102.0, 15.0, 0.02, TEXT_DIM, Align::Left);
         }
@@ -727,13 +740,13 @@ impl Friends {
             // Edit own profile.
             let busy = e.job.is_some();
             let fo = FieldOpts { max_chars: 40, enabled: !busy, ..FieldOpts::default() };
-            ctx.ui.text_field_ex(&ctx.gfx, "pf_display", Rect::new(x, y + 30.0, 520.0, 54.0), "DISPLAY NAME", &mut e.display, &fo);
+            ctx.ui.text_field_ex(&ctx.gfx, "pf_display", Rect::new(x, y + 30.0, 520.0, 54.0), t!("menus.friends.display_name"), &mut e.display, &fo);
             let fo = FieldOpts { max_chars: 160, enabled: !busy, ..FieldOpts::default() };
-            ctx.ui.text_field_ex(&ctx.gfx, "pf_bio", Rect::new(x, y + 130.0, pr.w - 120.0, 54.0), "BIO", &mut e.bio, &fo);
-            if ctx.ui.button_ex(&ctx.gfx, "pf_save", Rect::new(x, y + 220.0, 220.0, 60.0), if busy { "SAVING" } else { "SAVE" }, true, !busy) {
+            ctx.ui.text_field_ex(&ctx.gfx, "pf_bio", Rect::new(x, y + 130.0, pr.w - 120.0, 54.0), t!("menus.friends.bio"), &mut e.bio, &fo);
+            if ctx.ui.button_ex(&ctx.gfx, "pf_save", Rect::new(x, y + 220.0, 220.0, 60.0), if busy { t!("menus.friends.saving") } else { t!("menus.friends.save") }, true, !busy) {
                 self.clicks.push(Click::EditSave);
             }
-            if ctx.ui.button(&ctx.gfx, "pf_cancel", Rect::new(x + 240.0, y + 220.0, 200.0, 60.0), "CANCEL", false) {
+            if ctx.ui.button(&ctx.gfx, "pf_cancel", Rect::new(x + 240.0, y + 220.0, 200.0, 60.0), t!("menus.cancel"), false) {
                 self.clicks.push(Click::EditCancel);
             }
         } else {
@@ -746,31 +759,33 @@ impl Friends {
             // Stats.
             let s = &pl.stats;
             let tiles = [
-                ("GLOBAL RANK", s.global_rank.map(|r| format!("#{}", thousands(r))).unwrap_or_else(|| "—".into())),
-                ("TOTAL SCORE", thousands(s.total_score)),
-                ("S RANKS", s.s_ranks.to_string()),
-                ("FULL COMBOS", s.full_combos.to_string()),
-                ("SONGS PLAYED", s.songs_played.to_string()),
-                ("AVG ACCURACY", s.avg_accuracy.map(|a| format!("{a:.1}%")).unwrap_or_else(|| "—".into())),
+                (t!("menus.friends.global_rank"), s.global_rank.map(|r| format!("#{}", thousands(r))).unwrap_or_else(|| "—".into())),
+                (t!("menus.friends.total_score"), thousands(s.total_score)),
+                (t!("menus.title.s_ranks"), s.s_ranks.to_string()),
+                (t!("menus.title.full_combos"), s.full_combos.to_string()),
+                (t!("menus.friends.songs_played"), s.songs_played.to_string()),
+                (t!("menus.friends.avg_accuracy"), s.avg_accuracy.map(|a| format!("{a:.1}%")).unwrap_or_else(|| "—".into())),
             ];
             let tw = (pr.w - 120.0 - 5.0 * 12.0) / 6.0;
             for (i, (label, val)) in tiles.iter().enumerate() {
                 let r = Rect::new(x + i as f32 * (tw + 12.0), y, tw, 78.0);
-                draw::chamfer(r, 10.0, alpha(mix(BG1, acc, 0.1), 0.95));
-                draw::text_t(g, F::UiBold, label, r.x + 14.0, r.y + 20.0, 11.0, 0.24, TEXT_DIM, Align::Left);
-                let v = draw::fit(g, F::Hero, val, 26.0, 0.0, tw - 24.0);
-                draw::text_t(g, F::Hero, &v, r.x + 14.0, r.y + 52.0, 26.0, 0.0, WHITE, Align::Left);
+                draw::poly(&super::shell::slant(r, 12.0), super::shell::PLATE);
+                draw_rectangle(r.x + 6.0, r.y + r.h + 3.0, r.w * 0.6, 3.0, alpha(acc, 0.8));
+                let label = draw::fit(g, F::UiBold, label, 11.0, 0.24, r.w - 20.0);
+                draw::text_t(g, F::UiBold, &label, r.x + 14.0, r.y + 20.0, 11.0, 0.24, TEXT_DIM, Align::Left);
+                let v = draw::fit(g, F::Light, val, 30.0, 0.0, tw - 24.0);
+                draw::text_t(g, F::Light, &v, r.x + 16.0, r.y + 52.0, 30.0, 0.0, WHITE, Align::Left);
             }
             y += 110.0;
             if let Some(fav) = song_title(&pl.favorite_song) {
-                draw::text_t(g, F::UiBold, "FAVORITE SONG", x, y, 13.0, 0.28, TEXT_DIM, Align::Left);
+                draw::text_t(g, F::UiBold, t!("menus.friends.favorite_song"), x, y, 13.0, 0.28, TEXT_DIM, Align::Left);
                 draw::text_t(g, F::UiBold, &fav, x + 170.0, y, 17.0, 0.0, TEXT, Align::Left);
                 y += 36.0;
             }
             // Recent clears + maps.
             let colw = (pr.w - 160.0) / 2.0;
-            ui::header(g, x, y, colw, "RECENT CLEARS", acc);
-            ui::header(g, x + colw + 40.0, y, colw, "MAPS", acc);
+            ui::header(g, x, y, colw, t!("menus.friends.recent_clears"), acc);
+            ui::header(g, x + colw + 40.0, y, colw, t!("menus.friends.maps"), acc);
             for (i, c) in pl.recent_clears.iter().take(5).enumerate() {
                 let t = song_title(c).unwrap_or_else(|| "?".into());
                 let score = c.get("score").and_then(|v| v.as_u64()).map(thousands).unwrap_or_default();
@@ -780,7 +795,7 @@ impl Friends {
                 draw::text_t(g, F::HeroB, &grade, x + colw - 10.0, y + 32.0 + i as f32 * 28.0, 16.0, 0.0, super::grade_color(&grade), Align::Right);
             }
             if pl.recent_clears.is_empty() {
-                draw::text_t(g, F::Ui, "no clears yet", x, y + 32.0, 16.0, 0.0, TEXT_DIM, Align::Left);
+                draw::text_t(g, F::Ui, t!("menus.friends.no_clears"), x, y + 32.0, 16.0, 0.0, TEXT_DIM, Align::Left);
             }
             for (i, m) in pl.maps.iter().take(5).enumerate() {
                 let t = song_title(m).unwrap_or_else(|| "?".into());
@@ -788,7 +803,7 @@ impl Friends {
                 draw::text_t(g, F::Ui, &t, x + colw + 40.0, y + 32.0 + i as f32 * 28.0, 16.0, 0.0, TEXT, Align::Left);
             }
             if pl.maps.is_empty() {
-                draw::text_t(g, F::Ui, "no published maps", x + colw + 40.0, y + 32.0, 16.0, 0.0, TEXT_DIM, Align::Left);
+                draw::text_t(g, F::Ui, t!("menus.friends.no_maps"), x + colw + 40.0, y + 32.0, 16.0, 0.0, TEXT_DIM, Align::Left);
             }
         }
         // Actions by relationship.
@@ -801,48 +816,48 @@ impl Friends {
         if !editing {
             match state {
                 "self" => {
-                    if ctx.ui.button(&ctx.gfx, "pf_edit", Rect::new(bx, by, 260.0, 60.0), "EDIT PROFILE", true) {
+                    if ctx.ui.button(&ctx.gfx, "pf_edit", Rect::new(bx, by, 300.0, 60.0), t!("menus.friends.edit_profile"), true) {
                         self.clicks.push(Click::EditOpen);
                     }
                     bx += 280.0;
                 }
                 "friends" => {
-                    if ctx.ui.button_ex(&ctx.gfx, "pf_remove", Rect::new(bx, by, 260.0, 60.0), "REMOVE FRIEND", false, !busy) {
+                    if ctx.ui.button_ex(&ctx.gfx, "pf_remove", Rect::new(bx, by, 300.0, 60.0), t!("menus.friends.remove"), false, !busy) {
                         self.clicks.push(Click::Remove(fid.clone()));
                     }
                     bx += 280.0;
                 }
                 "incoming" => {
-                    if ctx.ui.button_ex(&ctx.gfx, "pf_accept", Rect::new(bx, by, 220.0, 60.0), "ACCEPT", true, !busy) {
+                    if ctx.ui.button_ex(&ctx.gfx, "pf_accept", Rect::new(bx, by, 220.0, 60.0), t!("menus.select.drawer.accept"), true, !busy) {
                         self.clicks.push(Click::Accept(fid.clone()));
                     }
-                    if ctx.ui.button_ex(&ctx.gfx, "pf_decline", Rect::new(bx + 240.0, by, 200.0, 60.0), "DECLINE", false, !busy) {
+                    if ctx.ui.button_ex(&ctx.gfx, "pf_decline", Rect::new(bx + 240.0, by, 200.0, 60.0), t!("menus.select.drawer.hint_decline"), false, !busy) {
                         self.clicks.push(Click::Decline(fid.clone()));
                     }
                     bx += 460.0;
                 }
                 "outgoing" => {
-                    if ctx.ui.button_ex(&ctx.gfx, "pf_cancel_req", Rect::new(bx, by, 300.0, 60.0), "CANCEL REQUEST", false, !busy) {
+                    if ctx.ui.button_ex(&ctx.gfx, "pf_cancel_req", Rect::new(bx, by, 300.0, 60.0), t!("menus.friends.cancel_request"), false, !busy) {
                         self.clicks.push(Click::Cancel(fid.clone()));
                     }
                     bx += 320.0;
                 }
                 _ => {
-                    if ctx.ui.button_ex(&ctx.gfx, "pf_add", Rect::new(bx, by, 260.0, 60.0), "ADD FRIEND", true, !busy) {
+                    if ctx.ui.button_ex(&ctx.gfx, "pf_add", Rect::new(bx, by, 300.0, 60.0), t!("menus.friends.add_friend"), true, !busy) {
                         self.add_text = name.clone();
                         self.clicks.push(Click::Add);
                     }
                     bx += 280.0;
                 }
             }
-            if ctx.ui.button(&ctx.gfx, "pf_web", Rect::new(bx, by, 300.0, 60.0), "OPEN ON WEBSITE", false) {
+            if ctx.ui.button(&ctx.gfx, "pf_web", Rect::new(bx, by, 300.0, 60.0), t!("menus.friends.open_web"), false) {
                 self.clicks.push(Click::ProfileWeb(pl.username.clone()));
             }
-            if state != "self" && !super::report::is_me(ctx, &pl.username) && ctx.ui.chip(&ctx.gfx, "pf_report", Rect::new(bx + 320.0, by + 12.0, 120.0, 36.0), "REPORT", false, CORAL) {
+            if state != "self" && !super::report::is_me(ctx, &pl.username) && ctx.ui.chip(&ctx.gfx, "pf_report", Rect::new(bx + 320.0, by + 12.0, 120.0, 36.0), t!("menus.report"), false, CORAL) {
                 self.clicks.push(Click::Report(pl.username.clone()));
             }
         }
-        if ctx.ui.button(&ctx.gfx, "pf_close2", Rect::new(pr.x + pr.w - 230.0, by, 180.0, 60.0), "CLOSE", false) {
+        if ctx.ui.button(&ctx.gfx, "pf_close2", Rect::new(pr.x + pr.w - 230.0, by, 180.0, 60.0), t!("menus.close"), false) {
             self.clicks.push(Click::ProfileClose);
         }
     }
@@ -877,12 +892,12 @@ impl Friends {
             ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
         }
         if ctx.account.status != Status::Online {
-            if mui::top_bar(ctx, "FRIENDS", "PLAY TOGETHER ON TOKIGAME.COM") {
+            if mui::top_bar(ctx, t!("menus.title.friends"), t!("menus.friends.sub")) {
                 self.back = true;
             }
             let (head, sub) = match ctx.account.status {
-                Status::Offline => ("YOU'RE OFFLINE", "Friends live on tokigame.com. Toki keeps trying to reconnect."),
-                _ => ("NOT LOGGED IN", "Log in to add friends and see what they play."),
+                Status::Offline => (t!("menus.select.drawer.offline"), t!("menus.friends.offline_sub")),
+                _ => (t!("menus.select.drawer.logged_out"), t!("menus.friends.login_sub")),
             };
             let r = Rect::new(pad, 180.0, vw - 2.0 * pad, 320.0);
             mui::card(r);
@@ -892,10 +907,10 @@ impl Friends {
             }
             let br = Rect::new(r.x + 30.0, r.y + r.h - 120.0, r.w - 60.0, 96.0);
             if ctx.account.status == Status::Offline {
-                if mui::button(ctx, "m_retry", br, if ctx.account.checking() { "CHECKING…" } else { "RECONNECT" }, true) {
+                if mui::button(ctx, "m_retry", br, if ctx.account.checking() { t!("menus.checking") } else { t!("menus.reconnect") }, true) {
                     self.clicks.push(Click::Retry);
                 }
-            } else if mui::button(ctx, "m_login", br, "LOG IN", true) {
+            } else if mui::button(ctx, "m_login", br, t!("menus.log_in"), true) {
                 self.clicks.push(Click::Login);
             }
             ctx.ui.mouse = real;
@@ -922,12 +937,12 @@ impl Friends {
 
         // Header: back + title, the switch (upright), your code, add a friend.
         mui::mask(ctx, Rect::new(0.0, 0.0, vw, top - 6.0));
-        if mui::top_bar(ctx, "FRIENDS", "PLAY TOGETHER ON TOKIGAME.COM") && self.profile.is_none() {
+        if mui::top_bar(ctx, t!("menus.title.friends"), t!("menus.friends.sub")) && self.profile.is_none() {
             self.back = true;
         }
         let mut y = 132.0;
         if port {
-            if let Some(i) = mui::segmented(ctx, "m_ftab", Rect::new(pad, y, vw - 2.0 * pad, 70.0), &["FRIENDS", "ACTIVITY"], self.m_tab) {
+            if let Some(i) = mui::segmented(ctx, "m_ftab", Rect::new(pad, y, vw - 2.0 * pad, 70.0), &[t!("menus.title.friends"), t!("menus.friends.activity")], self.m_tab) {
                 self.m_tab = i;
                 self.m_scroll = Default::default();
             }
@@ -936,9 +951,9 @@ impl Friends {
         let w = vw - 2.0 * pad;
         let code = ctx.account.user.as_ref().and_then(|u| u.friend_code.clone()).unwrap_or_default();
         if !code.is_empty() {
-            draw::text_t(&ctx.gfx, F::UiBold, "YOUR CODE", pad + 4.0, y + 30.0, 18.0, 0.28, TEXT_DIM, Align::Left);
+            draw::text_t(&ctx.gfx, F::UiBold, t!("menus.friends.your_code"), pad + 4.0, y + 30.0, 18.0, 0.28, TEXT_DIM, Align::Left);
             draw::text_t(&ctx.gfx, F::Mono, &code, pad + 150.0, y + 30.0, 34.0, 0.1, WHITE, Align::Left);
-            let label = if self.copied > 0.0 { "COPIED" } else { "COPY" };
+            let label = if self.copied > 0.0 { t!("menus.friends.copied") } else { t!("menus.friends.copy") };
             if mui::button(ctx, "m_copy", Rect::new(pad + w - 180.0, y, 180.0, 64.0), label, false) {
                 self.clicks.push(Click::CopyCode);
             }
@@ -946,8 +961,8 @@ impl Friends {
         y += 84.0;
         let busy = ctx.online.social.adding();
         let fr = Rect::new(pad, y, w - 200.0, 86.0);
-        ctx.ui.text_field_ex(&ctx.gfx, ADD_KEY, fr, "", &mut self.add_text, &FieldOpts { max_chars: 40, placeholder: "name or ABCD-1234", enabled: !busy, ..FieldOpts::default() });
-        if mui::button(ctx, "m_add", Rect::new(pad + w - 184.0, y, 184.0, 86.0), if busy { "…" } else { "ADD" }, true) && !busy {
+        ctx.ui.text_field_ex(&ctx.gfx, ADD_KEY, fr, "", &mut self.add_text, &FieldOpts { max_chars: 40, placeholder: t!("menus.friends.add_placeholder_phone"), enabled: !busy, ..FieldOpts::default() });
+        if mui::button(ctx, "m_add", Rect::new(pad + w - 184.0, y, 184.0, 86.0), if busy { "…" } else { t!("menus.select.drawer.add") }, true) && !busy {
             self.clicks.push(Click::Add);
         }
         if ctx.ui.focus == ui::id(ADD_KEY) && ctx.ui.pressed && !fr.contains(ctx.ui.mouse) {
@@ -974,7 +989,7 @@ impl Friends {
         // Matches for what's typed in ADD.
         let results = self.search.clone();
         if !results.is_empty() && !looks_like_code(&self.add_text) {
-            mui::caption(ctx, "PLAYERS", x + 4.0, y + 16.0);
+            mui::caption(ctx, t!("menus.friends.players"), x + 4.0, y + 16.0);
             y += 36.0;
             for p in &results {
                 let r = Rect::new(x, y, w, 96.0);
@@ -994,13 +1009,13 @@ impl Friends {
         let Some(data) = ctx.online.social.friends.clone() else {
             let m = match &ctx.online.social.friends_err {
                 Some(e) => e.message().to_uppercase(),
-                None => "LOADING FRIENDS…".into(),
+                None => t!("menus.friends.loading_friends").into(),
             };
             mui::label(ctx, F::UiBold, &m, x + 4.0, y + 30.0, 20.0, w, TEXT_DIM, Align::Left);
             return y + 60.0;
         };
         if !data.incoming.is_empty() || !data.outgoing.is_empty() {
-            mui::caption(ctx, "REQUESTS", x + 4.0, y + 16.0);
+            mui::caption(ctx, t!("menus.select.drawer.requests"), x + 4.0, y + 16.0);
             y += 36.0;
             for r in &data.incoming {
                 let rr = Rect::new(x, y, w, 120.0);
@@ -1009,11 +1024,11 @@ impl Friends {
                     mui::card(rr);
                     avatar(&ctx.gfx, tex.as_ref(), &r.from.username, rr.x + 16.0, rr.y + 16.0, 64.0, acc);
                     mui::label(ctx, F::Hero, &r.from.username, rr.x + 100.0, rr.y + 40.0, 30.0, w - 360.0, WHITE, Align::Left);
-                    draw::text_t(&ctx.gfx, F::Ui, "wants to be friends", rr.x + 100.0, rr.y + 82.0, 19.0, 0.0, TEXT_DIM, Align::Left);
-                    if mui::button(ctx, &format!("m_acc{}", r.id), Rect::new(rr.x + w - 250.0, rr.y + 22.0, 120.0, 76.0), "YES", true) {
+                    draw::text_t(&ctx.gfx, F::Ui, t!("menus.select.drawer.wants_friends"), rr.x + 100.0, rr.y + 82.0, 19.0, 0.0, TEXT_DIM, Align::Left);
+                    if mui::button(ctx, &format!("m_acc{}", r.id), Rect::new(rr.x + w - 250.0, rr.y + 22.0, 120.0, 76.0), t!("menus.friends.yes"), true) {
                         self.clicks.push(Click::Accept(r.id.clone()));
                     }
-                    if mui::button(ctx, &format!("m_dec{}", r.id), Rect::new(rr.x + w - 120.0, rr.y + 22.0, 104.0, 76.0), "NO", false) {
+                    if mui::button(ctx, &format!("m_dec{}", r.id), Rect::new(rr.x + w - 120.0, rr.y + 22.0, 104.0, 76.0), t!("menus.friends.no"), false) {
                         self.clicks.push(Click::Decline(r.id.clone()));
                     }
                 }
@@ -1026,8 +1041,8 @@ impl Friends {
                     mui::card(rr);
                     avatar(&ctx.gfx, tex.as_ref(), &r.to.username, rr.x + 16.0, rr.y + 18.0, 64.0, acc);
                     mui::label(ctx, F::Hero, &r.to.username, rr.x + 100.0, rr.y + 36.0, 28.0, w - 300.0, TEXT, Align::Left);
-                    draw::text_t(&ctx.gfx, F::Ui, "request sent", rr.x + 100.0, rr.y + 72.0, 19.0, 0.0, TEXT_DIM, Align::Left);
-                    if mui::button(ctx, &format!("m_can{}", r.id), Rect::new(rr.x + w - 170.0, rr.y + 18.0, 154.0, 64.0), "CANCEL", false) {
+                    draw::text_t(&ctx.gfx, F::Ui, t!("menus.select.drawer.request_sent"), rr.x + 100.0, rr.y + 72.0, 19.0, 0.0, TEXT_DIM, Align::Left);
+                    if mui::button(ctx, &format!("m_can{}", r.id), Rect::new(rr.x + w - 170.0, rr.y + 18.0, 154.0, 64.0), t!("menus.cancel"), false) {
                         self.clicks.push(Click::Cancel(r.id.clone()));
                     }
                 }
@@ -1035,10 +1050,10 @@ impl Friends {
             }
             y += 12.0;
         }
-        mui::caption(ctx, &format!("FRIENDS  {}", data.friends.len()), x + 4.0, y + 16.0);
+        mui::caption(ctx, &format!("{}  {}", t!("menus.title.friends"), data.friends.len()), x + 4.0, y + 16.0);
         y += 36.0;
         if data.friends.is_empty() {
-            for l in ui::wrap_text(&ctx.gfx, F::Ui, "No friends yet. Share your code or add someone by name.", 22.0, 0.02, w) {
+            for l in ui::wrap_text(&ctx.gfx, F::Ui, t!("menus.friends.none"), 22.0, 0.02, w) {
                 draw::text_t(&ctx.gfx, F::Ui, &l, x + 4.0, y + 20.0, 22.0, 0.02, TEXT_DIM, Align::Left);
                 y += 32.0;
             }
@@ -1055,8 +1070,8 @@ impl Friends {
                 avatar(&ctx.gfx, tex.as_ref(), &f.username, r.x + 16.0, r.y + 16.0, 80.0, acc);
                 mui::label(ctx, F::Hero, &f.username, r.x + 116.0, r.y + 40.0, 32.0, w - 140.0, WHITE, Align::Left);
                 let last = match &f.last_played {
-                    Some(l) => format!("played {} · {} · {}", l.song.title, thousands(l.score), ago(&l.at, now_unix())),
-                    None => "hasn't played yet".into(),
+                    Some(l) => format!("{} · {} · {}", t!("menus.select.drawer.played", song = l.song.title), thousands(l.score), ago(&l.at, now_unix())),
+                    None => t!("menus.friends.not_played").into(),
                 };
                 mui::label(ctx, F::Ui, &last, r.x + 116.0, r.y + 80.0, 19.0, w - 140.0, TEXT_DIM, Align::Left);
             }
@@ -1069,18 +1084,18 @@ impl Friends {
     fn draw_mobile_feed(&mut self, ctx: &mut Ctx, x: f32, w: f32, mut y: f32, top: f32) -> f32 {
         use super::mui;
         let acc = ctx.stage.accent;
-        mui::caption(ctx, "WHAT YOUR FRIENDS PLAYED", x + 4.0, y + 16.0);
+        mui::caption(ctx, t!("menus.friends.feed_head"), x + 4.0, y + 16.0);
         y += 36.0;
         let Some(feed) = ctx.online.social.feed.clone() else {
             let m = match &ctx.online.social.feed_err {
                 Some(e) => e.message().to_uppercase(),
-                None => "LOADING…".into(),
+                None => t!("menus.friends.loading_caps").into(),
             };
             mui::label(ctx, F::UiBold, &m, x + 4.0, y + 30.0, 20.0, w, TEXT_DIM, Align::Left);
             return y + 60.0;
         };
         if feed.is_empty() {
-            for l in ui::wrap_text(&ctx.gfx, F::Ui, "Nothing yet. Scores your friends set show up here.", 22.0, 0.02, w) {
+            for l in ui::wrap_text(&ctx.gfx, F::Ui, t!("menus.select.drawer.feed_empty"), 22.0, 0.02, w) {
                 draw::text_t(&ctx.gfx, F::Ui, &l, x + 4.0, y + 20.0, 22.0, 0.02, TEXT_DIM, Align::Left);
                 y += 32.0;
             }
@@ -1100,7 +1115,7 @@ impl Friends {
                 mui::label(ctx, F::UiSemi, &it.song.title, r.x + 116.0, r.y + 72.0, 21.0, w - 220.0, TEXT, Align::Left);
                 let mut sub = format!("{} · {}", it.difficulty.to_uppercase(), ago(&it.created_at, now_unix()));
                 if it.full_combo {
-                    sub += " · FULL COMBO";
+                    sub += &format!(" · {}", t!("menus.full_combo"));
                 }
                 mui::label(ctx, F::Ui, &sub, r.x + 116.0, r.y + 102.0, 17.0, w - 220.0, TEXT_DIM, Align::Left);
                 draw::grade(&ctx.gfx, &it.grade, vec2(r.x + w - 60.0, r.center().y), 36.0, 1.0);
@@ -1131,14 +1146,14 @@ impl Friends {
         let st = state.as_ref().map(|s| s.state.clone()).unwrap_or_default();
         let fid = state.as_ref().and_then(|s| s.friendship_id.clone()).unwrap_or_default();
         let sub = match st.as_str() {
-            "self" => "THAT'S YOU",
-            "friends" => "FRIENDS",
+            "self" => t!("menus.friends.thats_you"),
+            "friends" => t!("menus.title.friends"),
             _ => "",
         };
         draw::text_t(&ctx.gfx, F::UiBold, sub, x + 138.0, y + 88.0, 18.0, 0.28, acc, Align::Left);
         y += 140.0;
         match &data {
-            None => mui::label(ctx, F::UiBold, "LOADING…", x, y + 20.0, 20.0, w - 60.0, TEXT_DIM, Align::Left),
+            None => mui::label(ctx, F::UiBold, t!("menus.friends.loading_caps"), x, y + 20.0, 20.0, w - 60.0, TEXT_DIM, Align::Left),
             Some(Err(e)) => mui::label(ctx, F::UiBold, &e.message().to_uppercase(), x, y + 20.0, 20.0, w - 60.0, CORAL, Align::Left),
             Some(Ok(d)) => {
                 if let Some(bio) = d.player.bio.as_ref().filter(|b| !b.is_empty()) {
@@ -1151,16 +1166,16 @@ impl Friends {
         }
         let bw = w - 60.0;
         let mut by = r.y + r.h - 30.0 - 96.0;
-        if mui::button(ctx, "m_pclose", Rect::new(x, by, bw, 96.0), "CLOSE", true) {
+        if mui::button(ctx, "m_pclose", Rect::new(x, by, bw, 96.0), t!("menus.close"), true) {
             self.clicks.push(Click::ProfileClose);
         }
         by -= 108.0;
-        if mui::button(ctx, "m_pweb", Rect::new(x, by, bw, 92.0), "OPEN ON TOKIGAME.COM", false) {
+        if mui::button(ctx, "m_pweb", Rect::new(x, by, bw, 92.0), t!("menus.friends.open_web_phone"), false) {
             self.clicks.push(Click::ProfileWeb(name.clone()));
         }
         if st == "friends" && !fid.is_empty() {
             by -= 104.0;
-            if mui::button_col(ctx, "m_premove", Rect::new(x, by, bw, 88.0), "REMOVE FRIEND", false, CORAL) {
+            if mui::button_col(ctx, "m_premove", Rect::new(x, by, bw, 88.0), t!("menus.friends.remove"), false, CORAL) {
                 self.clicks.push(Click::Remove(fid));
             }
         }

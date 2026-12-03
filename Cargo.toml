@@ -1,9 +1,9 @@
 [package]
 name = "toki"
-version = "0.3.8"
+version = "0.4.6"
 edition = "2021"
 authors = ["Liliya (klokwark.com)"]
-description = "Toki - a one-paddle rhythm game"
+description = "Euphonia - a one-paddle rhythm game"
 homepage = "https://klokwark.com"
 publish = false
 
@@ -42,12 +42,22 @@ sha2 = "0.10"
 gilrs = "0.11"
 # Run ids for score uploads (OS randomness; already built for the TLS stack).
 getrandom = "0.3"
+# The system language on first start (src/i18n.rs).
+sys-locale = "0.3"
+# Which characters each font has, for per-character fallback fonts (src/gfx/draw.rs; already
+# built for the font rasterizer).
+ttf-parser = "0.25"
 # Level packages (.toki): one encrypted file per level, playable offline (docs/LEVEL_FORMAT.md).
 toki-level = { path = "crates/toki-level" }
+# Level scripts (docs/SCRIPTS.md): Rust compiled to WebAssembly, run in a sandbox (wasmi is a
+# pure-Rust interpreter: every platform, no JIT), only when signed with both Toki keys
+# (Ed25519, checked with ring; already built for the TLS stack).
+wasmi = { version = "0.40", default-features = false, features = ["std"] }
+ring = "0.17"
+base64 = "0.23"
 
 # Session token storage: macOS Keychain / Windows Credential Manager (falls back to a 0600 file).
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
-keyring = { version = "3", features = ["apple-native", "windows-native"] }
 
 # Desktop only: native file dialogs, background videos (OpenH264, C++ built from source; MP4
 # demuxing is in src/video.rs), the OS certificate store for HTTPS.
@@ -66,11 +76,17 @@ discord-rich-presence = "1.1"
 [target.'cfg(target_os = "android")'.dependencies]
 ndk-context = "0.1"
 
+[dev-dependencies]
+# Script tests write their little modules as text.
+wat = "1"
+
 [build-dependencies]
 # Windows: icon + version info in Toki.exe (no-op for other targets).
 embed-resource = "3"
 # Level keys from TOKI_LEVEL_KEYS are decoded at build time (build.rs).
 base64 = "0.23"
+# The bundled Whisper model is checked against its SHA-256 after the build downloads it.
+sha2 = "0.10"
 
 [profile.dev]
 opt-level = 1
@@ -84,9 +100,10 @@ opt-level = 3
 lto = "thin"
 debug = false
 
-# Fully optimized, stripped build used for distributable releases.
+# Stripped build used for distributable releases. Thin LTO with parallel codegen: CI builds
+# in a fraction of the time of fat LTO / one codegen unit, for a few percent of speed.
 [profile.dist]
 inherits = "release"
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+codegen-units = 16
 strip = true

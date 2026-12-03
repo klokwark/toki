@@ -1,6 +1,10 @@
 //! Publishing a Song Builder song as a player map: POST /api/game/songs (or PUT .../<id> to
-//! update) as multipart/form-data, one file part per bundle file. The bundle is checked here
-//! first with the server's rules, so most mistakes show up before any upload.
+//! update) as multipart/form-data. The song goes up as one encrypted `.toki` level package
+//! (sealed with the level key the game ships, so every copy of Toki can open it) plus its
+//! public song.json (genre, moods, credit, source, rightsConfirmed) and the cover for the
+//! website. A build without a level key sends the plain bundle instead, one part per file (the
+//! server takes both). The bundle is checked here first with the server's rules, so most
+//! mistakes show up before any upload.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -71,29 +75,29 @@ fn normalize_tags(meta: &mut serde_json::Value) {
 }
 
 pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
-    let song_json = std::fs::read_to_string(dir.join("song.json")).map_err(|_| "song.json is missing".to_string())?;
-    let mut meta: serde_json::Value = serde_json::from_str(&song_json).map_err(|e| format!("song.json is broken: {e}"))?;
+    let song_json = std::fs::read_to_string(dir.join("song.json")).map_err(|_| t!("core.api.code.song_json_required").to_string())?;
+    let mut meta: serde_json::Value = serde_json::from_str(&song_json).map_err(|e| t!("core.publish.song_json_broken", error = e))?;
     let has = |k: &str| meta.get(k).and_then(|v| v.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false);
     if !has("title") || !has("artist") {
-        return Err("song.json needs a title and an artist".into());
+        return Err(t!("core.api.code.song_json_needs_title_and_artist").into());
     }
     let audio_file = meta.get("audio").and_then(|a| a.as_str()).unwrap_or("").to_string();
     // Only a file that really is in the song folder: a plain name (no "..", no other folder,
     // no absolute path) and not a link to somewhere else.
     if !audio_file.is_empty() && !crate::song::safe_name(&audio_file) {
-        return Err("the audio file has to be in the song's folder".into());
+        return Err(t!("core.publish.audio_outside").into());
     }
     let audio_path = dir.join(&audio_file);
     let aext = ext(&audio_file);
     if audio_file.is_empty() || !regular_file(&audio_path) {
-        return Err("the song's audio file is missing".into());
+        return Err(t!("core.publish.audio_missing").into());
     }
     if !AUDIO_EXTS.contains(&aext.as_str()) {
-        return Err(format!("audio must be mp3, wav, ogg or flac (this is .{aext})"));
+        return Err(t!("core.publish.audio_format", ext = aext));
     }
     let audio_size = std::fs::metadata(&audio_path).map(|m| m.len()).unwrap_or(0);
     if audio_size > MAX_AUDIO {
-        return Err(format!("the audio file is {} (50 MB max) — try an mp3", mb(audio_size)));
+        return Err(t!("core.publish.audio_large", size = mb(audio_size)));
     }
     let audio_name = format!("audio.{aext}");
     meta["audio"] = serde_json::Value::String(audio_name.clone());
@@ -136,12 +140,12 @@ pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
             _ => MAX_JSON,
         };
         if size > limit {
-            return Err(format!("{n} is {} (max {})", mb(size), mb(limit)));
+            return Err(t!("core.publish.file_large", file = &n, size = mb(size), max = mb(limit)));
         }
         if e == "json" {
             let txt = std::fs::read_to_string(&p).map_err(|e| format!("{n}: {e}"))?;
             if serde_json::from_str::<serde_json::Value>(&txt).is_err() {
-                return Err(format!("{n} is not valid JSON"));
+                return Err(t!("core.publish.bad_json", file = &n));
             }
         }
         // Bundle names are lower-case (CHARTS / cover.* / video.mp4 checks above).
@@ -149,11 +153,11 @@ pub fn collect(dir: &Path) -> Result<Vec<Part>, String> {
         parts.push(Part { name: bundle, source: Source::File(p, size) });
     }
     if !parts.iter().any(|p| CHARTS.contains(&p.name.as_str())) {
-        return Err("the song needs at least one chart (easy / normal / hard / expert)".into());
+        return Err(t!("core.publish.no_chart").into());
     }
     let total: u64 = parts.iter().map(|p| p.size()).sum();
     if total > MAX_TOTAL {
-        return Err(format!("the song is {} (95 MB max) — drop the video or use an mp3", mb(total)));
+        return Err(t!("core.publish.too_large", size = mb(total)));
     }
     Ok(parts)
 }
@@ -180,6 +184,7 @@ fn content_type(name: &str) -> &'static str {
         "jpg" | "jpeg" => "image/jpeg",
         "webp" => "image/webp",
         "mp4" => "video/mp4",
+        "toki" => "application/octet-stream",
         "lrc" | "txt" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
@@ -234,15 +239,111 @@ impl PublishError {
     }
 }
 
+/// A level id from a folder or online id: lowercase letters, digits, `-` `_` `.`.
+fn level_id(s: &str) -> String {
+    let mut id: String = s.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '-' }).collect();
+    id.truncate(100);
+    let id = id.trim_matches(|c| c == '-' || c == '.').to_string();
+    if toki_level::valid_id(&id) {
+        id
+    } else {
+        "song".into()
+    }
+}
+
+/// The song as a sealed `.toki` (written to `out`) with `key`: every file the game reads goes
+/// in (ULTRA, the menu loop, show, lyrics, cover ...), and the header's public info (title,
+/// artist, bpm, duration; the difficulties fill in by themselves) comes from the song.
+pub fn pack(dir: &Path, id: &str, key: &toki_level::LevelKey, out: &Path) -> Result<toki_level::Header, String> {
+    let e = crate::song::SongEntry::load(dir).ok_or_else(|| t!("core.api.code.song_json_required").to_string())?;
+    if e.meta.title.trim().is_empty() || e.meta.artist.trim().is_empty() {
+        return Err(t!("ui.api.package_needs_title_and_artist").into());
+    }
+    let mut b = toki_level::Builder::new(id, "toki song builder").map_err(|e| e.to_string())?;
+    b.info(toki_level::Info { title: e.meta.title.clone(), artist: e.meta.artist.clone(), duration: e.meta.duration, bpm: e.meta.bpm, hue: e.meta.hue, difficulties: Vec::new(), ..Default::default() });
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    names.sort();
+    let mut charts = 0;
+    for n in names {
+        if toki_level::packable(&n, &e.meta.audio).is_err() || !toki_level::valid_name(&n) {
+            continue;
+        }
+        if ["easy.json", "normal.json", "hard.json", "expert.json"].contains(&n.as_str()) {
+            charts += 1;
+        }
+        let bytes = std::fs::read(dir.join(&n)).map_err(|e| format!("{n}: {e}"))?;
+        b.add(&n, bytes).map_err(|e| format!("{n}: {e}"))?;
+    }
+    if charts == 0 {
+        return Err(t!("core.publish.no_chart").into());
+    }
+    let created = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    b.write(out, key, created).map_err(|e| e.to_string())
+}
+
+/// The upload as a package: the `.toki` (one file part), the public song.json and the cover.
+/// None when this build has no level key to seal it with.
+fn package_parts(dir: &Path, id: Option<&str>, bundle: &[Part]) -> Result<Option<(Vec<Part>, PathBuf)>, String> {
+    let Some(key) = crate::level::keyring().0.first() else {
+        return Ok(None);
+    };
+    let lid = level_id(id.unwrap_or_else(|| dir.file_name().and_then(|n| n.to_str()).unwrap_or("song")));
+    let out = std::env::temp_dir().join(format!("toki-publish-{}-{lid}.toki", std::process::id()));
+    pack(dir, &lid, key, &out)?;
+    let size = std::fs::metadata(&out).map(|m| m.len()).map_err(|e| e.to_string())?;
+    // Public info only: everything else is in the package.
+    let full: serde_json::Value = bundle.iter().find(|p| p.name == "song.json").and_then(|p| match &p.source {
+        Source::Bytes(b) => serde_json::from_slice(b).ok(),
+        Source::File(..) => None,
+    }).unwrap_or_default();
+    let mut public = serde_json::Map::new();
+    for k in ["genre", "moods", "credit", "source", "rightsConfirmed"] {
+        if let Some(v) = full.get(k) {
+            public.insert(k.into(), v.clone());
+        }
+    }
+    let mut parts = vec![
+        Part { name: format!("{lid}.toki"), source: Source::File(out.clone(), size) },
+        Part { name: "song.json".into(), source: Source::Bytes(serde_json::to_vec_pretty(&serde_json::Value::Object(public)).unwrap_or_default()) },
+    ];
+    // The website's cover (the one inside the package stays encrypted).
+    if let Some(c) = bundle.iter().find(|p| p.name.starts_with("cover.")) {
+        parts.push(c.clone());
+    }
+    let total: u64 = parts.iter().map(|p| p.size()).sum();
+    if total > MAX_TOTAL {
+        let _ = std::fs::remove_file(&out);
+        return Err(t!("core.publish.too_large", size = mb(total)));
+    }
+    Ok(Some((parts, out)))
+}
+
 /// Upload the song in `dir` (update `id` if it was published before). `progress` gets
 /// (bytes sent, total bytes).
 pub fn publish(dir: &Path, id: Option<&str>, token: &Token, sent: Arc<AtomicU64>, total: Arc<AtomicU64>) -> Result<RemoteSong, PublishError> {
-    let parts = collect(dir).map_err(PublishError::Local)?;
-    if !rights_confirmed(&parts) {
-        return Err(PublishError::Local("confirm you're allowed to share this music first".into()));
+    let bundle = collect(dir).map_err(PublishError::Local)?;
+    if !rights_confirmed(&bundle) {
+        return Err(PublishError::Local(t!("core.publish.rights").into()));
     }
+    let (parts, temp) = match package_parts(dir, id, &bundle).map_err(PublishError::Local)? {
+        Some((p, t)) => (p, Some(t)),
+        None => (bundle, None),
+    };
+    let r = upload(dir, id, token, &parts, sent, total);
+    if let Some(t) = temp {
+        let _ = std::fs::remove_file(t);
+    }
+    r
+}
+
+fn upload(dir: &Path, id: Option<&str>, token: &Token, parts: &[Part], sent: Arc<AtomicU64>, total: Arc<AtomicU64>) -> Result<RemoteSong, PublishError> {
     let boundary = format!("----TokiBoundary{:016x}", crate::util::hash_str(&format!("{:?}{}", std::time::SystemTime::now(), dir.display())));
-    let body = multipart(&parts, &boundary).map_err(PublishError::Local)?;
+    let body = multipart(parts, &boundary).map_err(PublishError::Local)?;
     total.store(body.len() as u64, Ordering::Relaxed);
     let len = body.len();
     let reader = Counted { data: std::io::Cursor::new(body), sent };
@@ -291,6 +392,60 @@ pub fn forget_id(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn level_ids() {
+        assert_eq!(super::level_id("My Song (Remix)"), "my-song--remix");
+        assert_eq!(super::level_id("abc_123.v2"), "abc_123.v2");
+        assert_eq!(super::level_id("ÄÖÜ"), "song");
+    }
+
+    #[test]
+    fn packs_everything_and_fills_the_header() {
+        let d = std::env::temp_dir().join(format!("toki-pack-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("song.json"), r#"{"title":"T","artist":"A","audio":"audio.mp3","bpm":128,"offset":0.1,"duration":93.5,"genre":"House","rightsConfirmed":true}"#).unwrap();
+        std::fs::write(d.join("audio.mp3"), [1u8; 64]).unwrap();
+        std::fs::write(d.join("hard.json"), r#"{"difficulty":"hard","notes":[]}"#).unwrap();
+        std::fs::write(d.join("ultra.json"), r#"{"difficulty":"ultra","notes":[]}"#).unwrap();
+        std::fs::write(d.join("cover.png"), [0x89u8, b'P', b'N', b'G']).unwrap();
+        std::fs::write(d.join("notes.txt"), "not for the game").unwrap();
+        let key = toki_level::LevelKey::new("k1", [7u8; 32]).unwrap();
+        let out = d.with_extension("toki");
+        let h = super::pack(&d, "t-a", &key, &out).unwrap();
+        assert_eq!(h.id, "t-a");
+        assert_eq!((h.info.title.as_str(), h.info.artist.as_str(), h.info.bpm, h.info.duration), ("T", "A", 128.0, 93.5));
+        assert_eq!(h.info.difficulties, vec!["hard", "ultra"]);
+        assert!(h.has("ultra.json") && h.has("cover.png") && h.has("audio.mp3") && !h.has("notes.txt"));
+        assert_eq!(h.key.kid, "k1");
+        assert_eq!(h.package.len(), 32);
+        let p = toki_level::Package::open(&out).unwrap();
+        assert_eq!(p.header.package, h.package);
+        let _ = std::fs::remove_file(&out);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn download_package_field() {
+        let a: super::super::types::DownloadInfo = serde_json::from_str(r#"{"base":"/x/","files":[],"package":null}"#).unwrap();
+        assert_eq!(a.package, None);
+        let b: super::super::types::DownloadInfo = serde_json::from_str(r#"{"base":"/x/","files":[{"name":"s.0a1b2c3d.toki","size":9}],"package":"s.0a1b2c3d.toki"}"#).unwrap();
+        assert_eq!(b.package.as_deref(), Some("s.0a1b2c3d.toki"));
+        let c: super::super::types::DownloadInfo = serde_json::from_str(r#"{"base":"/x/","files":[]}"#).unwrap();
+        assert_eq!(c.package, None);
+    }
+
+    #[test]
+    fn package_upload_parts() {
+        let parts = vec![
+            super::Part { name: "t-a.toki".into(), source: super::Source::Bytes(vec![1, 2, 3]) },
+            super::Part { name: "song.json".into(), source: super::Source::Bytes(br#"{"genre":"House","rightsConfirmed":true}"#.to_vec()) },
+        ];
+        assert!(super::rights_confirmed(&parts));
+        let body = String::from_utf8_lossy(&super::multipart(&parts, "B").unwrap()).to_string();
+        assert!(body.contains("filename=\"t-a.toki\"\r\nContent-Type: application/octet-stream"));
+        assert_eq!(body.matches("filename=").count(), 2);
+    }
 
     #[test]
     fn tags_are_normalized() {

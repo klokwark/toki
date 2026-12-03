@@ -19,7 +19,13 @@ use macroquad::prelude::*;
 // Keyboard *and* controller (see input.rs).
 use crate::input::is_key_pressed;
 
-const TABS: [&str; 3] = ["SONG", "RANKINGS", "FRIENDS"];
+fn tab_name(i: usize) -> &'static str {
+    match i {
+        0 => t!("menus.select.drawer.tab_song"),
+        1 => t!("menus.select.drawer.tab_rankings"),
+        _ => t!("menus.select.drawer.tab_friends"),
+    }
+}
 
 // Open / closed and the tab are remembered while the game runs (it always starts collapsed).
 static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -135,17 +141,17 @@ impl Drawer {
 
     pub fn hints(&self) -> Vec<(&'static str, &'static str)> {
         let pad = crate::prompts::active();
-        let mut v = vec![("TAB", "CLOSE"), (if pad { "Q E" } else { "← →" }, "SECTION"), ("↑ ↓", "PICK")];
+        let mut v = vec![("TAB", t!("menus.close")), (if pad { "Q E" } else { "← →" }, t!("menus.select.drawer.hint_section")), ("↑ ↓", t!("menus.select.hint_pick"))];
         match self.tab {
             0 | 1 => {
-                v.push((if pad { "F" } else { "SPACE" }, "GLOBAL / FRIENDS"));
+                v.push((if pad { "F" } else { "SPACE" }, t!("menus.select.drawer.hint_scope")));
                 if let (0, Some(l)) = (self.tab, self.report_label) {
                     v.push((if pad { "P" } else { "R" }, l));
                 }
             }
             _ => {
-                v.push(("ENTER", "OPEN / ACCEPT"));
-                v.push((if pad { "P" } else { "DEL" }, "DECLINE"));
+                v.push(("ENTER", t!("menus.select.drawer.hint_open_accept")));
+                v.push((if pad { "P" } else { "DEL" }, t!("menus.select.drawer.hint_decline")));
             }
         }
         v
@@ -268,7 +274,7 @@ impl Drawer {
                 DAct::Add => {
                     let target = self.add_text.trim().to_string();
                     if target.chars().count() < 2 {
-                        ctx.online.toast("Type a player name or a friend code (ABCD-1234)", false);
+                        ctx.online.toast(t!("menus.select.drawer.toast_add_hint"), false);
                     } else {
                         ctx.online.social.add(&target, token.as_ref());
                     }
@@ -296,8 +302,7 @@ impl Drawer {
         }
         let online = ctx.account.status == Status::Online;
         // SONG board follows the selection (300 ms debounce).
-        // ULTRA has no online board (yet).
-        let want = song.filter(|(_, d)| *d < 4).map(|(id, d)| BoardKey { song: id, diff: diff_key(Difficulty::from_index(d)).to_string(), friends: self.song_friends });
+        let want = song.map(|(id, d)| BoardKey { song: id, diff: diff_key(Difficulty::from_index(d)).to_string(), friends: self.song_friends });
         if want != self.board_key {
             self.board_key = want;
             self.board_t = 0.0;
@@ -344,14 +349,16 @@ impl Drawer {
         let p = self.panel(&ctx.gfx);
         {
 
-            draw::chamfer(Rect::new(p.x - 8.0, p.y + 10.0, p.w + 20.0, p.h), 22.0, alpha(BLACK, 0.35 * k));
-            draw::chamfer(Rect::new(p.x, p.y, p.w + 30.0, p.h), 22.0, alpha(hex(0x0b0819), 0.97));
-            draw::chamfer_line(Rect::new(p.x, p.y, p.w + 30.0, p.h), 22.0, 1.5, alpha(acc, 0.7));
+            // 0.4.1: a flat near-black panel with a solid line in the song's colour.
+            draw_rectangle(p.x - 10.0, p.y + 12.0, p.w + 40.0, p.h, alpha(BLACK, 0.35 * k));
+            draw_rectangle(p.x, p.y, p.w + 30.0, p.h, alpha(Color::new(0.06, 0.055, 0.09, 1.0), 0.97));
+            draw_rectangle(p.x, p.y, 3.0, p.h, alpha(acc, 0.9));
             draw::hatch(Rect::new(p.x + 20.0, p.y + 20.0, p.w - 40.0, 70.0), 10.0, 1.0, alpha(WHITE, 0.03));
         }
         // Tabs.
         let tw = (p.w - 56.0) / 3.0;
-        for (i, label) in TABS.iter().enumerate() {
+        for i in 0..3 {
+            let label = tab_name(i);
             let r = Rect::new(p.x + 24.0 + i as f32 * tw, p.y + 22.0, tw - 8.0, 44.0);
             let over = r.contains(ctx.ui.mouse);
             if over {
@@ -368,11 +375,12 @@ impl Drawer {
                 draw::skew_line(r, 10.0, 1.2, alpha(mix(LINE, acc, if over { 0.9 } else { 0.35 }), 1.0));
             }
             let ink = if i == self.tab { WHITE } else { TEXT_DIM };
-            let lw = draw::measure(g, F::Hero, label, 20.0, 0.02);
+            let ts = (16.0 * (r.w - 46.0) / draw::measure(g, F::UiBold, label, 16.0, 0.14)).min(16.0);
+            let lw = draw::measure(g, F::UiBold, label, ts, 0.14);
             let icon = [crate::icons::Icon::Board, crate::icons::Icon::Trophy, crate::icons::Icon::Friends][i];
             let x0 = r.x + (r.w - lw - 30.0) / 2.0 + 4.0;
             crate::icons::draw(icon, vec2(x0 + 10.0, r.y + r.h / 2.0), 22.0, ink);
-            draw::text_t(g, F::Hero, label, x0 + 28.0, r.y + r.h / 2.0, 20.0, 0.02, ink, Align::Left);
+            draw::text_t(g, F::UiBold, label, x0 + 28.0, r.y + r.h / 2.0, ts, 0.14, ink, Align::Left);
             // Pending requests on the FRIENDS tab.
             let n = ctx.online.social.incoming_count();
             if i == 2 && n > 0 {
@@ -386,18 +394,19 @@ impl Drawer {
         let online = ctx.account.status == Status::Online;
         if !online {
             let (head, sub) = match ctx.account.status {
-                Status::Offline => ("YOU'RE OFFLINE", "Scores, rankings and friends come back when tokigame.com does."),
-                _ => ("NOT LOGGED IN", "Log in to see leaderboards and friends."),
+                Status::Offline => (t!("menus.select.drawer.offline"), t!("menus.select.drawer.offline_sub")),
+                _ => (t!("menus.select.drawer.logged_out"), t!("menus.select.drawer.logged_out_sub")),
             };
             let g = &ctx.gfx;
-            draw::text_t(g, F::Hero, head, body.x + 4.0, body.y + 40.0, 30.0, 0.0, WHITE, Align::Left);
+            let head = draw::fit(g, F::Light, head, 36.0, 0.0, body.w - 8.0);
+            draw::text_t(g, F::Light, &head, body.x + 4.0, body.y + 40.0, 36.0, 0.0, WHITE, Align::Left);
             let sub = draw::fit(g, F::UiSemi, sub, 16.0, 0.02, body.w - 8.0);
             draw::text_t(g, F::UiSemi, &sub, body.x + 4.0, body.y + 76.0, 16.0, 0.02, TEXT_DIM, Align::Left);
             if ctx.account.status == Status::Offline {
-                if ctx.ui.button(&ctx.gfx, "dr_reconnect", Rect::new(body.x, body.y + 110.0, 240.0, 52.0), if ctx.account.checking() { "CHECKING…" } else { "RECONNECT" }, true) {
+                if ctx.ui.button(&ctx.gfx, "dr_reconnect", Rect::new(body.x, body.y + 110.0, 280.0, 52.0), if ctx.account.checking() { t!("menus.checking") } else { t!("menus.reconnect") }, true) {
                     self.acts.push(DAct::Retry);
                 }
-            } else if ctx.ui.button(&ctx.gfx, "dr_login", Rect::new(body.x, body.y + 110.0, 240.0, 52.0), "LOG IN", true) {
+            } else if ctx.ui.button(&ctx.gfx, "dr_login", Rect::new(body.x, body.y + 110.0, 280.0, 52.0), t!("menus.log_in"), true) {
                 self.acts.push(DAct::Login);
             }
             return;
@@ -430,7 +439,7 @@ impl Drawer {
         }
         // Slim cut-corner tab.
         let pts = [vec2(r.x + r.w, r.y), vec2(r.x + 10.0, r.y), vec2(r.x, r.y + 14.0), vec2(r.x, r.y + r.h - 14.0), vec2(r.x + 10.0, r.y + r.h), vec2(r.x + r.w, r.y + r.h)];
-        draw::poly(&pts, alpha(mix(hex(0x0d0a1e), acc, if over { 0.35 } else { 0.18 }), 0.96));
+        draw::poly(&pts, alpha(mix(crate::scenes::shell::PLATE, acc, if over { 0.35 } else { 0.12 }), 0.96));
         draw::outline(&pts, 1.5, alpha(mix(LINE, acc, if over || self.open { 1.0 } else { 0.6 }), 1.0), false);
         // Icons: board + friends, and an arrow pointing where it slides.
         let cx = r.x + r.w / 2.0 + 1.0;
@@ -438,7 +447,7 @@ impl Drawer {
         crate::icons::draw(crate::icons::Icon::Board, vec2(cx, r.y + 24.0), 24.0, ink);
         let arrow = if self.open { crate::icons::Icon::Right } else { crate::icons::Icon::Left };
         crate::icons::draw(arrow, vec2(cx, r.y + r.h - 22.0), 20.0, alpha(acc, 0.95));
-        draw::text_rot(g, F::UiBold, "SCORES · FRIENDS", cx + 5.0, r.y + r.h / 2.0 + 4.0, 11.0, -std::f32::consts::FRAC_PI_2, alpha(TEXT_DIM, 0.95));
+        draw::text_rot(g, F::UiBold, t!("menus.select.drawer.handle"), cx + 5.0, r.y + r.h / 2.0 + 4.0, 11.0, -std::f32::consts::FRAC_PI_2, alpha(TEXT_DIM, 0.95));
         // Pending friend requests.
         let n = ctx.online.social.incoming_count();
         if n > 0 && !self.open {
@@ -466,7 +475,7 @@ impl Drawer {
     fn scope_chips(&mut self, ctx: &mut Ctx, r: Rect, friends: bool, key: &str) {
         let acc = ctx.stage.accent;
         let w = (r.w - 10.0) / 2.0;
-        for (i, label) in ["GLOBAL", "FRIENDS"].iter().enumerate() {
+        for (i, label) in [t!("menus.select.drawer.global"), t!("menus.select.drawer.tab_friends")].iter().enumerate() {
             let on = (i == 1) == friends;
             if ctx.ui.chip(&ctx.gfx, &format!("{key}{i}"), Rect::new(r.x + i as f32 * (w + 10.0), r.y, w, 36.0), label, on, acc) && !on {
                 self.acts.push(DAct::Scope(i == 1));
@@ -476,8 +485,12 @@ impl Drawer {
 
     fn message(ctx: &Ctx, body: Rect, y: f32, m: &str) {
         let g = &ctx.gfx;
-        let t = draw::fit(g, F::UiBold, m, 15.0, 0.12, body.w - 8.0);
-        draw::text_t(g, F::UiBold, &t, body.x + 4.0, y, 15.0, 0.12, TEXT_DIM, Align::Left);
+        // Up to two lines (longer languages wrap rather than cut).
+        let lines = crate::ui::wrap_text(g, F::UiBold, m, 15.0, 0.12, body.w - 8.0);
+        for (i, l) in lines.iter().take(2).enumerate() {
+            let t = if i == 1 && lines.len() > 2 { draw::fit(g, F::UiBold, &format!("{l} {}", lines[2..].join(" ")), 15.0, 0.12, body.w - 8.0) } else { l.clone() };
+            draw::text_t(g, F::UiBold, &t, body.x + 4.0, y + i as f32 * 20.0, 15.0, 0.12, TEXT_DIM, Align::Left);
+        }
     }
 
     fn skeleton(ctx: &Ctx, body: Rect, y: f32, n: usize) {
@@ -492,7 +505,7 @@ impl Drawer {
 
     fn retry(&mut self, ctx: &mut Ctx, body: Rect, y: f32, why: &str) {
         Self::message(ctx, body, y, why);
-        if ctx.ui.button(&ctx.gfx, "dr_retry", Rect::new(body.x, y + 24.0, 180.0, 48.0), "RETRY", true) {
+        if ctx.ui.button(&ctx.gfx, "dr_retry", Rect::new(body.x, y + 24.0, 200.0, 48.0), t!("menus.retry"), true) {
             self.acts.push(DAct::Retry);
         }
     }
@@ -543,14 +556,15 @@ impl Drawer {
         self.scope_chips(ctx, Rect::new(body.x, body.y, body.w, 36.0), sf, "dsong");
         let y0 = body.y + 66.0;
         let Some((e, d)) = song else {
-            return Self::message(ctx, body, y0 + 10.0, "PICK A SONG ON TOKIGAME.COM TO SEE ITS BOARD");
+            return Self::message(ctx, body, y0 + 10.0, t!("menus.select.drawer.pick_online_song"));
         };
+        let report_w = (draw::measure(&ctx.gfx, F::UiBold, t!("menus.report"), 30.0 * 0.42, 0.08) + 24.0).max(104.0);
         {
             let g = &ctx.gfx;
-            let head = draw::fit(g, F::UiBold, &format!("{}  ·  {}", e.meta.title.to_uppercase(), Difficulty::from_index(d).name()), 14.0, 0.2, body.w - 120.0);
+            let head = draw::fit(g, F::UiBold, &format!("{}  ·  {}", crate::i18n::upper(&e.meta.title), Difficulty::from_index(d).name()), 14.0, 0.2, body.w - report_w - 16.0);
             draw::text_t(g, F::UiBold, &head, body.x + 2.0, y0, 14.0, 0.2, TEXT_DIM, Align::Left);
         }
-        if self.report_label.is_some() && ctx.ui.chip(&ctx.gfx, "dr_report", Rect::new(body.x + body.w - 104.0, y0 - 15.0, 104.0, 30.0), "REPORT", false, CORAL) {
+        if self.report_label.is_some() && ctx.ui.chip(&ctx.gfx, "dr_report", Rect::new(body.x + body.w - report_w, y0 - 15.0, report_w, 30.0), t!("menus.report"), false, CORAL) {
             self.report_req = true;
         }
         let list_y = y0 + 22.0;
@@ -569,10 +583,10 @@ impl Drawer {
             draw::diamond(vec2(body.x + body.w - 6.0, y0), 3.0 + 2.0 * (ctx.time * 6.0).sin().abs(), acc);
         }
         if board.total > 0 {
-            draw::text_t(&ctx.gfx, F::Ui, &format!("{} players", thousands(board.total)), body.x + body.w - 18.0, y0, 13.0, 0.04, TEXT_FAINT, Align::Right);
+            draw::text_t(&ctx.gfx, F::Ui, &tn!("menus.select.drawer.n_players", board.total, count = thousands(board.total)), body.x + body.w - 18.0, y0, 13.0, 0.04, TEXT_FAINT, Align::Right);
         }
         if board.entries.is_empty() {
-            Self::message(ctx, body, list_y + 20.0, if sf { "NO FRIEND SCORES YET" } else { "NO SCORES YET  ·  BE THE FIRST" });
+            Self::message(ctx, body, list_y + 20.0, if sf { t!("menus.select.drawer.no_friend_scores") } else { t!("menus.select.drawer.no_scores") });
         }
         let me = ctx.account.user.as_ref().map(|u| u.username.clone()).unwrap_or_default();
         let view_h = body.y + body.h - me_h - 14.0 - list_y;
@@ -618,10 +632,10 @@ impl Drawer {
         let g = &ctx.gfx;
         let yr = Rect::new(body.x - 6.0, body.y + body.h - me_h, body.w + 12.0, me_h);
         draw::chamfer(yr, 8.0, alpha(mix(BG1, acc, 0.2), 0.95));
-        draw::text_t(g, F::UiBold, "YOU", yr.x + 16.0, yr.y + yr.h / 2.0, 14.0, 0.3, acc, Align::Left);
+        draw::text_t(g, F::UiBold, t!("menus.select.drawer.you"), yr.x + 16.0, yr.y + yr.h / 2.0, 14.0, 0.3, acc, Align::Left);
         let line = match &board.me {
             Some(m) => format!("#{}   ·   {}", thousands(m.rank), thousands(m.score)),
-            None => "NOT RANKED YET".to_string(),
+            None => t!("menus.not_ranked_yet").to_string(),
         };
         draw::text_t(g, F::Mono, &line, yr.x + yr.w - 16.0, yr.y + yr.h / 2.0, 16.0, 0.0, TEXT, Align::Right);
     }
@@ -635,7 +649,7 @@ impl Drawer {
         let y0 = body.y + 66.0;
         {
             let g = &ctx.gfx;
-            draw::text_t(g, F::UiBold, "PLAYERS  ·  TOTAL SCORE", body.x + 2.0, y0, 14.0, 0.2, TEXT_DIM, Align::Left);
+            draw::text_t(g, F::UiBold, t!("menus.select.drawer.players_total"), body.x + 2.0, y0, 14.0, 0.2, TEXT_DIM, Align::Left);
             draw::text_t(g, F::UiBold, "S", body.x + body.w - 18.0, y0, 13.0, 0.2, TEXT_FAINT, Align::Center);
         }
         let list_y = y0 + 22.0;
@@ -653,7 +667,7 @@ impl Drawer {
         let more = slot.loading();
         let me = ctx.account.user.as_ref().map(|u| u.username.clone()).unwrap_or_default();
         if players.is_empty() {
-            Self::message(ctx, body, list_y + 20.0, if rf { "ADD FRIENDS TO RANK AGAINST THEM" } else { "NO RANKED PLAYERS YET" });
+            Self::message(ctx, body, list_y + 20.0, if rf { t!("menus.select.drawer.add_friends_rank") } else { t!("menus.select.drawer.no_ranked") });
         }
         let view_h = body.y + body.h - me_h - 14.0 - list_y;
         for (i, p) in players.iter().enumerate() {
@@ -693,11 +707,13 @@ impl Drawer {
         match me_row {
             Some(p) if !me_visible => self.rank_row(ctx, Rect::new(body.x, 0.0, body.w, 0.0), yr.y + 4.0, &p, true),
             Some(_) => {
-                draw::text_t(g, F::UiBold, "YOU'RE IN VIEW", yr.x + 16.0, yr.y + yr.h / 2.0, 13.0, 0.24, TEXT_DIM, Align::Left);
+                draw::text_t(g, F::UiBold, t!("menus.select.drawer.in_view"), yr.x + 16.0, yr.y + yr.h / 2.0, 13.0, 0.24, TEXT_DIM, Align::Left);
             }
             None => {
-                draw::text_t(g, F::UiBold, "YOU", yr.x + 16.0, yr.y + yr.h / 2.0, 14.0, 0.3, acc, Align::Left);
-                draw::text_t(g, F::UiBold, "NOT RANKED YET · CLEAR A SONG", yr.x + yr.w - 16.0, yr.y + yr.h / 2.0, 13.0, 0.16, TEXT_DIM, Align::Right);
+                draw::text_t(g, F::UiBold, t!("menus.select.drawer.you"), yr.x + 16.0, yr.y + yr.h / 2.0, 14.0, 0.3, acc, Align::Left);
+                let you_w = draw::measure(g, F::UiBold, t!("menus.select.drawer.you"), 14.0, 0.3);
+                let line = draw::fit(g, F::UiBold, t!("menus.select.drawer.not_ranked_clear"), 13.0, 0.16, yr.w - you_w - 56.0);
+                draw::text_t(g, F::UiBold, &line, yr.x + yr.w - 16.0, yr.y + yr.h / 2.0, 13.0, 0.16, TEXT_DIM, Align::Right);
             }
         }
     }
@@ -733,13 +749,14 @@ impl Drawer {
         let acc = ctx.stage.accent;
         // Add friend.
         let busy = ctx.online.social.adding();
-        let fr = Rect::new(body.x, body.y, body.w - 110.0, 46.0);
+        let add_w = (draw::measure(&ctx.gfx, F::UiBold, t!("menus.select.drawer.add"), 46.0 * 0.4, 0.14) + 40.0).max(100.0);
+        let fr = Rect::new(body.x, body.y, body.w - add_w - 10.0, 46.0);
         let add_focus = ctx.ui.focus == ui::id(ADD);
         if self.sel[2] == 0 && !add_focus {
             draw::chamfer_line(Rect::new(fr.x - 5.0, fr.y - 5.0, fr.w + 10.0, fr.h + 10.0), 8.0, 1.2, alpha(WHITE, 0.55));
         }
-        ctx.ui.text_field_ex(&ctx.gfx, ADD, fr, "", &mut self.add_text, &FieldOpts { max_chars: 40, placeholder: "ADD FRIEND — NAME OR CODE", enabled: !busy, scene_keys: true, ..FieldOpts::default() });
-        if ctx.ui.button_ex(&ctx.gfx, "dr_add", Rect::new(body.x + body.w - 100.0, body.y, 100.0, 46.0), if busy { "…" } else { "ADD" }, true, !busy) {
+        ctx.ui.text_field_ex(&ctx.gfx, ADD, fr, "", &mut self.add_text, &FieldOpts { max_chars: 40, placeholder: t!("menus.select.drawer.add_placeholder"), enabled: !busy, scene_keys: true, ..FieldOpts::default() });
+        if ctx.ui.button_ex(&ctx.gfx, "dr_add", Rect::new(body.x + body.w - add_w, body.y, add_w, 46.0), if busy { "…" } else { t!("menus.select.drawer.add") }, true, !busy) {
             self.acts.push(DAct::Add);
         }
         self.targets.push((Target::AddField, 0.0));
@@ -775,7 +792,7 @@ impl Drawer {
             };
         }
         if !data.incoming.is_empty() || !data.outgoing.is_empty() {
-            push!(Item::Head(format!("REQUESTS  {}", data.incoming.len() + data.outgoing.len()), AMBER), 30.0, &mut items);
+            push!(Item::Head(format!("{}  {}", t!("menus.select.drawer.requests"), data.incoming.len() + data.outgoing.len()), AMBER), 30.0, &mut items);
             for r in &data.incoming {
                 push!(Item::Incoming(r.clone()), ROW + 6.0, &mut items);
             }
@@ -785,19 +802,19 @@ impl Drawer {
             y += 10.0;
         }
         let online_n = data.friends.iter().filter(|f| f.online).count();
-        push!(Item::Head(format!("FRIENDS  {}  ·  {} ONLINE", data.friends.len(), online_n), acc), 30.0, &mut items);
+        push!(Item::Head(format!("{}  {}  ·  {}", t!("menus.select.drawer.tab_friends"), data.friends.len(), t!("menus.title.online", n = online_n)), acc), 30.0, &mut items);
         let mut friends = data.friends.clone();
         friends.sort_by_key(|f| (!f.online, f.username.to_lowercase()));
         if friends.is_empty() {
-            push!(Item::Note("No friends yet — share your code or add someone above.".into()), 34.0, &mut items);
+            push!(Item::Note(t!("menus.select.drawer.no_friends").into()), 34.0, &mut items);
         }
         for f in friends {
             push!(Item::Friend(f), ROW, &mut items);
         }
         y += 10.0;
-        push!(Item::Head("LATEST".into(), acc), 30.0, &mut items);
+        push!(Item::Head(t!("menus.select.drawer.latest").into(), acc), 30.0, &mut items);
         if feed.is_empty() {
-            push!(Item::Note(if feed_loading { "Loading…".into() } else { "Nothing yet — your friends' scores show up here.".into() }), 34.0, &mut items);
+            push!(Item::Note(if feed_loading { t!("menus.loading").into() } else { t!("menus.select.drawer.feed_empty").into() }), 34.0, &mut items);
         }
         for it in feed.into_iter().take(12) {
             push!(Item::Feed(it), ROW + 8.0, &mut items);
@@ -840,8 +857,10 @@ impl Drawer {
                     let g = &ctx.gfx;
                     let n = draw::fit(g, F::UiBold, &format!("@{}", r.from.username), 16.0, 0.0, body.w - 210.0);
                     draw::text_t(g, F::UiBold, &n, body.x + 44.0, cy - 8.0, 16.0, 0.0, WHITE, Align::Left);
-                    draw::text_t(g, F::Ui, &format!("wants to be friends · {}", ago(&r.created_at, now_unix())), body.x + 44.0, cy + 11.0, 13.0, 0.0, TEXT_DIM, Align::Left);
-                    if ctx.ui.chip(&ctx.gfx, &format!("dacc{}", r.id), Rect::new(body.x + body.w - 150.0, cy - 17.0, 84.0, 34.0), "ACCEPT", false, MINT) {
+                    let wants = draw::fit(g, F::Ui, &format!("{} · {}", t!("menus.select.drawer.wants_friends"), ago(&r.created_at, now_unix())), 13.0, 0.0, body.w - 210.0);
+                    draw::text_t(g, F::Ui, &wants, body.x + 44.0, cy + 11.0, 13.0, 0.0, TEXT_DIM, Align::Left);
+                    let aw = (draw::measure(g, F::UiBold, t!("menus.select.drawer.accept"), 34.0 * 0.42, 0.08) + 20.0).max(84.0);
+                    if ctx.ui.chip(&ctx.gfx, &format!("dacc{}", r.id), Rect::new(body.x + body.w - 66.0 - aw, cy - 17.0, aw, 34.0), t!("menus.select.drawer.accept"), false, MINT) {
                         self.acts.push(DAct::Accept(r.id.clone()));
                     }
                     if super::glyph_chip(ctx, &format!("ddec{}", r.id), Rect::new(body.x + body.w - 58.0, cy - 17.0, 58.0, 34.0), "", super::Glyph::Cross, false, CORAL) {
@@ -854,9 +873,10 @@ impl Drawer {
                     let cy = y + (ROW - 4.0) / 2.0;
                     Self::avatar(ctx, &r.to.image, &r.to.username, body.x, cy - 14.0, 28.0);
                     let g = &ctx.gfx;
-                    let n = draw::fit(g, F::UiSemi, &format!("@{}  ·  request sent", r.to.username), 15.0, 0.0, body.w - 150.0);
+                    let cw = (draw::measure(g, F::UiBold, t!("menus.cancel"), 32.0 * 0.42, 0.08) + 20.0).max(90.0);
+                    let n = draw::fit(g, F::UiSemi, &format!("@{}  ·  {}", r.to.username, t!("menus.select.drawer.request_sent")), 15.0, 0.0, body.w - cw - 60.0);
                     draw::text_t(g, F::UiSemi, &n, body.x + 40.0, cy, 15.0, 0.0, TEXT_DIM, Align::Left);
-                    if ctx.ui.chip(&ctx.gfx, &format!("dcan{}", r.id), Rect::new(body.x + body.w - 90.0, cy - 16.0, 90.0, 32.0), "CANCEL", false, TEXT_DIM) {
+                    if ctx.ui.chip(&ctx.gfx, &format!("dcan{}", r.id), Rect::new(body.x + body.w - cw, cy - 16.0, cw, 32.0), t!("menus.cancel"), false, TEXT_DIM) {
                         self.acts.push(DAct::Cancel(r.id.clone()));
                     }
                 }
@@ -877,7 +897,7 @@ impl Drawer {
                     let n = draw::fit(g, F::UiBold, &shown, 16.0, 0.0, body.w - 70.0);
                     draw::text_t(g, F::UiBold, &n, body.x + 44.0, cy - 8.0, 16.0, 0.0, if f.online { WHITE } else { TEXT }, Align::Left);
                     let sub = match &f.last_played {
-                        Some(l) => format!("@{} · played {} · {}", f.username, l.song.title, ago(&l.at, now_unix())),
+                        Some(l) => format!("@{} · {} · {}", f.username, t!("menus.select.drawer.played", song = l.song.title), ago(&l.at, now_unix())),
                         None => format!("@{}", f.username),
                     };
                     let sub = draw::fit(g, F::Ui, &sub, 13.0, 0.0, body.w - 50.0);
@@ -893,15 +913,15 @@ impl Drawer {
                     Self::avatar(ctx, &it.user.image, &it.user.username, body.x, cy - 15.0, 30.0);
                     let g = &ctx.gfx;
                     let line = match it.beat_me_by.filter(|b| *b > 0) {
-                        Some(by) => format!("@{} beat your score on {} by {}", it.user.username, it.song.title, thousands(by as u64)),
-                        None => format!("@{} scored {} on {}", it.user.username, thousands(it.score), it.song.title),
+                        Some(by) => t!("menus.select.drawer.feed_beat", name = it.user.username, song = it.song.title, by = thousands(by as u64)),
+                        None => t!("menus.select.drawer.feed_scored", name = it.user.username, score = thousands(it.score), song = it.song.title),
                     };
                     let line = draw::fit(g, F::UiSemi, &line, 15.0, 0.0, body.w - 90.0);
                     let col = if it.beat_me_by.unwrap_or(0) > 0 { CORAL } else { TEXT };
                     draw::text_t(g, F::UiSemi, &line, body.x + 44.0, cy - 8.0, 15.0, 0.0, col, Align::Left);
                     let mut sub = format!("{} · {}", it.difficulty.to_uppercase(), ago(&it.created_at, now_unix()));
                     if it.full_combo {
-                        sub += " · FULL COMBO";
+                        sub += &format!(" · {}", t!("menus.full_combo"));
                     }
                     draw::text_t(g, F::Ui, &sub, body.x + 44.0, cy + 11.0, 13.0, 0.04, TEXT_DIM, Align::Left);
                     draw::grade(g, &it.grade, vec2(body.x + body.w - 20.0, cy), 24.0 * 0.72, 1.0);

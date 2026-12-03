@@ -17,6 +17,10 @@ const BPM: f64 = 100.0;
 const BEATS: usize = 32;
 
 pub struct Calibrate {
+    /// Inside the first-run setup (scenes/onboarding.rs): APPLY or BACK (there: SKIP) set
+    /// `done` instead of opening Settings.
+    pub onboarding: bool,
+    pub done: bool,
     taps: Vec<f32>,
     beat_len: f64,
     applied: Option<f32>,
@@ -51,7 +55,19 @@ impl Calibrate {
         ctx.audio.play_music(buf, 0.0, MusicOpts { volume: 1.0, fade_in: 0.0, loop_region: Some((0.0, len)), rate: 1.0, seamless: true });
         ctx.audio.set_lowpass(22000.0, 0.0);
         ctx.forget_preview();
-        Calibrate { taps: Vec::new(), beat_len: 60.0 / BPM, applied: None, back: false, apply: false, flash: 0.0 }
+        Calibrate { onboarding: false, done: false, taps: Vec::new(), beat_len: 60.0 / BPM, applied: None, back: false, apply: false, flash: 0.0 }
+    }
+
+    /// The calibration inside the first-run setup.
+    pub fn for_onboarding(ctx: &mut Ctx) -> Calibrate {
+        let mut c = Calibrate::new(ctx);
+        c.onboarding = true;
+        c
+    }
+
+    /// The offset APPLY set, if it was pressed.
+    pub fn applied(&self) -> Option<f32> {
+        self.applied
     }
 
     fn estimate(&self) -> Option<f32> {
@@ -73,6 +89,9 @@ impl Scene for Calibrate {
 
     fn update(&mut self, ctx: &mut Ctx) -> Option<Box<dyn Scene>> {
         self.flash = (self.flash - ctx.dt * 4.0).max(0.0);
+        if self.done {
+            return None;
+        }
         // Phones: a finger anywhere above the buttons (the raw touch, not the delayed menu tap).
         let touch = crate::mobile::active() && macroquad::input::is_mouse_button_pressed(MouseButton::Left) && ctx.gfx.mouse().y < ctx.gfx.vh * 0.75;
         let tap = is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::J) || is_key_pressed(KeyCode::K) || touch;
@@ -96,12 +115,22 @@ impl Scene for Calibrate {
             ctx.settings.save();
             self.applied = Some(e);
             ctx.play(Sfx::UiSelect);
+            // The setup carries on with the new offset.
+            if self.onboarding {
+                ctx.audio.stop_music(0.2);
+                self.done = true;
+                return None;
+            }
         }
         if is_key_pressed(KeyCode::R) {
             self.taps.clear();
         }
         if std::mem::take(&mut self.back) {
             ctx.audio.stop_music(0.2);
+            if self.onboarding {
+                self.done = true;
+                return None;
+            }
             return Some(Box::new(super::settings::SettingsScene::new(ctx)));
         }
         None
@@ -110,8 +139,8 @@ impl Scene for Calibrate {
     fn draw(&mut self, ctx: &mut Ctx) {
         let (vw, vh) = (ctx.gfx.vw, ctx.gfx.vh);
         let acc = ctx.stage.accent;
-        let how = if crate::mobile::active() { "TAP THE SCREEN ON EVERY CLICK" } else { "TAP SPACE ON EVERY CLICK" };
-        super::screen_title(ctx, 120.0, 150.0, "CALIBRATE", how);
+        let how = if crate::mobile::active() { t!("core.calibrate.how_touch") } else { t!("core.calibrate.how") };
+        super::screen_title(ctx, 120.0, 150.0, t!("core.calibrate.title"), how);
         let g = &ctx.gfx;
         // Beat ring (drawn with the CURRENT offset applied, so you can check visual sync too).
         let t = ctx.audio.music_time().unwrap_or(0.0) - ctx.settings.audio_offset_ms as f64 / 1000.0;
@@ -139,22 +168,24 @@ impl Scene for Calibrate {
             let age = (self.taps.len() - i) as f32 / self.taps.len() as f32;
             draw_rectangle(x - 2.0, bar.y + 6.0, 4.0, bar.h - 12.0, alpha(acc, 1.0 - age * 0.7));
         }
-        draw::text_t(g, F::UiBold, "EARLY", bar.x, bar.y - 18.0, 13.0, 0.3, TEXT_DIM, Align::Left);
-        draw::text_t(g, F::UiBold, "LATE", bar.x + bar.w, bar.y - 18.0, 13.0, 0.3, TEXT_DIM, Align::Right);
+        draw::text_t(g, F::UiBold, t!("core.calibrate.early"), bar.x, bar.y - 18.0, 13.0, 0.3, TEXT_DIM, Align::Left);
+        draw::text_t(g, F::UiBold, t!("core.calibrate.late"), bar.x + bar.w, bar.y - 18.0, 13.0, 0.3, TEXT_DIM, Align::Right);
         let msg = match self.estimate() {
-            Some(e) => format!("MEASURED OFFSET  {:+.0} MS   ({} TAPS)", e, self.taps.len()),
-            None => format!("KEEP TAPPING…  {}/6", self.taps.len()),
+            Some(e) => tn!("core.calibrate.measured", self.taps.len(), ms = format!("{e:+.0}")),
+            None => t!("core.calibrate.keep_tapping", n = self.taps.len()),
         };
+        let msg = draw::fit(g, F::Hero, &msg, 30.0, 0.02, vw - 120.0);
         draw::text_t(g, F::Hero, &msg, vw * 0.5, bar.y + 90.0, 30.0, 0.02, WHITE, Align::Center);
-        let cur = format!("CURRENT SETTING  {:+.0} MS", ctx.settings.audio_offset_ms);
+        let cur = t!("core.calibrate.current", ms = format!("{:+.0}", ctx.settings.audio_offset_ms));
         draw::text_t(g, F::UiBold, &cur, vw * 0.5, bar.y + 128.0, 15.0, 0.3, if self.applied.is_some() { acc } else { TEXT_DIM }, Align::Center);
 
-        if ui::esc_back(&mut ctx.ui, &ctx.gfx, "BACK") {
+        let back = if self.onboarding { t!("core.onboarding.timing.skip_short") } else { t!("core.common.back") };
+        if ui::esc_back(&mut ctx.ui, &ctx.gfx, back) {
             self.back = true;
         }
-        if self.estimate().is_some() && ui::next_button(&mut ctx.ui, &ctx.gfx, "APPLY", acc) {
+        if self.estimate().is_some() && ui::next_button(&mut ctx.ui, &ctx.gfx, t!("core.calibrate.apply"), acc) {
             self.apply = true;
         }
-        hint_bar(&ctx.gfx, vw - 300.0, vh - 56.0, &[("SPACE", "TAP"), ("R", "RESET")]);
+        hint_bar(&ctx.gfx, vw - 300.0, vh - 56.0, &[("SPACE", t!("core.calibrate.tap")), ("R", t!("core.calibrate.reset"))]);
     }
 }

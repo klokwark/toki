@@ -7,6 +7,10 @@
 // First: `elog!` (stderr + the log kept for bug reports) is used by every module below.
 #[macro_use]
 mod log;
+mod cursor;
+// Second: `t!` / `tn!` (the texts in the player's language) for every module below.
+#[macro_use]
+mod i18n;
 mod analysis;
 #[cfg(target_os = "android")]
 mod android;
@@ -22,6 +26,7 @@ mod input;
 mod keybinds;
 mod level;
 mod levelgen;
+mod links;
 mod lyrics;
 #[cfg(target_os = "macos")]
 mod macos_open;
@@ -37,6 +42,7 @@ mod online;
 mod playtest;
 mod testbuild;
 mod scenes;
+mod script;
 mod settings;
 mod share;
 mod sfx;
@@ -48,6 +54,9 @@ mod update;
 mod util;
 #[cfg(windows)]
 mod winassoc;
+mod instance;
+mod mcp;
+mod window_mode;
 mod video;
 
 use macroquad::prelude::*;
@@ -68,12 +77,13 @@ fn window_conf() -> Conf {
         })
         .unwrap_or((1280, 720));
     Conf {
-        window_title: "Toki".to_owned(),
+        window_title: "Euphonia".to_owned(),
         window_width: ww,
         window_height: wh,
         high_dpi: true,
         // Phones: the activity goes full screen itself (scripts/android/).
-        fullscreen: s.fullscreen && !cfg!(target_os = "android"),
+        // Windows: our own fullscreen (window_mode.rs) goes on once the window exists.
+        fullscreen: s.fullscreen && !cfg!(target_os = "android") && !cfg!(windows),
         window_resizable: true,
         // Multisampled window: the crisp UI layer gets smooth edges too.
         sample_count: settings::ui_msaa(&s),
@@ -172,6 +182,15 @@ fn main() {
     android::init();
     log::install_panic_hook();
     let args: Vec<String> = std::env::args().collect();
+    // `Toki --mcp`: the stdio bridge Claude Desktop / Claude Code start (src/mcp/).
+    if args.iter().any(|a| a == "--mcp") {
+        mcp::bridge();
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--sign-script") {
+        script::sign_cli(&args[i + 1..]);
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--pack-levels") {
         levelgen::pack(&args[i + 1..]);
         return;
@@ -333,18 +352,33 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("Toki - one-paddle rhythm game\n\n  toki            start the game\n  toki --import   import/analyze new songs in songs/ and generate charts, then exit\n  toki --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)\n  toki --render-balls [dir]   re-render the ball sprites into [dir] (default assets/balls; dev)\n  toki <level.toki>   add a level someone shared to the library\n  toki --play <song folder | level.toki> [--diff 0-4] [--at seconds]   play it straight away (practice: nothing saved)");
+        let me = std::env::current_exe().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_else(|| "euphonia".into());
+        println!("Euphonia - one-paddle rhythm game\n\n  {me}            start the game\n  {me} --import   import/analyze new songs in songs/ and generate charts, then exit\n  {me} --export-assets <dir>   re-render the generated sounds, textures and logo art into <dir> (dev)\n  {me} --render-balls [dir]   re-render the ball sprites into [dir] (default assets/balls; dev)\n  {me} <level.toki>   add a level someone shared to the library\n  {me} --play <song folder | level.toki> [--diff 0-4] [--at seconds]   play it straight away (practice: nothing saved)\n  {me} --onboarding   go through the first-run setup again after the intro");
         return;
     }
-    // "Open with Toki" / a level passed on the command line (how Windows opens a double-clicked
+    // The first-run setup (scenes/onboarding.rs) at this start, even when it's done.
+    if args.iter().any(|a| a == "--onboarding") {
+        scenes::onboarding::force();
+    }
+    // "Open with Euphonia" / a level passed on the command line (how Windows opens a double-clicked
     // .toki): the game adds it to the library on its first frame, with a message.
+    // With the game already running, the file goes to that one instead (instance.rs).
+    // euphonia:// links (Windows starts the exe with the link) go the same way (links.rs).
     if !args.iter().any(|x| x == "--play") {
-        for a in args.iter().skip(1).filter(|a| a.to_lowercase().ends_with(".toki")) {
-            level::queue_open(a.into());
+        let opened: Vec<std::path::PathBuf> = args.iter().skip(1).filter(|a| a.to_lowercase().ends_with(".toki") && !links::is_link(a)).map(Into::into).collect();
+        let link_args: Vec<String> = args.iter().skip(1).filter(|a| links::is_link(a)).cloned().collect();
+        if (!opened.is_empty() || !link_args.is_empty()) && !cfg!(target_os = "android") && instance::hand_over(&opened, &link_args) {
+            return;
+        }
+        for p in opened {
+            level::queue_open(p);
+        }
+        for l in &link_args {
+            links::queue(l);
         }
     }
-    // Double-clicking a .toki opens it with this Toki (macOS: Finder hands it over; Windows:
-    // the per-user file type points at this exe).
+    // Double-clicking a .toki opens it with this copy (macOS: Finder hands it over; Windows:
+    // the per-user file type and the euphonia:// scheme point at this exe).
     #[cfg(target_os = "macos")]
     macos_open::install();
     #[cfg(windows)]
@@ -433,9 +467,13 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
     match s.scene.as_str() {
         "title" => Box::new(scenes::title::Title::new(ctx)),
         "select" => Box::new(scenes::select::Select::new(ctx)),
+        "players" => Box::new(scenes::select::Select::with_tab(ctx, scenes::select::Tab::Players)),
+        "playmenu" => Box::new(scenes::playmenu::PlayMenu::new(ctx)),
+        "playerload" => Box::new(scenes::playerload::PlayerLoad::new(ctx)),
         "settings" => Box::new(scenes::settings::SettingsScene::new(ctx)),
         "credits" => Box::new(scenes::credits::Credits::new(ctx)),
-        "builder" => Box::new(scenes::editor::EditorHub::new(ctx)),
+        "builder" => scenes::editor::debug_builder(ctx),
+        "builderload" => scenes::builder_loading::debug_scene(ctx),
         "editor" | "studio" => scenes::studio::debug_studio(ctx),
         "game" => scenes::game::debug_game(ctx, std::env::var("TOKI_SHOT_START").ok().and_then(|v| v.parse().ok()).unwrap_or(25.0)),
         "gamestudio" => scenes::game::debug_game_studio(ctx, std::env::var("TOKI_SHOT_START").ok().and_then(|v| v.parse().ok()).unwrap_or(25.0)),
@@ -446,11 +484,13 @@ fn initial_scene(ctx: &mut Ctx, shot: &Option<Shot>) -> Box<dyn Scene> {
         "logos" => Box::new(scenes::boot::LogoSheet),
         "login" => Box::new(scenes::login::Login::new(ctx)),
         "friends" => Box::new(scenes::friends::Friends::new(ctx)),
+        // TOKI_ONB_STEP=1..7 (or login / calibrate / wait) picks what the setup shows.
+        "onboarding" => Box::new(scenes::onboarding::Onboarding::new(ctx)),
         _ => Box::new(scenes::boot::Boot::new(ctx)),
     }
 }
 
-/// `--play <song folder | level.toki> [--diff 0-4] [--at seconds]` (the Toki Editor's "Play in Toki").
+/// `--play <song folder | level.toki> [--diff 0-4] [--at seconds]` (the Toki Editor's "Play in Euphonia").
 struct Play {
     path: String,
     diff: usize,
@@ -468,9 +508,10 @@ fn play_scene(ctx: &mut Ctx, p: &Play) -> Box<dyn Scene> {
 }
 
 async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
-    // The system cursor stays hidden over the window: Toki draws its own (Ctx::draw_cursor),
-    // once the mouse has moved and while the scene wants one (not over a controller).
-    show_mouse(false);
+    // The system cursor hides over the game area only (cursor.rs, decided every frame): Toki
+    // draws its own there (Ctx::draw_cursor), once the mouse has moved and while the scene
+    // wants one (not over a controller).
+    cursor::update();
     let mut mouse_seen = false;
     icon::set_dock_icon();
     update::cleanup_old();
@@ -480,11 +521,21 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         level::forbid_packages();
     }
     let mut ctx = Ctx::new();
+    // Levels opened while this Toki runs come here instead of starting another copy.
+    if rec.is_none() && shot.is_none() && !cfg!(target_os = "android") {
+        instance::serve();
+        // Claude's MCP server comes back if it was on (dev machines only).
+        mcp::autostart();
+    }
+    let mut mcp_app = mcp::app::App::default();
     if rec.is_none() {
         ctx.prepare_loading_music();
     }
     let mut recorder = None;
     let menu_rec = std::env::var("TOKI_REC_MENU").is_ok();
+    // TOKI_REC_ONBOARDING=1: the first-run setup playing itself through (its own pointer and
+    // keys, scenes/onboarding.rs `Demo`), into the main menu; the song arguments are unused.
+    let onb_rec = rec.is_some() && std::env::var("TOKI_REC_ONBOARDING").is_ok();
     let mut rec_script: Vec<(f64, KeyCode)> = Vec::new();
     let mut scene = match &rec {
         Some(r) => {
@@ -506,7 +557,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             // TOKI_REC_MENU=1: start in song select on the song (a few steps below the wanted
             // difficulty), step up to it and press PLAY like a player would; the bot plays.
             let studio_rec = std::env::var("TOKI_REC_STUDIO").is_ok();
-            let s: Box<dyn Scene> = if studio_rec {
+            let s: Box<dyn Scene> = if onb_rec {
+                Box::new(scenes::onboarding::Onboarding::demo(&mut ctx))
+            } else if studio_rec {
                 scenes::studio::demo::demo_scene(&mut ctx, &r.song, r.diff)
             } else if menu_rec {
                 ctx.settings.last_song = Some(r.song.clone());
@@ -528,6 +581,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             let fps = ctx.rec_fps;
             let mut rc = Recorder::start(&r.out, cw, ch, fps);
             rc.total = ((ctx.lib.find(&r.song).map(|e| e.meta.duration).unwrap_or(120.0) + if menu_rec { 22.0 } else { 10.0 }) * fps) as u64;
+            if onb_rec {
+                rc.total = (75.0 * fps) as u64;
+            }
             recorder = Some(rc);
             s
         }
@@ -536,7 +592,9 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             None => initial_scene(&mut ctx, &shot),
         },
     };
-    let mut fullscreen = ctx.settings.fullscreen;
+    // Windows starts windowed and goes fullscreen on its first frames (see window_conf).
+    let mut fullscreen_at_start = cfg!(windows) && ctx.settings.fullscreen;
+    let mut frames_run: u32 = 0;
     // A controller showed up and the controller tutorial wasn't offered yet.
     let mut pad_offer = false;
     let mut pad_prompt: Option<scenes::pad_prompt::PadPrompt> = None;
@@ -546,8 +604,11 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
 
     let mut rec_frame: u64 = 0;
     let mut window_protected = false;
-    // Window in the background: the music fades to muffled + quieter until it's back.
+    // Window in the background (Settings → AUDIO, IN THE BACKGROUND): the music fades to muffled +
+    // quieter, and after a while (or right away) the whole game goes silent until it's back.
     let mut focus = focus::Focus::new();
+    let mut away_t: f32 = 0.0;
+    let mut away_muted = false;
     loop {
         if let (Some(r), Some(cap)) = (recorder.as_mut(), ctx.gfx.capture.clone()) {
             if rec_frame > 0 {
@@ -575,24 +636,55 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
                 let total = r.total as f64;
                 println!("[rec] {:6.1}s recorded  {:4.1} fps  ~{:.0}s left", r.frames as f64 / r.fps, fps, ((total - r.frames as f64) / fps).max(0.0));
             }
-            if scene.name() == "results" && r.results_at.is_none() {
+            // The end: the results (a song), or the main menu after the setup.
+            let end = if onb_rec { "title" } else { "results" };
+            if scene.name() == end && r.results_at.is_none() {
                 r.results_at = Some(r.frames);
             }
+            let tail = if onb_rec { 6.0 } else { 7.0 };
             let cap_s: f64 = std::env::var("TOKI_REC_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(480.0);
-            if r.results_at.is_some_and(|f| r.frames as f64 >= f as f64 + r.fps * 7.0) || r.frames as f64 >= cap_s * r.fps {
+            if r.results_at.is_some_and(|f| r.frames as f64 >= f as f64 + r.fps * tail) || r.frames as f64 >= cap_s * r.fps {
                 break;
             }
             rec_frame += 1;
         }
         ctx.begin_frame();
         if ctx.recording {
-            // Nothing hovers in a recording: the pointer is parked off the canvas.
-            ctx.ui.mouse = vec2(-1.0e5, -1.0e5);
+            // Nothing hovers in a recording: the pointer is parked off the canvas. (The setup's
+            // recording parks it mid-screen, where the main menu it ends in has nothing to hover
+            // and its parallax stays still; the setup moves its own pointer.)
+            ctx.ui.mouse = if onb_rec { vec2(ctx.gfx.vw / 2.0, ctx.gfx.vh / 2.0) } else { vec2(-1.0e5, -1.0e5) };
             ctx.ui.mouse_moved = false;
         }
         if rec.is_none() {
             if let Some(f) = focus.update(ctx.dt) {
-                ctx.audio.set_background(!f);
+                let mode = ctx.settings.background_audio;
+                away_t = 0.0;
+                if f {
+                    ctx.audio.set_background(false);
+                    if away_muted {
+                        ctx.audio.set_background_mute(false);
+                        away_muted = false;
+                    }
+                } else {
+                    if mode == 1 || mode == 2 {
+                        ctx.audio.set_background(true);
+                    }
+                    if mode == 3 {
+                        ctx.audio.set_background_mute(true);
+                        away_muted = true;
+                    }
+                    if ctx.settings.pause_on_blur {
+                        scene.focus_lost(&mut ctx);
+                    }
+                }
+            }
+            if !focus.focused {
+                away_t += ctx.dt;
+                if ctx.settings.background_audio == 2 && !away_muted && away_t >= settings::BACKGROUND_MUTE_AFTER {
+                    ctx.audio.set_background_mute(true);
+                    away_muted = true;
+                }
             }
             // Controller: buttons -> keys; "playing" only while a song runs (the game says so).
             let playing = scene.name() == "game" && input::song_running();
@@ -609,10 +701,17 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         }
 
         let cmd = is_key_down(KeyCode::LeftSuper) || is_key_down(KeyCode::RightSuper);
+        frames_run = frames_run.saturating_add(1);
+        if instance::take_raise() {
+            window_mode::raise();
+        }
+        if fullscreen_at_start && frames_run > 2 {
+            fullscreen_at_start = false;
+            window_mode::set_fullscreen(true);
+        }
         if is_key_pressed(KeyCode::F11) || (cmd && is_key_pressed(KeyCode::F)) {
-            fullscreen = !fullscreen;
-            set_fullscreen(fullscreen);
-            ctx.settings.fullscreen = fullscreen;
+            ctx.settings.fullscreen = !ctx.settings.fullscreen;
+            window_mode::set_fullscreen(ctx.settings.fullscreen);
         }
         if cmd && is_key_pressed(KeyCode::Q) {
             ctx.quit = true;
@@ -655,6 +754,19 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
                     }
                 }
             }
+            // Claude's tool calls run here, on the main thread, against the open scene.
+            mcp_app.tick(&mut ctx);
+            // Only while an editor is open (the Studio, the Song Builder): never during a song or
+            // in the menus.
+            while let Some(call) = mcp::take_call() {
+                if !matches!(scene.name(), "studio" | "builder" | "builderload") {
+                    call.reply(mcp::ToolResult::error("Euphonia isn't in an editor right now: Claude's tools work while the Studio or the Song Builder is open."));
+                    continue;
+                }
+                if let Some(call) = scene.mcp_call(&mut ctx, call) {
+                    mcp_app.call(&mut ctx, scene.name(), call);
+                }
+            }
             if let Some(next) = scene.update(&mut ctx) {
                 if ctx.transition.active && dev::dev_machine() {
                     elog!("[scene] {} asked to leave during a transition (ignored)", scene.name());
@@ -675,16 +787,15 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
             let now = ctx.time as f64;
             ctx.updater.poll(&ctx.settings, now, menu);
         }
-        // The server rejected the session (401): back to the login screen, but never in the
-        // middle of a song or the editor.
-        if ctx.account.kicked && !ctx.transition.active && matches!(scene.name(), "title" | "select" | "settings" | "credits" | "friends") {
+        // The server rejected the session (401): carry on as a guest (logging in again is in
+        // the top bar); nobody is sent to the login screen.
+        if ctx.account.kicked {
             ctx.account.kicked = false;
-            let login = Box::new(scenes::login::Login::new(&mut ctx));
-            ctx.go(login);
         }
         if let Some(n) = ctx.transition_step() {
             scene = n;
         }
+        scenes::shell::tick(&mut ctx);
         ctx.gfx.post.glitch += ctx.glitch_amount();
         if ctx.recording {
             ctx.gfx.post.grain = 0.0; // film grain only costs bitrate in a video
@@ -701,6 +812,8 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         ctx.gfx.begin_scene(ctx.time);
         scene.draw_bg(&mut ctx);
         ctx.gfx.end_scene();
+        // Menu slides move the UI layer over the (fixed) backdrop.
+        ctx.gfx.ui_offset = ctx.slide_state().0;
         ctx.gfx.begin_ui();
         // TOKI_REC_CLEAN=1: recordings without the HUD (score, streak, song card, judgements),
         // just the stage, for banners and key art.
@@ -713,7 +826,7 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         } else {
             None
         };
-        if !(ctx.recording && std::env::var("TOKI_REC_CLEAN").is_ok()) {
+        if !((ctx.recording || std::env::var("TOKI_SHOT_CLEAN").is_ok()) && std::env::var("TOKI_REC_CLEAN").is_ok()) {
             scene.draw(&mut ctx);
         }
         if let Some(s) = stash {
@@ -723,6 +836,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         if let Some(p) = &pad_prompt {
             p.draw(&ctx);
         }
+        if ctx.gfx.ui_offset != Vec2::ZERO {
+            ctx.gfx.ui_offset = Vec2::ZERO;
+            ctx.gfx.resume_scene();
+        }
         // Online toasts on menus (not over a song or a recording).
         if !ctx.recording && !matches!(scene.name(), "game" | "loading" | "boot" | "logos") {
             scenes::draw_toasts(&ctx);
@@ -731,7 +848,10 @@ async fn amain(shot: Option<Shot>, rec: Option<Rec>, play: Option<Play>) {
         testbuild::draw_watermark(&ctx);
         dev::DevConsole::draw(&mut ctx);
         mouse_seen |= ctx.ui.mouse_moved;
-        if mouse_seen && scene.show_cursor() && !ctx.recording && !prompts::active() {
+        // Recordings hide the pointer, but the setup's shows its own moving between the choices.
+        let rec_pointer = onb_rec && scene.name() == "onboarding";
+        cursor::update();
+        if mouse_seen && scene.show_cursor() && (!ctx.recording || rec_pointer) && !prompts::active() && (cursor::inside() || ctx.recording) {
             ctx.draw_cursor();
         }
 

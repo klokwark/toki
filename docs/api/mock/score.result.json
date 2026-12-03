@@ -1,0 +1,23 @@
+{
+  "grade": "S",
+  "newBest": true,
+  "best": 775331,
+  "rank": 1,
+  "previousRank": 3,
+  "xp": {
+    "gained": 1240,
+    "total": 33148,
+    "level": 18,
+    "levelUp": false,
+    "unlocked": []
+  },
+  "medals": [
+    "s",
+    "fc"
+  ],
+  "rating": {
+    "before": 7432.1,
+    "after": 7518.4,
+    "division": "diamond"
+  }
+}

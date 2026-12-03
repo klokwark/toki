@@ -40,6 +40,8 @@ pub struct Boot {
     waiting_auth: bool,
     /// The library was empty when the game started (fresh install).
     first_launch: bool,
+    /// The Japanese fonts were loaded (or not needed) while the logo assembles.
+    fonts_warm: bool,
     rng: Rng,
 }
 
@@ -63,6 +65,7 @@ impl Boot {
             left: false,
             waiting_auth: false,
             first_launch: ctx.lib.songs.is_empty(),
+            fonts_warm: false,
             rng: Rng::new(99),
         }
     }
@@ -110,11 +113,11 @@ impl Boot {
         let music = if self.music_t.is_some() || self.silent_t.is_some() { 1.0 } else { 0.0 };
         let p = (covers * 0.75 + music * 0.25).min(1.0);
         let label = if music < 1.0 {
-            "WARMING UP THE SPEAKERS".to_string()
+            t!("core.boot.warming").to_string()
         } else if covers < 1.0 {
-            format!("LOADING COVERS  {}/{}", self.covers_done(ctx), total)
+            t!("core.boot.covers", done = self.covers_done(ctx), total = total)
         } else {
-            "READY".to_string()
+            t!("core.boot.ready").to_string()
         };
         (p, label)
     }
@@ -152,6 +155,15 @@ impl Scene for Boot {
             }
         }
         self.pick_intro(ctx);
+        // Japanese song titles (or the game in Japanese): load the Japanese fonts now rather
+        // than on song select's first frame.
+        if !self.fonts_warm && self.t > 0.3 {
+            self.fonts_warm = true;
+            let jp = |s: &str| s.chars().any(draw::is_cjk);
+            if crate::i18n::cjk() || ctx.lib.songs.iter().any(|e| jp(&e.meta.title) || jp(&e.meta.artist)) {
+                ctx.gfx.fonts.warm_jp();
+            }
+        }
         if let Some(rx) = &self.clip {
             if let Ok(res) = rx.try_recv() {
                 self.clip = None;
@@ -227,9 +239,10 @@ impl Scene for Boot {
                     self.left = true;
                     return Some(Box::new(super::title::Title::new(ctx)));
                 }
+                // Not logged in: straight in as a guest (logging in is in the top bar).
                 Status::LoggedOut => {
                     self.left = true;
-                    return Some(Box::new(super::login::Login::new(ctx)));
+                    return Some(Box::new(super::title::Title::new(ctx)));
                 }
                 Status::Idle => ctx.account.start_check(),
                 Status::Checking => {}
@@ -280,6 +293,7 @@ impl Scene for Boot {
         let shown = self.download_shown(ctx);
         draw::skew(bar, 6.0, alpha(WHITE, 0.12 * fade));
         draw::skew(Rect::new(bar.x, bar.y, bar.w * p, bar.h), 6.0, alpha(if failed && shown { CORAL } else { acc }, fade));
+        let label = draw::fit(g, F::UiBold, &label, 15.0, 0.34, bar.w - 70.0);
         draw::text_t(g, F::UiBold, &label, bar.x, bar.y - 22.0, 15.0, 0.34, alpha(if failed && shown { CORAL } else { TEXT_DIM }, fade), Align::Left);
         draw::text_t(g, F::Mono, &format!("{:>3.0}%", p * 100.0), bar.x + bar.w, bar.y - 22.0, 16.0, 0.0, alpha(TEXT, fade), Align::Right);
 
@@ -288,7 +302,7 @@ impl Scene for Boot {
             let y = bar.y + 36.0;
             match dl.phase {
                 DlPhase::Checking => {
-                    draw::text_t(g, F::UiSemi, &format!("Asking {} which songs are new", crate::online::api::host_label()), bar.x, y, 16.0, 0.02, TEXT_DIM, Align::Left);
+                    draw::text_t(g, F::UiSemi, &t!("core.boot.asking", host = crate::online::api::host_label()), bar.x, y, 16.0, 0.02, TEXT_DIM, Align::Left);
                 }
                 _ => {
                     let what = if dl.file.is_empty() { dl.current.clone() } else { format!("{}  ·  {}", dl.current, dl.file) };
@@ -298,38 +312,40 @@ impl Scene for Boot {
                 }
             }
             let note = if self.first_launch {
-                "FIRST LAUNCH: GETTING THE MUSIC  ·  THIS ONLY HAPPENS ONCE"
+                t!("core.boot.first_launch")
             } else {
-                "GETTING THE NEW SONGS  ·  THE REST LOADS WHILE YOU PLAY"
+                t!("core.boot.new_songs")
             };
             draw::text_t(g, F::UiBold, note, vw / 2.0, vh - 46.0, 14.0, 0.24, alpha(acc, 0.85), Align::Center);
         }
         if failed {
             if let DlPhase::Failed(err) = &dl.phase {
                 let y = if self.ready_t.is_some() { vh - 96.0 } else { bar.y + 36.0 };
-                let msg = draw::fit(g, F::UiSemi, &format!("Song download failed: {err}"), 16.0, 0.02, 900.0);
+                let msg = draw::fit(g, F::UiSemi, &t!("core.boot.download_failed", error = err), 16.0, 0.02, 900.0);
                 draw::text_t(g, F::UiSemi, &msg, vw / 2.0, y, 16.0, 0.02, CORAL, Align::Center);
-                let label = if ctx.lib.songs.is_empty() { "CONTINUE WITHOUT SONGS" } else { "CONTINUE" };
-                let w1 = draw::keycap(g, -4000.0, 0.0, "R", 14.0, WHITE) + 10.0 + draw::measure(g, F::UiSemi, "RETRY", 15.0, 0.16);
+                let label = if ctx.lib.songs.is_empty() { t!("core.boot.continue_without") } else { t!("core.common.continue") };
+                let retry = t!("core.common.retry");
+                let w1 = draw::keycap(g, -4000.0, 0.0, "R", 14.0, WHITE) + 10.0 + draw::measure(g, F::UiSemi, retry, 15.0, 0.16);
                 let w2 = draw::keycap(g, -4000.0, 0.0, "ANY KEY", 14.0, WHITE) + 10.0 + draw::measure(g, F::UiSemi, label, 15.0, 0.16);
                 let x0 = vw / 2.0 - (w1 + 40.0 + w2) / 2.0;
-                crate::ui::key_hint(g, x0, y + 34.0, "R", "RETRY", false);
+                crate::ui::key_hint(g, x0, y + 34.0, "R", retry, false);
                 crate::ui::key_hint(g, x0 + w1 + 40.0, y + 34.0, "ANY KEY", label, false);
             }
         }
 
         if let Some(rt) = self.ready_t {
             let a = clamp01((self.t - rt) / 0.4) * (0.55 + 0.45 * (ctx.time * 4.0).sin());
-            let (text, size) = if self.waiting_auth { ("CONNECTING…", 40.0) } else { ("PRESS ANY KEY", 44.0) };
+            let (text, size) = if self.waiting_auth { (t!("core.boot.connecting"), 40.0) } else { (t!("core.boot.press_any_key"), 44.0) };
             draw::text_fancy(g, F::Hero, text, vw / 2.0, vh - 150.0, size, 0.04, alpha(WHITE, a), alpha(brighten(acc, 0.3), a), alpha(scale_rgb(acc, 0.3), a), 0.0, Align::Center);
             if dl.active() && !failed {
-                let line = format!("{}  ·  {}  ·  KEEPS GOING IN THE BACKGROUND", dl.headline(), dl.bytes_line().to_uppercase());
+                let line = t!("core.boot.background", status = dl.headline(), size = crate::i18n::upper(&dl.bytes_line()));
                 draw::text_t(g, F::UiBold, &line, vw / 2.0, vh - 104.0, 13.0, 0.2, alpha(TEXT_DIM, clamp01((self.t - rt) / 0.4)), Align::Center);
             }
         }
         if !shown && !failed {
             if let Some(e) = &self.intro {
-                let line = format!("MUSIC  {} - {}  ·  Music provided by NoCopyrightSounds", e.meta.artist, e.meta.title);
+                // The NoCopyrightSounds credit stays as they ask for it, in English.
+                let line = format!("{}  ·  Music provided by NoCopyrightSounds", t!("core.boot.music", artist = &e.meta.artist, title = &e.meta.title));
                 draw::text_t(g, F::UiSemi, &line, vw / 2.0, vh - 46.0, 15.0, 0.08, alpha(TEXT_DIM, clamp01(self.t - 1.0)), Align::Center);
             }
         }

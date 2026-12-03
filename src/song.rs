@@ -162,7 +162,7 @@ impl SongEntry {
         if self.pkg.is_none() {
             return decode_file(&self.audio_path());
         }
-        let bytes = self.read(&self.meta.audio).ok_or_else(|| format!("{}: can't read the audio", self.id))?;
+        let bytes = self.read(&self.meta.audio).ok_or_else(|| t!("core.song.cant_read_audio", song = &self.id))?;
         crate::audio::decode_bytes(bytes, ext_of(&self.meta.audio).as_deref())
     }
     /// Decode only `len` seconds from near `start` (previews); returns the actual start.
@@ -171,7 +171,7 @@ impl SongEntry {
             return crate::audio::decode_segment(&self.audio_path(), start, len);
         }
         // A package's audio is decrypted into memory first; only the clip gets decoded.
-        let bytes = self.read(&self.meta.audio).ok_or_else(|| format!("{}: can't read the audio", self.id))?;
+        let bytes = self.read(&self.meta.audio).ok_or_else(|| t!("core.song.cant_read_audio", song = &self.id))?;
         crate::audio::decode_segment_bytes(bytes, ext_of(&self.meta.audio).as_deref(), start, len)
     }
     /// The prepared seamless loop exists (`loop_start` set and `loop.ogg` present).
@@ -187,7 +187,7 @@ impl SongEntry {
     }
     pub fn save_meta(&self) -> Result<(), String> {
         if self.protected() {
-            return Err("level packages are read-only".into());
+            return Err(t!("core.song.read_only").into());
         }
         let s = serde_json::to_string_pretty(&self.meta).map_err(|e| e.to_string())?;
         std::fs::write(self.dir.join("song.json"), s).map_err(|e| e.to_string())
@@ -195,7 +195,9 @@ impl SongEntry {
     pub fn refresh_charts(&mut self) {
         for d in Difficulty::WITH_ULTRA {
             let c = self.load_chart(d);
-            self.authors[d.index()] = c.as_ref().filter(|c| !c.author.is_empty()).map(|c| c.author.clone());
+            // The official charts say "Toki" (the game's old name); the files keep it so their
+            // hashes (scores, leaderboards) stay the same.
+            self.authors[d.index()] = c.as_ref().filter(|c| !c.author.is_empty()).map(|c| if c.author == "Toki" { "Euphonia".to_string() } else { c.author.clone() });
             self.charts[d.index()] = c.map(|c| ChartInfo {
                 level: c.level,
                 notes: c.notes.len(),
@@ -251,10 +253,8 @@ impl SongEntry {
                 return None;
             }
         };
+        // Imported packages are always listed (the song lists only limit what Toki ships).
         let id = u.header().id.clone();
-        if crate::testbuild::excluded(&id) {
-            return None;
-        }
         let meta: SongMeta = match u.read_string("song.json").map_err(|e| e.to_string()).and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string())) {
             Ok(m) => m,
             Err(e) => {
@@ -283,9 +283,6 @@ impl SongEntry {
     /// and colour from the package header; no files). None when it isn't a level at all.
     pub fn locked_package(path: &Path) -> Option<SongEntry> {
         let (lock, id, info) = crate::level::diagnose(path)?;
-        if crate::testbuild::excluded(&id) {
-            return None;
-        }
         let mut charts = [None; 5];
         for d in Difficulty::WITH_ULTRA {
             if info.difficulties.iter().any(|n| n.eq_ignore_ascii_case(d.name())) {
@@ -342,6 +339,53 @@ enum ImportMsg {
     DlSongReady,
     /// Player map download progress; `result` when finished.
     Player { id: String, done: u64, total: u64, result: Option<Result<(), String>> },
+    /// A player song's preview arrived in the preview cache (a folder with song.json + audio,
+    /// or the song's `.toki`), or failed.
+    PlayerPreview { id: String, result: Result<PathBuf, String> },
+}
+
+/// A player song heard in song select before it's downloaded.
+pub enum PlayerPreview {
+    Loading,
+    Ready(SongEntry),
+    Failed,
+}
+
+/// Where player song previews are kept: `<data>/cache/player-previews/<id>/` (plain songs) or
+/// `<data>/cache/player-previews/<package file>` (packaged ones).
+pub fn preview_root() -> PathBuf {
+    data_dir().join("cache").join("player-previews")
+}
+
+/// A player song at `path`: a plain folder, or its `.toki` package (filed under the song's
+/// online `id`, which scores use, whatever id the package header carries).
+pub fn player_entry_at(path: &Path, id: &str) -> Option<SongEntry> {
+    let is_pkg = path.extension().map(|x| x.eq_ignore_ascii_case(toki_level::EXT)).unwrap_or(false);
+    let mut e = if is_pkg { SongEntry::load_package(path)? } else { SongEntry::load(path)? };
+    e.id = id.to_string();
+    e.player = true;
+    Some(e)
+}
+
+/// A server-named package file we may store (`<level id>.<8 hex>.toki`).
+fn package_name_ok(name: &str) -> bool {
+    safe_name(name) && name.to_lowercase().ends_with(".toki")
+}
+
+/// The first 8 hex digits of the package id a server file name carries
+/// (`<level id>.<first 8 hex of package>.toki`).
+fn package_tag(name: &str) -> Option<String> {
+    let stem = name.strip_suffix(".toki").or_else(|| name.strip_suffix(".TOKI"))?;
+    let tag = stem.rsplit('.').next()?;
+    (tag.len() == 8 && tag.chars().all(|c| c.is_ascii_hexdigit())).then(|| tag.to_lowercase())
+}
+
+/// Does the package at `path` carry the build `name` refers to?
+fn package_matches(path: &Path, name: &str) -> bool {
+    match (toki_level::Package::open(path), package_tag(name)) {
+        (Ok(p), Some(tag)) => p.header.package.to_lowercase().starts_with(&tag),
+        _ => false,
+    }
 }
 
 struct ImportReq {
@@ -365,6 +409,8 @@ pub struct Library {
     pub user_root: PathBuf,
     /// Downloaded player maps: `<data>/player-songs/<uuid>/`.
     pub player_root: PathBuf,
+    /// Player songs' previews (song select), by id.
+    pub player_previews: std::collections::HashMap<String, PlayerPreview>,
     /// Player map downloads in progress / finished with an error, by id.
     pub player_dl: std::collections::HashMap<String, PlayerDl>,
     pub download: Download,
@@ -374,14 +420,24 @@ pub struct Library {
 }
 
 pub fn data_dir() -> PathBuf {
-    let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
-    let d = base.join("Toki");
-    // One-time migration from the working title.
-    let old = base.join("Backbeat");
-    if !d.exists() && old.exists() {
-        let _ = std::fs::rename(&old, &d);
-    }
+    let d = app_dir(&dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")));
     let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+/// `<base>/Euphonia`. The first start after the rename moves `<base>/Toki` there (or the
+/// working title's `<base>/Backbeat`), so songs, settings, scores and the login carry over.
+/// On macOS and Windows the data and config folders are the same, so this runs once for both.
+pub fn app_dir(base: &Path) -> PathBuf {
+    let d = base.join("Euphonia");
+    if !d.exists() {
+        for old in ["Toki", "Backbeat"] {
+            let o = base.join(old);
+            if o.is_dir() && std::fs::rename(&o, &d).is_ok() {
+                break;
+            }
+        }
+    }
     d
 }
 
@@ -449,6 +505,7 @@ impl Library {
                 p
             },
             player_dl: Default::default(),
+            player_previews: Default::default(),
             download: Download::new(),
             revision: 0,
             last_imported: None,
@@ -468,9 +525,10 @@ impl Library {
     /// Re-read every root; queue imports for new audio files.
     ///
     /// Precedence when the same id shows up twice: folders and packages in the dev / bundled
-    /// roots (a level being worked on), then downloaded or imported packages
+    /// roots (a level being worked on), then downloaded official packages
     /// (`<data>/levels`), then the user's song folder (where older plain downloads of the same
-    /// song may still sit), then player maps.
+    /// song may still sit), then levels the player handed over (`<data>/levels/imported`), then
+    /// player maps.
     pub fn rescan(&mut self) {
         let mut songs = Vec::new();
         let mut locked: Vec<SongEntry> = Vec::new();
@@ -526,9 +584,41 @@ impl Library {
                 }
             }
         }
-        // Downloaded player maps: complete folders only, never imported.
+        // Levels the player handed over (opened with the game, dropped on the window): player
+        // levels. An official level with the same id comes first.
+        if let Ok(rd) = std::fs::read_dir(crate::level::imported_dir()) {
+            let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
+            entries.sort();
+            for p in entries {
+                if p.file_name().map(|n| n.to_string_lossy().starts_with('.')).unwrap_or(true) || !crate::level::is_package_path(&p) {
+                    continue;
+                }
+                if let Some(mut e) = SongEntry::load_package(&p) {
+                    e.player = true;
+                    if (!e.meta.dev_only || dev_mode) && !songs.iter().any(|s: &SongEntry| s.id == e.id) {
+                        songs.push(e);
+                    }
+                } else if let Some(e) = SongEntry::locked_package(&p) {
+                    if !locked.iter().any(|s| s.id == e.id) {
+                        locked.push(e);
+                    }
+                }
+            }
+        }
+        // Downloaded player maps: packages (`<id>.toki`) and complete folders, never imported.
         if let Ok(rd) = std::fs::read_dir(&self.player_root) {
             for p in rd.filter_map(|e| e.ok().map(|e| e.path())) {
+                if p.is_file() && p.extension().map(|x| x.eq_ignore_ascii_case(toki_level::EXT)).unwrap_or(false) {
+                    let id = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                    if safe_name(&id) && !self.player_dl.get(&id).map(|d| d.active()).unwrap_or(false) {
+                        if let Some(e) = player_entry_at(&p, &id) {
+                            if !songs.iter().any(|s: &SongEntry| s.id == e.id) {
+                                songs.push(e);
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if p.is_dir() && p.join("song.json").exists() && !self.player_dl.get(&dir_name(&p)).map(|d| d.active()).unwrap_or(false) {
                     if let Some(mut e) = SongEntry::load(&p) {
                         if e.meta.dev_only && !dev_mode {
@@ -559,7 +649,7 @@ impl Library {
             return;
         }
         let name = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-        self.jobs.push(ImportJob { key: key.clone(), name, progress: 0.0, stage: "QUEUED".into(), error: None, detail: String::new() });
+        self.jobs.push(ImportJob { key: key.clone(), name, progress: 0.0, stage: t!("core.import.queued").into(), error: None, detail: String::new() });
         let _ = self.req_tx.send(ImportReq { key, src, dest_root, in_place });
     }
 
@@ -595,7 +685,7 @@ impl Library {
                         elog!("[import] {key}: {e}");
                         if let Some(j) = self.jobs.iter_mut().find(|j| j.key == key) {
                             j.error = Some(e);
-                            j.stage = "FAILED".into();
+                            j.stage = t!("core.import.failed").into();
                         }
                     }
                 },
@@ -605,6 +695,13 @@ impl Library {
                     changed |= finished;
                 }
                 ImportMsg::DlSongReady => changed = true,
+                ImportMsg::PlayerPreview { id, result } => {
+                    let st = match result.ok().and_then(|p| player_entry_at(&p, &id)) {
+                        Some(e) => PlayerPreview::Ready(e),
+                        None => PlayerPreview::Failed,
+                    };
+                    self.player_previews.insert(id, st);
+                }
                 ImportMsg::Player { id, done, total, result } => {
                     let d = self.player_dl.entry(id.clone()).or_default();
                     d.done = done;
@@ -668,7 +765,7 @@ fn split_artist_title(stem: &str) -> (String, String) {
             }
         }
     }
-    ("Unknown Artist".to_string(), clean.trim().to_string())
+    (t!("core.song.unknown_artist").to_string(), clean.trim().to_string())
 }
 
 /// Clean typical download junk from titles: "[NCS Release]", "(Official ...)" etc.
@@ -715,10 +812,11 @@ pub fn fingerprint(a: &Analysis, start: f64, len: f64) -> Vec<u8> {
 }
 
 fn import_audio(src: &Path, dest_root: &Path, in_place: bool, prog: &dyn Fn(f32, &'static str)) -> Result<PathBuf, String> {
-    prog(0.02, "DECODING");
+    prog(0.02, t!("core.import.decoding"));
     let (buf, tags) = decode_file(src)?;
-    prog(0.1, "ANALYZING");
-    let a = analyze(&buf, &|p| prog(0.1 + p * 0.65, "ANALYZING"));
+    let analyzing = t!("core.import.analyzing");
+    prog(0.1, analyzing);
+    let a = analyze(&buf, &|p| prog(0.1 + p * 0.65, analyzing));
 
     let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "song".into());
     let (fa, ft) = split_artist_title(&stem);
@@ -785,7 +883,7 @@ fn import_audio(src: &Path, dest_root: &Path, in_place: bool, prog: &dyn Fn(f32,
     let mut meta = meta;
     meta.fingerprint = fingerprint(&a, meta.preview_start, meta.preview_length);
 
-    prog(0.8, "CHARTING");
+    prog(0.8, t!("core.import.charting"));
     for (i, d) in Difficulty::ALL.iter().enumerate() {
         let path = dir.join(d.file());
         if path.exists() {
@@ -793,11 +891,11 @@ fn import_audio(src: &Path, dest_root: &Path, in_place: bool, prog: &dyn Fn(f32,
         }
         let c = generate(&a, meta.bpm, meta.offset, *d, &id);
         c.save(&path)?;
-        prog(0.8 + 0.05 * (i + 1) as f32, "CHARTING");
+        prog(0.8 + 0.05 * (i + 1) as f32, t!("core.import.charting"));
     }
     let s = serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("song.json"), s).map_err(|e| e.to_string())?;
-    prog(1.0, "DONE");
+    prog(1.0, t!("core.import.done"));
     Ok(dir)
 }
 
@@ -853,7 +951,7 @@ pub fn load_async(entry: &SongEntry) -> LoadHandle {
 /// and regenerate charts that are still auto-generated (hand-made charts are kept).
 pub fn reanalyze(entry: &SongEntry) -> Result<SongMeta, String> {
     if entry.protected() {
-        return Err("level packages are read-only".into());
+        return Err(t!("core.song.read_only").into());
     }
     let (buf, _) = decode_file(&entry.audio_path())?;
     let a = analyze(&buf, &|_| {});
@@ -879,7 +977,7 @@ pub fn reanalyze(entry: &SongEntry) -> Result<SongMeta, String> {
 /// Regenerate auto charts only (keeps tempo, offset and fingerprint). Returns a summary.
 pub fn regen_charts(entry: &SongEntry) -> Result<String, String> {
     if entry.protected() {
-        return Err("level packages are read-only".into());
+        return Err(t!("core.song.read_only").into());
     }
     let (buf, _) = decode_file(&entry.audio_path())?;
     let a = analyze(&buf, &|_| {});
@@ -1038,10 +1136,10 @@ impl Download {
     /// "DOWNLOADING SONGS  3 / 18"
     pub fn headline(&self) -> String {
         match &self.phase {
-            DlPhase::Checking => "CHECKING THE SONG LIBRARY".into(),
-            DlPhase::Downloading => format!("DOWNLOADING SONGS  {} / {}", (self.songs_done + 1).min(self.songs_total), self.songs_total),
-            DlPhase::Done => "SONGS UP TO DATE".into(),
-            DlPhase::Failed(_) => "COULDN'T DOWNLOAD THE SONGS".into(),
+            DlPhase::Checking => t!("core.dl.checking").into(),
+            DlPhase::Downloading => t!("core.dl.downloading", done = (self.songs_done + 1).min(self.songs_total), total = self.songs_total),
+            DlPhase::Done => t!("core.dl.done").into(),
+            DlPhase::Failed(_) => t!("core.dl.failed").into(),
         }
     }
     /// "42.1 / 238.5 MB  ·  3.2 MB/s  ·  about 1 min left"
@@ -1051,7 +1149,8 @@ impl Download {
             s += &format!("  ·  {} MB/s", fmt_mb(self.speed as u64));
             let left = (self.bytes_total.saturating_sub(self.bytes_done)) as f64 / self.speed;
             if left >= 1.0 {
-                s += &if left < 60.0 { format!("  ·  {:.0} s left", left.max(1.0)) } else { format!("  ·  about {:.0} min left", (left / 60.0).ceil()) };
+                let left = if left < 60.0 { t!("core.dl.secs_left", n = format!("{:.0}", left.max(1.0))) } else { t!("core.dl.mins_left", n = format!("{:.0}", (left / 60.0).ceil())) };
+                s += &format!("  ·  {left}");
             }
         }
         s
@@ -1070,7 +1169,7 @@ impl Library {
         }
         self.download = Download::new();
         self.jobs.retain(|j| j.key != DL_KEY);
-        self.jobs.push(ImportJob { key: DL_KEY.into(), name: "Song download".into(), progress: 0.0, stage: "CHECKING".into(), error: None, detail: String::new() });
+        self.jobs.push(ImportJob { key: DL_KEY.into(), name: t!("core.dl.job").into(), progress: 0.0, stage: t!("core.dl.checking_short").into(), error: None, detail: String::new() });
         let tx = self.msg_tx.clone();
         let dest = self.user_root.clone();
         let player_root = self.player_root.clone();
@@ -1078,7 +1177,7 @@ impl Library {
             let mut st = Download::new();
             let r = sync_songs(&dest, &tx, &mut st);
             st.phase = match r {
-                Ok(()) if st.failed_songs > 0 => DlPhase::Failed(format!("{} song(s) couldn't be downloaded", st.failed_songs)),
+                Ok(()) if st.failed_songs > 0 => DlPhase::Failed(tn!("core.dl.failed_songs", st.failed_songs)),
                 Ok(()) => DlPhase::Done,
                 Err(e) => DlPhase::Failed(e),
             };
@@ -1104,7 +1203,7 @@ impl Library {
         } else if let Some(j) = self.jobs.iter_mut().find(|j| j.key == DL_KEY) {
             j.progress = st.fraction();
             j.stage = match st.phase {
-                DlPhase::Checking => "CHECKING".into(),
+                DlPhase::Checking => t!("core.dl.checking_short").into(),
                 _ => format!("{} / {}", (st.songs_done + 1).min(st.songs_total), st.songs_total),
             };
             j.detail = if st.current.is_empty() { String::new() } else { format!("{}  ·  {} / {} MB", st.current, fmt_mb(st.bytes_done), fmt_mb(st.bytes_total)) };
@@ -1291,9 +1390,9 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
     let _ = tx.send(ImportMsg::Dl(st.clone()));
 
     let man_url = format!("{base}manifest.json");
-    let mut resp = agent.get(&man_url).call().map_err(|e| format!("can't reach the song server ({e})"))?;
+    let mut resp = agent.get(&man_url).call().map_err(|e| t!("core.dl.unreachable", error = e))?;
     if resp.status().as_u16() != 200 {
-        return Err(format!("song server answered {}", resp.status().as_u16()));
+        return Err(t!("core.dl.server_status", status = resp.status().as_u16()));
     }
     let text = resp.body_mut().with_config().limit(16 << 20).read_to_string().map_err(|e| format!("manifest: {e}"))?;
     let man: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("manifest: {e}"))?;
@@ -1316,7 +1415,7 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
     let mut speed_bytes = 0u64;
     for (si, song) in todo.iter().enumerate() {
         let dir = if song.level.is_some() { levels_dir.clone() } else { dest.join(&song.id) };
-        std::fs::create_dir_all(&dir).map_err(|e| format!("can't write to {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(&dir).map_err(|e| t!("core.dl.cant_write", path = dir.display(), error = e))?;
         st.current = match &song.level {
             Some(l) => l.label.clone(),
             None => song_label(&dir, &song.id),
@@ -1357,14 +1456,14 @@ fn sync_songs(dest: &Path, tx: &Sender<ImportMsg>, st: &mut Download) -> Result<
             };
             match result {
                 Ok(()) => {
-                    std::fs::rename(&part, &target).map_err(|e| format!("can't write {name}: {e}"))?;
+                    std::fs::rename(&part, &target).map_err(|e| t!("core.dl.cant_write", path = name, error = e))?;
                     base_bytes += size;
                     st.bytes_done = base_bytes;
                     if name == "song.json" {
                         st.current = song_label(&dir, &song.id);
                     }
                 }
-                Err(FetchErr::Net(e)) => return Err(format!("download interrupted: {e}")),
+                Err(FetchErr::Net(e)) => return Err(t!("core.dl.interrupted", error = e)),
                 Err(FetchErr::File(e)) => {
                     elog!("[songs] {}/{name}: {e}, skipping this song", song.id);
                     song_ok = false;
@@ -1502,12 +1601,187 @@ impl Library {
     }
 
     /// Download one player map (files from the catalog entry, or the player manifest).
+    /// A player song's preview: its song.json and audio into the preview cache (once), so song
+    /// select can play it before the whole song is downloaded.
+    pub fn fetch_player_preview(&mut self, song: &crate::online::types::RemoteSong) {
+        let id = song.id.clone();
+        if !safe_name(&id) || self.player_previews.contains_key(&id) {
+            return;
+        }
+        let Some(dl) = song.download.as_ref() else {
+            self.player_previews.insert(id, PlayerPreview::Failed);
+            return;
+        };
+        let base = Some(dl.base.clone()).filter(|b| !b.is_empty()).map(|b| crate::online::api::absolute(&b)).unwrap_or_else(|| format!("{}{}/", player_base(), url_part(&id)));
+        let base = if base.ends_with('/') { base } else { format!("{base}/") };
+        // A packaged song: its audio is inside the encrypted package, so the preview is the
+        // whole package (PLAY then just copies it over).
+        if let Some(pkg) = dl.package.clone().filter(|p| !p.is_empty()) {
+            if !package_name_ok(&pkg) {
+                self.player_previews.insert(id, PlayerPreview::Failed);
+                return;
+            }
+            let target = preview_root().join(&pkg);
+            if let Some(e) = target.is_file().then(|| player_entry_at(&target, &id)).flatten() {
+                self.player_previews.insert(id, PlayerPreview::Ready(e));
+                return;
+            }
+            let size = dl.files.iter().find(|f| f.name == pkg).map(|f| f.size).unwrap_or(0);
+            self.player_previews.insert(id.clone(), PlayerPreview::Loading);
+            let tx = self.msg_tx.clone();
+            std::thread::spawn(move || {
+                let r = (|| -> Result<PathBuf, String> {
+                    std::fs::create_dir_all(preview_root()).map_err(|e| e.to_string())?;
+                    let part = preview_root().join(format!("{pkg}.part"));
+                    fetch(&dl_agent(), &format!("{base}{}", url_part(&pkg)), &part, size, &mut |_| {}).map_err(|e| match e {
+                        FetchErr::Net(e) | FetchErr::File(e) => format!("{pkg}: {e}"),
+                    })?;
+                    std::fs::rename(&part, &target).map_err(|e| e.to_string())?;
+                    Ok(target)
+                })();
+                if let Err(e) = &r {
+                    elog!("[player preview] {id}: {e}");
+                }
+                let _ = tx.send(ImportMsg::PlayerPreview { id, result: r });
+            });
+            return;
+        }
+        let dest = preview_root().join(&id);
+        if let Some(e) = player_entry_at(&dest, &id) {
+            self.player_previews.insert(id, PlayerPreview::Ready(e));
+            return;
+        }
+        // song.json, and the audio (the biggest file that isn't JSON or an image).
+        let mut want: Vec<(String, u64)> = dl.files.iter().filter(|f| f.name == "song.json").map(|f| (f.name.clone(), f.size)).collect();
+        let audio = dl.files.iter().filter(|f| safe_name(&f.name)).filter(|f| [".mp3", ".ogg", ".wav", ".flac", ".m4a"].iter().any(|x| f.name.to_lowercase().ends_with(x))).max_by_key(|f| f.size);
+        if let Some(a) = audio {
+            want.push((a.name.clone(), a.size));
+        }
+        if want.len() < 2 {
+            self.player_previews.insert(id, PlayerPreview::Failed);
+            return;
+        }
+        self.player_previews.insert(id.clone(), PlayerPreview::Loading);
+        let tx = self.msg_tx.clone();
+        std::thread::spawn(move || {
+            let r = (|| -> Result<PathBuf, String> {
+                std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+                let agent = dl_agent();
+                for (name, size) in &want {
+                    if std::fs::metadata(dest.join(name)).map(|m| m.len()).ok() == Some(*size) {
+                        continue;
+                    }
+                    let part = dest.join(format!("{name}.part"));
+                    let url = format!("{base}{}", url_part(name));
+                    fetch(&agent, &url, &part, *size, &mut |_| {}).map_err(|e| match e {
+                        FetchErr::Net(e) | FetchErr::File(e) => format!("{name}: {e}"),
+                    })?;
+                    std::fs::rename(&part, dest.join(name)).map_err(|e| e.to_string())?;
+                }
+                Ok(dest)
+            })();
+            if let Err(e) = &r {
+                elog!("[player preview] {id}: {e}");
+            }
+            let _ = tx.send(ImportMsg::PlayerPreview { id, result: r });
+        });
+    }
+
+    /// The preview entry of a player song, once it's in the cache.
+    pub fn player_preview(&self, id: &str) -> Option<&SongEntry> {
+        match self.player_previews.get(id) {
+            Some(PlayerPreview::Ready(e)) => Some(e),
+            _ => None,
+        }
+    }
+
+    /// A packaged player song: `<player songs>/<id>.toki` from the preview cache if it's there,
+    /// else from `download.base + package`. A plain folder of an older version goes once it's in.
+    fn download_player_package(&mut self, song: &crate::online::types::RemoteSong, pkg: &str) {
+        let id = song.id.clone();
+        let tx = self.msg_tx.clone();
+        if !package_name_ok(pkg) {
+            let _ = tx.send(ImportMsg::Player { id, done: 0, total: 0, result: Some(Err("this song's package has an unexpected name".into())) });
+            return;
+        }
+        let dl = song.download.clone().unwrap_or_default();
+        let size = dl.files.iter().find(|f| f.name == pkg).map(|f| f.size).unwrap_or(0);
+        let base = Some(dl.base.clone()).filter(|b| !b.is_empty()).map(|b| crate::online::api::absolute(&b)).unwrap_or_else(|| format!("{}{}/", player_base(), url_part(&id)));
+        let base = if base.ends_with('/') { base } else { format!("{base}/") };
+        let root = self.player_root.clone();
+        let pkg = pkg.to_string();
+        std::thread::spawn(move || {
+            let send = |done: u64, total: u64, result: Option<Result<(), String>>| {
+                let _ = tx.send(ImportMsg::Player { id: id.clone(), done, total, result });
+            };
+            let dest = root.join(format!("{id}.toki"));
+            let part = root.join(format!("{id}.toki.part"));
+            let r = (|| -> Result<(), String> {
+                std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+                let cached = preview_root().join(&pkg);
+                if cached.is_file() && (size == 0 || std::fs::metadata(&cached).map(|m| m.len()).ok() == Some(size)) {
+                    std::fs::copy(&cached, &part).map_err(|e| e.to_string())?;
+                } else {
+                    let mut last = std::time::Instant::now();
+                    let url = format!("{base}{}", url_part(&pkg));
+                    let mut attempt = 0;
+                    loop {
+                        attempt += 1;
+                        let mut on = |pos: u64| {
+                            if last.elapsed().as_millis() >= 100 {
+                                last = std::time::Instant::now();
+                                send(pos, size, None);
+                            }
+                        };
+                        match fetch(&dl_agent(), &url, &part, size, &mut on) {
+                            Ok(()) => break,
+                            Err(FetchErr::Net(e)) if attempt < 4 => {
+                                elog!("[player maps] {pkg}: {e} (retrying)");
+                                std::thread::sleep(std::time::Duration::from_secs(1 << (attempt - 1)));
+                            }
+                            Err(FetchErr::Net(e)) | Err(FetchErr::File(e)) => return Err(format!("{pkg}: {e}")),
+                        }
+                    }
+                }
+                std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
+                // It must open here (a key this build lacks, a damaged file): else say so now.
+                if SongEntry::load_package(&dest).is_none() {
+                    let _ = std::fs::remove_file(&dest);
+                    return Err("this song's package can't be opened by this version of Euphonia".into());
+                }
+                let old = root.join(&id);
+                if old.is_dir() {
+                    let _ = std::fs::remove_dir_all(&old);
+                }
+                Ok(())
+            })();
+            let _ = std::fs::remove_file(&part);
+            send(size, size, None);
+            send(0, 0, Some(r));
+        });
+    }
+
     pub fn download_player_song(&mut self, song: &crate::online::types::RemoteSong) {
         let id = song.id.clone();
         if !safe_name(&id) || self.is_downloading_player(&id) {
             return;
         }
         self.player_dl.insert(id.clone(), PlayerDl::default());
+        if let Some(pkg) = song.download.as_ref().and_then(|d| d.package.clone()).filter(|p| !p.is_empty()) {
+            self.download_player_package(song, &pkg);
+            return;
+        }
+        // What the preview already fetched doesn't come down twice.
+        let cached = preview_root().join(&id);
+        if cached.is_dir() {
+            let dest = self.player_root.join(&id);
+            let _ = std::fs::create_dir_all(&dest);
+            if let Ok(rd) = std::fs::read_dir(&cached) {
+                for f in rd.flatten().filter(|f| !f.file_name().to_string_lossy().ends_with(".part")) {
+                    let _ = std::fs::copy(f.path(), dest.join(f.file_name()));
+                }
+            }
+        }
         let files: Vec<(String, u64)> = song.download.as_ref().map(|d| d.files.iter().map(|f| (f.name.clone(), f.size)).collect()).unwrap_or_default();
         let base = song
             .download
@@ -1587,9 +1861,9 @@ impl Library {
 }
 
 fn fetch_manifest(agent: &ureq::Agent, url: &str) -> Result<serde_json::Value, String> {
-    let mut resp = agent.get(url).call().map_err(|e| format!("can't reach the song server ({e})"))?;
+    let mut resp = agent.get(url).call().map_err(|e| t!("core.dl.unreachable", error = e))?;
     if resp.status().as_u16() != 200 {
-        return Err(format!("song server answered {}", resp.status().as_u16()));
+        return Err(t!("core.dl.server_status", status = resp.status().as_u16()));
     }
     let text = resp.body_mut().with_config().limit(32 << 20).read_to_string().map_err(|e| format!("manifest: {e}"))?;
     serde_json::from_str(&text).map_err(|e| format!("manifest: {e}"))
@@ -1599,8 +1873,19 @@ fn fetch_manifest(agent: &ureq::Agent, url: &str) -> Result<serde_json::Value, S
 /// player manifest, update files that changed. Errors are ignored (offline = keep everything).
 fn sync_player_songs(root: &Path, tx: &Sender<ImportMsg>) {
     let Ok(rd) = std::fs::read_dir(root) else { return };
-    let local: Vec<String> = rd.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).map(|e| dir_name(&e.path())).filter(|n| safe_name(n)).collect();
-    if local.is_empty() {
+    // Local songs: folders (plain) and `<id>.toki` files (packaged), by id.
+    let mut folders: Vec<String> = Vec::new();
+    let mut packages: Vec<String> = Vec::new();
+    for p in rd.filter_map(|e| e.ok()).map(|e| e.path()) {
+        if p.is_dir() {
+            folders.push(dir_name(&p));
+        } else if p.extension().map(|x| x.eq_ignore_ascii_case(toki_level::EXT)).unwrap_or(false) {
+            packages.push(p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
+        }
+    }
+    folders.retain(|n| safe_name(n));
+    packages.retain(|n| safe_name(n));
+    if folders.is_empty() && packages.is_empty() {
         return;
     }
     let agent = dl_agent();
@@ -1610,19 +1895,50 @@ fn sync_player_songs(root: &Path, tx: &Sender<ImportMsg>) {
     let mut changed = false;
     // An empty manifest is more likely a server hiccup than every map being deleted.
     if !ids.is_empty() {
-        for id in &local {
+        for id in folders.iter().chain(packages.iter()) {
             if !ids.contains(id.as_str()) {
                 elog!("[player maps] {id} was removed from tokigame.com, deleting the local copy");
                 let _ = std::fs::remove_dir_all(root.join(id));
+                let _ = std::fs::remove_file(root.join(format!("{id}.toki")));
                 changed = true;
             }
         }
     }
-    // Files the author updated since we downloaded them.
-    let keep: Vec<serde_json::Value> = listed.iter().filter(|s| s["id"].as_str().map(|i| local.iter().any(|l| l == i)).unwrap_or(false)).cloned().collect();
-    // (Player maps are plain folders: no level packages here.)
-    let todo = plan(&serde_json::json!({ "songs": keep }), root, root, &|_| false);
     let base = player_base();
+    // Packaged songs: a new version is a new package (a new file name): fetch it when the local
+    // copy is a different build, or still the old plain folder.
+    let mut plain: Vec<serde_json::Value> = Vec::new();
+    for s in listed {
+        let Some(id) = s["id"].as_str().filter(|i| safe_name(i)) else { continue };
+        let have_pkg = packages.iter().any(|p| p == id);
+        let have_dir = folders.iter().any(|f| f == id);
+        if !have_pkg && !have_dir {
+            continue;
+        }
+        match s["package"].as_str().filter(|p| package_name_ok(p)) {
+            Some(pkg) => {
+                let dest = root.join(format!("{id}.toki"));
+                if have_pkg && package_matches(&dest, pkg) {
+                    continue;
+                }
+                let size = s["files"].as_array().and_then(|a| a.iter().find(|f| f["name"].as_str() == Some(pkg))).and_then(|f| f["size"].as_u64()).unwrap_or(0);
+                let part = root.join(format!("{id}.toki.part"));
+                let url = format!("{base}{}/{}", url_part(id), url_part(pkg));
+                if fetch(&agent, &url, &part, size, &mut |_| {}).is_ok() && std::fs::rename(&part, &dest).is_ok() {
+                    if have_dir {
+                        let _ = std::fs::remove_dir_all(root.join(id));
+                    }
+                    changed = true;
+                } else {
+                    let _ = std::fs::remove_file(&part);
+                }
+            }
+            None if have_dir => plain.push(s.clone()),
+            None => {}
+        }
+    }
+    // Plain folders: files the author updated since we downloaded them.
+    let todo = plan(&serde_json::json!({ "songs": plain }), root, root, &|_| false);
     for song in &todo {
         let dir = root.join(&song.id);
         for (name, size) in &song.files {
@@ -1635,6 +1951,19 @@ fn sync_player_songs(root: &Path, tx: &Sender<ImportMsg>) {
     }
     if changed {
         let _ = tx.send(ImportMsg::DlSongReady);
+    }
+}
+
+#[cfg(test)]
+mod package_names {
+    #[test]
+    fn tags() {
+        assert_eq!(super::package_tag("my-song.0a1b2c3d.toki").as_deref(), Some("0a1b2c3d"));
+        assert_eq!(super::package_tag("my.song.v2.DEADBEEF.toki").as_deref(), Some("deadbeef"));
+        assert_eq!(super::package_tag("my-song.toki"), None);
+        assert!(super::package_name_ok("a.0a1b2c3d.toki"));
+        assert!(!super::package_name_ok("../a.toki"));
+        assert!(!super::package_name_ok("a.mp3"));
     }
 }
 

@@ -1,0 +1,148 @@
+{
+  "total": 10,
+  "me": {
+    "user": {
+      "id": "290c1598-eea6-568c-9393-5dafb3f90228",
+      "username": "vexa",
+      "displayName": "Vexa",
+      "image": "/avatars/vexa.png"
+    },
+    "rating": 84353.98,
+    "division": "toki",
+    "played": 4,
+    "peakRating": 86884.6,
+    "rank": 5
+  },
+  "entries": [
+    {
+      "user": {
+        "id": "ed7692bc-bfe1-5d86-a29c-4fc1758e6468",
+        "username": "nori",
+        "displayName": "nori",
+        "image": "/avatars/nori.png"
+      },
+      "rating": 113264.87,
+      "division": "toki",
+      "played": 6,
+      "peakRating": 116662.82,
+      "rank": 1
+    },
+    {
+      "user": {
+        "id": "e677316f-1a2c-5ce5-9c9f-f0ab7bf51ba0",
+        "username": "kaito",
+        "displayName": "Kaito",
+        "image": "/avatars/kaito.png"
+      },
+      "rating": 109274.44,
+      "division": "toki",
+      "played": 6,
+      "peakRating": 112552.67,
+      "rank": 2
+    },
+    {
+      "user": {
+        "id": "73807623-5df1-56d4-a9ee-94ec109faa16",
+        "username": "mira",
+        "displayName": "Mira",
+        "image": "/avatars/mira.png"
+      },
+      "rating": 105988.49,
+      "division": "toki",
+      "played": 6,
+      "peakRating": 109168.14,
+      "rank": 3
+    },
+    {
+      "user": {
+        "id": "31804014-205d-51ae-b07c-16d1edacfd32",
+        "username": "lumen",
+        "displayName": "Lumen",
+        "image": "/avatars/lumen.png"
+      },
+      "rating": 97496.9,
+      "division": "toki",
+      "played": 5,
+      "peakRating": 100421.81,
+      "rank": 4
+    },
+    {
+      "user": {
+        "id": "290c1598-eea6-568c-9393-5dafb3f90228",
+        "username": "vexa",
+        "displayName": "Vexa",
+        "image": "/avatars/vexa.png"
+      },
+      "rating": 84353.98,
+      "division": "toki",
+      "played": 4,
+      "peakRating": 86884.6,
+      "rank": 5
+    },
+    {
+      "user": {
+        "id": "c59d2bb8-133e-539c-9d5a-597755a6c44e",
+        "username": "pixl",
+        "displayName": "PIXL",
+        "image": "/avatars/pixl.png"
+      },
+      "rating": 81348.3,
+      "division": "toki",
+      "played": 5,
+      "peakRating": 83788.75,
+      "rank": 6
+    },
+    {
+      "user": {
+        "id": "d243d299-c8d2-583d-aedf-34fc2ea2ceb4",
+        "username": "tide",
+        "displayName": "tide",
+        "image": "/avatars/tide.png"
+      },
+      "rating": 78303.6,
+      "division": "toki",
+      "played": 6,
+      "peakRating": 80652.71,
+      "rank": 7
+    },
+    {
+      "user": {
+        "id": "b2fc2ace-c41e-5b98-8b03-07d55177e023",
+        "username": "juno",
+        "displayName": "juno",
+        "image": "/avatars/juno.png"
+      },
+      "rating": 77743.21,
+      "division": "toki",
+      "played": 5,
+      "peakRating": 80075.51,
+      "rank": 8
+    },
+    {
+      "user": {
+        "id": "b2ad9ce0-7ff1-5a50-a72c-c11af7d5d842",
+        "username": "sora",
+        "displayName": "Sora",
+        "image": "/avatars/sora.png"
+      },
+      "rating": 74347.21,
+      "division": "toki",
+      "played": 5,
+      "peakRating": 76577.63,
+      "rank": 9
+    },
+    {
+      "user": {
+        "id": "24898dc6-dea4-5cd0-8ed9-1df5626758c6",
+        "username": "ember",
+        "displayName": "Ember",
+        "image": "/avatars/ember.png"
+      },
+      "rating": 74030.54,
+      "division": "toki",
+      "played": 5,
+      "peakRating": 76251.46,
+      "rank": 10
+    }
+  ]
+}

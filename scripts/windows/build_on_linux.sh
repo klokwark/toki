@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Builds the Windows game + installer on Linux: no Windows PC, no CI minutes.
 #
-#   scripts/windows/build_on_linux.sh            -> dist/packages/Toki-Setup-<version>.exe
-#                                                   + Toki-<version>-windows-portable.zip
-#   scripts/windows/build_on_linux.sh --web      -> dist/packages/TokiInstaller.exe (~4 MB; downloads
+#   scripts/windows/build_on_linux.sh            -> dist/packages/Euphonia-Setup-<version>.exe
+#                                                   + Euphonia-<version>-windows-portable.zip
+#   scripts/windows/build_on_linux.sh --web      -> dist/packages/EuphoniaInstaller.exe (~4 MB; downloads
 #                                                   the latest release from tokigame.com on install,
 #                                                   so it never needs rebuilding for a new version)
 #
-# How: `cargo xwin` cross-compiles a real MSVC Toki.exe (Microsoft's CRT + SDK are downloaded
+# How: `cargo xwin` cross-compiles a real MSVC Euphonia.exe (Microsoft's CRT + SDK are downloaded
 # by cargo-xwin on first use), and Inno Setup's compiler runs under Wine. Unsigned (see
 # docs/WINDOWS_DISTRIBUTION.md). TOKI_LEVEL_KEYS / TOKI_FEATURES are honoured like in CI.
 #
@@ -31,8 +31,8 @@ cd "$REPO"
 mkdir -p "$OUT"
 if [ "${1:-}" = "--web" ]; then
   echo "==> Inno Setup (Wine): web installer"
-  xvfb-run -a wine "$ISCC" /Qp "/DOutputDir=$(winepath -w "$OUT")" "$(winepath -w "$REPO/installer/windows/toki-web.iss")"
-  ls -l "$OUT/TokiInstaller.exe"
+  xvfb-run -a wine "$ISCC" /Qp "/DOutputDir=$(winepath -w "$OUT")" "$(winepath -w "$REPO/installer/windows/euphonia-web.iss")"
+  ls -l "$OUT/EuphoniaInstaller.exe"
   exit 0
 fi
 echo "==> cargo xwin build --profile dist --target $TARGET ${TOKI_FEATURES:+--features $TOKI_FEATURES}"
@@ -40,18 +40,18 @@ cargo xwin build --profile dist --target "$TARGET" ${TOKI_FEATURES:+--features "
 
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
 mkdir -p "$OUT/stage"
-cp "target/$TARGET/dist/toki.exe" "$OUT/stage/Toki.exe"
+cp "target/$TARGET/dist/toki.exe" "$OUT/stage/Euphonia.exe"
 
 echo "==> Inno Setup (Wine)"
 xvfb-run -a wine "$ISCC" /Qp \
-  "/DSourceExe=$(winepath -w "$OUT/stage/Toki.exe")" \
+  "/DSourceExe=$(winepath -w "$OUT/stage/Euphonia.exe")" \
   "/DAppVersion=$VERSION" \
   "/DOutputDir=$(winepath -w "$OUT")" \
-  "/DOutputName=Toki-Setup-$VERSION" \
-  "$(winepath -w "$REPO/installer/windows/toki.iss")"
+  "/DOutputName=Euphonia-Setup-$VERSION" \
+  "$(winepath -w "$REPO/installer/windows/euphonia.iss")"
 
 echo "==> portable zip"
-rm -f "$OUT/Toki-$VERSION-windows-portable.zip"
-(cd "$OUT/stage" && zip -q -9 "$OUT/Toki-$VERSION-windows-portable.zip" Toki.exe)
+rm -f "$OUT/Euphonia-$VERSION-windows-portable.zip"
+(cd "$OUT/stage" && zip -q -9 "$OUT/Euphonia-$VERSION-windows-portable.zip" Euphonia.exe)
 
-ls -l "$OUT"/Toki-Setup-"$VERSION".exe "$OUT"/Toki-"$VERSION"-windows-portable.zip
+ls -l "$OUT"/Euphonia-Setup-"$VERSION".exe "$OUT"/Euphonia-"$VERSION"-windows-portable.zip

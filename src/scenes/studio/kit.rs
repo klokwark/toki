@@ -23,13 +23,15 @@ use toki_level::doc::Ease;
 
 // ---------------------------------------------------------------- palette
 
-pub const PANEL: Color = hex(0x0b0919);
-pub const PANEL_HI: Color = hex(0x14112e);
-pub const PANEL_HEAD: Color = hex(0x100d26);
-pub const FIELD: Color = hex(0x06050e);
-pub const FIELD_HI: Color = hex(0x0d0b20);
-pub const HAIR: Color = hex(0x231f4a);
-pub const HAIR_HI: Color = hex(0x3a3478);
+/// The editor's background: matte black (Studio and Song Builder).
+pub const BG: Color = hex(0x212529);
+pub const PANEL: Color = hex(0x1b1e21);
+pub const PANEL_HI: Color = hex(0x2b3035);
+pub const PANEL_HEAD: Color = hex(0x25292d);
+pub const FIELD: Color = hex(0x16181b);
+pub const FIELD_HI: Color = hex(0x1f2225);
+pub const HAIR: Color = hex(0x343a40);
+pub const HAIR_HI: Color = hex(0x495057);
 pub const SHADOW: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.55 };
 
 /// Standard row height for controls.
@@ -388,22 +390,38 @@ impl Kit {
         if down {
             draw::chamfer(r, cut, alpha(BLACK, 0.25));
         }
+        // Light accents (yellow, mint) take dark text.
+        let luma = 0.2126 * acc.r + 0.7152 * acc.g + 0.0722 * acc.b;
         let tc = if !enabled {
             TEXT_FAINT
         } else if primary {
-            WHITE
+            if luma > 0.62 {
+                FIELD
+            } else {
+                WHITE
+            }
         } else {
             mix(TEXT_DIM, TEXT, 0.6 + 0.4 * h)
         };
-        let tw = draw::measure(g, F::UiBold, label, 13.0, 0.14);
         let iw = if icon.is_some() { 22.0 } else { 0.0 };
+        // A label too long for the button (other languages run longer) gets tighter tracking and
+        // smaller type first; only then is it cut.
+        let room = r.w - iw - 12.0;
+        let (mut size, mut track) = (13.0, 0.14);
+        if draw::measure(g, F::UiBold, label, size, track) > room {
+            track = 0.04;
+            while size > 10.5 && draw::measure(g, F::UiBold, label, size, track) > room {
+                size -= 0.5;
+            }
+        }
+        let txt = draw::fit(g, F::UiBold, label, size, track, room);
+        let tw = draw::measure(g, F::UiBold, &txt, size, track);
         let x0 = r.x + (r.w - tw - iw) / 2.0;
         let cy = r.y + r.h / 2.0;
         if let Some(i) = icon {
             icons::draw(i, vec2(x0 + 8.0, cy), 15.0, tc);
         }
-        let txt = draw::fit(g, F::UiBold, label, 13.0, 0.14, r.w - iw - 12.0);
-        draw::text_t(g, F::UiBold, &txt, x0 + iw, cy + 1.0, 13.0, 0.14, tc, Align::Left);
+        draw::text_t(g, F::UiBold, &txt, x0 + iw, cy + 1.0, size, track, tc, Align::Left);
         clicked
     }
 
@@ -443,10 +461,20 @@ impl Kit {
                 ui.sounds.push(Sfx::UiToggle);
             }
             let col = if on { TEXT } else { mix(TEXT_FAINT, TEXT_DIM, 0.5 + 0.5 * h) };
-            let tw = draw::measure(g, F::UiBold, text, T_HEAD, 0.18) + 22.0;
+            // A long label (other languages) gets smaller type, then tighter tracking, to fit.
+            let (mut size, mut track) = (T_HEAD, 0.18);
+            let room = tr.w - 34.0;
+            let fit = |s: f32, k: f32| draw::measure(g, F::UiBold, text, s, k);
+            if fit(size, track) > room {
+                track = 0.06;
+                while size > 9.0 && fit(size, track) > room {
+                    size -= 0.5;
+                }
+            }
+            let tw = fit(size, track) + 22.0;
             let x0 = tr.x + (tr.w - tw) / 2.0;
             icons::draw(*icon, vec2(x0 + 7.0, tr.y + tr.h / 2.0), 14.0, if on { self.accent } else { col });
-            draw::text_t(g, F::UiBold, text, x0 + 22.0, tr.y + tr.h / 2.0 + 1.0, T_HEAD, 0.18, col, Align::Left);
+            draw::text_t(g, F::UiBold, text, x0 + 22.0, tr.y + tr.h / 2.0 + 1.0, size, track, col, Align::Left);
             if on {
                 draw_rectangle(tr.x + 6.0, tr.y + tr.h - 2.0, tr.w - 12.0, 2.0, self.accent);
             }
@@ -574,7 +602,7 @@ impl Kit {
             }
         }
         if over && !typing {
-            self.tip(id, f, "Drag to change · Shift fine · double-click to type · right-click resets", "");
+            self.tip(id, f, t!("editor.kit.number_tip"), "");
         }
         user && (*v - old).abs() > 1e-9
     }
@@ -737,8 +765,39 @@ impl Kit {
     /// One-line text field. Returns true when the text changed.
     #[allow(clippy::too_many_arguments)]
     pub fn text(&mut self, ui: &mut Ui, g: &Gfx, key: &str, r: Rect, label: &str, v: &mut String, placeholder: &str) -> bool {
-        let id = uid(key);
         let f = Self::split_row(g, r, label);
+        self.text_in(ui, g, uid(key), f, v, placeholder, 0.0)
+    }
+
+    /// A search box: magnifier on the left, and a clear button while there is text. Returns
+    /// true when the text changed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn search(&mut self, ui: &mut Ui, g: &Gfx, key: &str, r: Rect, v: &mut String, placeholder: &str) -> bool {
+        let id = uid(key);
+        // The clear button takes its click before the field sees it.
+        let clear = Rect::new(r.x + r.w - r.h, r.y, r.h, r.h);
+        let mut cleared = false;
+        if !v.is_empty() && ui.hover(clear) && ui.pressed && !ui.consumed {
+            ui.consumed = true;
+            v.clear();
+            cleared = true;
+            ui.sounds.push(Sfx::UiBack);
+        }
+        let changed = self.text_in(ui, g, id, r, v, placeholder, 22.0);
+        let cy = r.y + r.h / 2.0;
+        let focused = self.text_focus == id;
+        icons::draw(Icon::Search, vec2(r.x + 15.0, cy), 15.0, if focused { self.accent } else { TEXT_DIM });
+        if !v.is_empty() {
+            let h = self.ease_anim(uid(&format!("{key}#clear")), ui.hover(clear), 18.0);
+            icons::draw(Icon::Close, vec2(clear.x + clear.w / 2.0, cy), 13.0, mix(TEXT_DIM, TEXT, h));
+        }
+        changed || cleared
+    }
+
+    /// The text editing behind `text` and `search`, in the field `f`; the text starts `inset`
+    /// further in (room for an icon).
+    #[allow(clippy::too_many_arguments)]
+    fn text_in(&mut self, ui: &mut Ui, g: &Gfx, id: u64, f: Rect, v: &mut String, placeholder: &str, inset: f32) -> bool {
         let over = ui.hover(f);
         let focused = self.text_focus == id;
         let old = v.clone();
@@ -774,18 +833,20 @@ impl Kit {
         let focused = self.text_focus == id;
         self.field_bg(f, id, over, focused);
         let cy = f.y + f.h / 2.0 + 1.0;
+        let x = f.x + 8.0 + inset;
         if v.is_empty() && !focused {
-            draw::text_t(g, F::Ui, placeholder, f.x + 8.0, cy, 13.0, 0.0, TEXT_FAINT, Align::Left);
+            let ph = draw::fit(g, F::Ui, placeholder, 13.0, 0.0, f.w - 18.0 - inset * 2.0);
+            draw::text_t(g, F::Ui, &ph, x, cy, 13.0, 0.0, TEXT_FAINT, Align::Left);
         } else {
             // Show the end of long text while typing.
             let mut shown = v.clone();
-            while draw::measure(g, F::UiSemi, &shown, 13.0, 0.02) > f.w - 18.0 && !shown.is_empty() {
+            while draw::measure(g, F::UiSemi, &shown, 13.0, 0.02) > f.w - 18.0 - inset * 2.0 && !shown.is_empty() {
                 shown.remove(0);
             }
-            draw::text_t(g, F::UiSemi, &shown, f.x + 8.0, cy, 13.0, 0.02, TEXT, Align::Left);
+            draw::text_t(g, F::UiSemi, &shown, x, cy, 13.0, 0.02, TEXT, Align::Left);
             if focused && (self.time * 2.0).fract() < 0.6 {
                 let w = draw::measure(g, F::UiSemi, &shown, 13.0, 0.02);
-                draw_rectangle(f.x + 9.0 + w, f.y + 6.0, 1.5, f.h - 12.0, self.accent);
+                draw_rectangle(x + 1.0 + w, f.y + 6.0, 1.5, f.h - 12.0, self.accent);
             }
         }
         *v != old
@@ -794,6 +855,19 @@ impl Kit {
     /// Whether a kit text / number field is being typed into.
     pub fn typing(&self) -> bool {
         self.text_focus != 0 || self.edit.is_some()
+    }
+
+    /// Whether the text field `key` has the keyboard focus.
+    pub fn focused(&self, key: &str) -> bool {
+        self.text_focus != 0 && self.text_focus == uid(key)
+    }
+
+    /// Gives the text field `key` the keyboard focus (it must be drawn this frame).
+    pub fn focus_text(&mut self, ui: &mut Ui, key: &str) {
+        let id = uid(key);
+        self.text_focus = id;
+        self.text_seen = true;
+        ui.focus = id;
     }
 
     /// A draggable splitter; `v` changes by the drag distance (along x when `vertical`).
@@ -1099,7 +1173,7 @@ impl Kit {
                     draw::aa_disc(h, 5.0, if matches!(*ease, Ease::Bezier(_)) { WHITE } else { TEXT_FAINT });
                     draw::aa_ring(h, 6.5, 1.0, acc);
                 }
-                draw::text_t(g, F::Ui, "Drag the handles for a custom curve", br.x + br.w / 2.0, br.y + br.h + 10.0, 11.0, 0.0, TEXT_FAINT, Align::Center);
+                draw::text_t(g, F::Ui, t!("editor.kit.bezier_hint"), br.x + br.w / 2.0, br.y + br.h + 10.0, 11.0, 0.0, TEXT_FAINT, Align::Center);
                 self.pop_ease = Some((*id, *ease));
             }
         }
@@ -1151,10 +1225,13 @@ impl Kit {
         let (id, ok, cancel, danger) = (md.id, md.ok.clone(), md.cancel.clone(), md.danger);
         let by = r.y + r.h - 52.0;
         let mut res = None;
-        if self.button(ui, g, "kit_modal_cancel", Rect::new(r.x + r.w - 300.0, by, 130.0, 36.0), &cancel, None, false, true) || is_key_pressed(KeyCode::Escape) {
+        // The buttons grow with their labels (other languages run longer).
+        let bw = |label: &str, min: f32| (draw::measure(g, F::UiBold, label, 13.0, 0.14) + 36.0).max(min);
+        let okr = Rect::new(r.x + r.w - 20.0 - bw(&ok, 140.0), by, bw(&ok, 140.0), 36.0);
+        let cw = bw(&cancel, 130.0);
+        if self.button(ui, g, "kit_modal_cancel", Rect::new(okr.x - 10.0 - cw, by, cw, 36.0), &cancel, None, false, true) || is_key_pressed(KeyCode::Escape) {
             res = Some(false);
         }
-        let okr = Rect::new(r.x + r.w - 160.0, by, 140.0, 36.0);
         if danger {
             draw::chamfer(grow(okr, 1.0), 6.0, alpha(CORAL, 0.35));
         }
@@ -1302,7 +1379,7 @@ pub fn curve(r: Rect, e: Ease, col: Color, th: f32) {
 
 pub fn ease_label(e: Ease) -> String {
     match e {
-        Ease::Bezier(_) => "Custom curve".into(),
+        Ease::Bezier(_) => t!("editor.kit.custom_curve").into(),
         e => {
             let n = e.name();
             let mut s = String::new();

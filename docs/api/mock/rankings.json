@@ -1,0 +1,159 @@
+{
+  "players": [
+    {
+      "user": {
+        "id": "ed7692bc-bfe1-5d86-a29c-4fc1758e6468",
+        "username": "nori",
+        "displayName": "nori",
+        "image": "/avatars/nori.png"
+      },
+      "totalScore": 11279914,
+      "sRanks": 9,
+      "fullCombos": 1,
+      "songsPlayed": 5,
+      "avgAccuracy": 94.87,
+      "rank": 1
+    },
+    {
+      "user": {
+        "id": "e677316f-1a2c-5ce5-9c9f-f0ab7bf51ba0",
+        "username": "kaito",
+        "displayName": "Kaito",
+        "image": "/avatars/kaito.png"
+      },
+      "totalScore": 9905565,
+      "sRanks": 7,
+      "fullCombos": 2,
+      "songsPlayed": 5,
+      "avgAccuracy": 94.99,
+      "rank": 2
+    },
+    {
+      "user": {
+        "id": "73807623-5df1-56d4-a9ee-94ec109faa16",
+        "username": "mira",
+        "displayName": "Mira",
+        "image": "/avatars/mira.png"
+      },
+      "totalScore": 9729520,
+      "sRanks": 5,
+      "fullCombos": 0,
+      "songsPlayed": 5,
+      "avgAccuracy": 92.21,
+      "rank": 3
+    },
+    {
+      "user": {
+        "id": "31804014-205d-51ae-b07c-16d1edacfd32",
+        "username": "lumen",
+        "displayName": "Lumen",
+        "image": "/avatars/lumen.png"
+      },
+      "totalScore": 9256817,
+      "sRanks": 10,
+      "fullCombos": 2,
+      "songsPlayed": 5,
+      "avgAccuracy": 95.46,
+      "rank": 4
+    },
+    {
+      "user": {
+        "id": "290c1598-eea6-568c-9393-5dafb3f90228",
+        "username": "vexa",
+        "displayName": "Vexa",
+        "image": "/avatars/vexa.png"
+      },
+      "totalScore": 9100937,
+      "sRanks": 11,
+      "fullCombos": 5,
+      "songsPlayed": 5,
+      "avgAccuracy": 97.18,
+      "rank": 5
+    },
+    {
+      "user": {
+        "id": "d243d299-c8d2-583d-aedf-34fc2ea2ceb4",
+        "username": "tide",
+        "displayName": "tide",
+        "image": "/avatars/tide.png"
+      },
+      "totalScore": 8979746,
+      "sRanks": 0,
+      "fullCombos": 0,
+      "songsPlayed": 5,
+      "avgAccuracy": 83.05,
+      "rank": 6
+    },
+    {
+      "user": {
+        "id": "b2fc2ace-c41e-5b98-8b03-07d55177e023",
+        "username": "juno",
+        "displayName": "juno",
+        "image": "/avatars/juno.png"
+      },
+      "totalScore": 8973753,
+      "sRanks": 2,
+      "fullCombos": 0,
+      "songsPlayed": 5,
+      "avgAccuracy": 90.32,
+      "rank": 7
+    },
+    {
+      "user": {
+        "id": "c59d2bb8-133e-539c-9d5a-597755a6c44e",
+        "username": "pixl",
+        "displayName": "PIXL",
+        "image": "/avatars/pixl.png"
+      },
+      "totalScore": 8814883,
+      "sRanks": 0,
+      "fullCombos": 0,
+      "songsPlayed": 5,
+      "avgAccuracy": 88.84,
+      "rank": 8
+    },
+    {
+      "user": {
+        "id": "24898dc6-dea4-5cd0-8ed9-1df5626758c6",
+        "username": "ember",
+        "displayName": "Ember",
+        "image": "/avatars/ember.png"
+      },
+      "totalScore": 8332657,
+      "sRanks": 0,
+      "fullCombos": 0,
+      "songsPlayed": 5,
+      "avgAccuracy": 84.28,
+      "rank": 9
+    },
+    {
+      "user": {
+        "id": "b2ad9ce0-7ff1-5a50-a72c-c11af7d5d842",
+        "username": "sora",
+        "displayName": "Sora",
+        "image": "/avatars/sora.png"
+      },
+      "totalScore": 6638183,
+      "sRanks": 0,
+      "fullCombos": 0,
+      "songsPlayed": 5,
+      "avgAccuracy": 85.96,
+      "rank": 10
+    }
+  ],
+  "me": {
+    "user": {
+      "id": "ed7692bc-bfe1-5d86-a29c-4fc1758e6468",
+      "username": "nori",
+      "displayName": "nori",
+      "image": "/avatars/nori.png"
+    },
+    "totalScore": 11279914,
+    "sRanks": 9,
+    "fullCombos": 1,
+    "songsPlayed": 5,
+    "avgAccuracy": 94.87,
+    "rank": 1
+  },
+  "total": 10
+}

@@ -3,7 +3,7 @@
 Goal: everything a level shows besides its balls is **data** (`level.json` next to the charts,
 and inside the `.toki` package), authored in an **in-game editor** ("Studio") with a live preview
 through the game's own renderer. SplitScreen-quality levels without writing Rust. The longer road
-(3D world, panes, typography) is in the Toki Editor repo's ROADMAP.md; this is its first slice.
+(3D world, panes, typography) is in the Euphonia Editor repo's ROADMAP.md; this is its first slice.
 
 ## The document (`crates/toki-level/src/doc.rs`)
 

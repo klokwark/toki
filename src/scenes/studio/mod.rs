@@ -15,11 +15,14 @@
 
 mod actions;
 mod balls;
+mod claude;
 mod chrome;
 mod commands;
 pub mod demo;
-mod icons;
-mod kit;
+// The vector icons live in gfx (Settings draws them too); `studio::icons` still names them.
+pub(crate) use crate::gfx::icons;
+pub(crate) mod kit;
+pub use kit::BG;
 mod lyrics_panel;
 mod panels;
 pub mod project;
@@ -57,13 +60,25 @@ pub enum Target {
 }
 
 impl Target {
+    /// In capitals (headers, the timeline).
     pub fn label(&self, p: &Project) -> String {
         match self {
-            Target::Camera => "CAMERA".into(),
-            Target::Lane => "LANE".into(),
-            Target::Stage => "STAGE".into(),
-            Target::Post => "POST".into(),
-            Target::Layer(id) => p.level.doc.layer(id).map(|l| if l.name.is_empty() { l.id.to_uppercase() } else { l.name.to_uppercase() }).unwrap_or_default(),
+            Target::Camera => t!("editor.target.camera").into(),
+            Target::Lane => t!("editor.target.lane").into(),
+            Target::Stage => t!("editor.target.stage").into(),
+            Target::Post => t!("editor.target.post").into(),
+            Target::Layer(id) => p.level.doc.layer(id).map(|l| crate::i18n::upper(if l.name.is_empty() { &l.id } else { &l.name })).unwrap_or_default(),
+        }
+    }
+
+    /// As a name ("Camera", a layer's name): outliner rows, messages.
+    pub fn name(&self, p: &Project) -> String {
+        match self {
+            Target::Camera => t!("editor.scene.camera").into(),
+            Target::Lane => t!("editor.scene.lane").into(),
+            Target::Stage => t!("editor.scene.stage").into(),
+            Target::Post => t!("editor.scene.post").into(),
+            Target::Layer(id) => p.level.doc.layer(id).map(|l| if l.name.is_empty() { l.id.clone() } else { l.name.clone() }).unwrap_or_default(),
         }
     }
 }
@@ -106,18 +121,34 @@ pub enum Tool {
     Hand,
 }
 
-/// (tool, icon, name, shortcut, status-bar hint)
-pub const TOOLS: [(Tool, Icon, &str, &str, &str); 9] = [
-    (Tool::Select, Icon::Select, "Select", "V", "Click a ball to select it, Shift adds, drag moves it. Drag on empty space to box-select."),
-    (Tool::Draw, Icon::Pen, "Draw", "D", "Click to place the chosen ball at the snap. Drag a slide to its end. Right-click deletes."),
-    (Tool::Path, Icon::Path, "Path", "P", "Select a ball, then drag its handles: launch point, curve, swing. Right-click a handle resets it."),
-    (Tool::Speed, Icon::Speed, "Speed", "S", "Drag a ball up or down to change how fast it flies. Right-click resets to normal speed."),
-    (Tool::Erase, Icon::Eraser, "Erase", "E", "Click or drag across balls to delete them."),
-    (Tool::Knife, Icon::Knife, "Knife", "J", "Click a slide to cut it in two at that time."),
-    (Tool::Pattern, Icon::Brush, "Pattern", "B", "Drag across the ball track to fill that span with the chosen pattern at the snap."),
-    (Tool::Stretch, Icon::Stretch, "Stretch", "T", "Drag the edges of the selection to stretch or squeeze it in time."),
-    (Tool::Hand, Icon::Hand, "Hand", "H", "Drag to scroll the timeline. Wheel zooms."),
+/// (tool, icon, id, shortcut). The id is English: studio.json keeps it and QA picks tools by it
+/// (`TOKI_SHOT_TOOL`); the UI shows `tool_text`.
+pub const TOOLS: [(Tool, Icon, &str, &str); 9] = [
+    (Tool::Select, Icon::Select, "Select", "V"),
+    (Tool::Draw, Icon::Pen, "Draw", "D"),
+    (Tool::Path, Icon::Path, "Path", "P"),
+    (Tool::Speed, Icon::Speed, "Speed", "S"),
+    (Tool::Erase, Icon::Eraser, "Erase", "E"),
+    (Tool::Knife, Icon::Knife, "Knife", "J"),
+    (Tool::Pattern, Icon::Brush, "Pattern", "B"),
+    (Tool::Stretch, Icon::Stretch, "Stretch", "T"),
+    (Tool::Hand, Icon::Hand, "Hand", "H"),
 ];
+
+/// A tool's (name, toolbar tooltip, status-bar hint) in the player's language.
+pub fn tool_text(t: Tool) -> (&'static str, &'static str, &'static str) {
+    match t {
+        Tool::Select => (t!("editor.tool.select"), t!("editor.cmd.tool_select"), t!("editor.tool.select_hint")),
+        Tool::Draw => (t!("editor.tool.draw"), t!("editor.cmd.tool_draw"), t!("editor.tool.draw_hint")),
+        Tool::Path => (t!("editor.tool.path"), t!("editor.cmd.tool_path"), t!("editor.tool.path_hint")),
+        Tool::Speed => (t!("editor.tool.speed"), t!("editor.cmd.tool_speed"), t!("editor.tool.speed_hint")),
+        Tool::Erase => (t!("editor.tool.erase"), t!("editor.cmd.tool_erase"), t!("editor.tool.erase_hint")),
+        Tool::Knife => (t!("editor.tool.knife"), t!("editor.cmd.tool_knife"), t!("editor.tool.knife_hint")),
+        Tool::Pattern => (t!("editor.tool.pattern"), t!("editor.cmd.tool_pattern"), t!("editor.tool.pattern_hint")),
+        Tool::Stretch => (t!("editor.tool.stretch"), t!("editor.cmd.tool_stretch"), t!("editor.tool.stretch_hint")),
+        Tool::Hand => (t!("editor.tool.hand"), t!("editor.cmd.tool_hand"), t!("editor.tool.hand_hint")),
+    }
+}
 
 /// Snap steps per beat.
 const SNAPS: [u32; 8] = [1, 2, 3, 4, 6, 8, 12, 16];
@@ -218,6 +249,9 @@ pub struct Studio {
     demo: Option<demo::Demo>,
     /// The selection last frame (typing in a field ends when it changes).
     last_sel: Sel,
+    /// Claude (the MCP server): a screenshot waiting for the preview, the Claude panel.
+    mcp_shot: Option<claude::Shot>,
+    mcp_panel: bool,
 }
 
 impl Studio {
@@ -279,6 +313,8 @@ impl Studio {
             issues_at: -10.0,
             demo: None,
             last_sel: Sel::None,
+            mcp_shot: None,
+            mcp_panel: false,
         };
         s.load_meta(check_autosave);
         s
@@ -432,18 +468,24 @@ pub fn kind_label(k: NoteKind) -> &'static str {
     }
 }
 
+/// A kind's name as a word ("Tap"; kinds keep their English names).
+pub fn kind_name(k: NoteKind) -> String {
+    let l = kind_label(k);
+    format!("{}{}", &l[..1], l[1..].to_lowercase())
+}
+
 /// What each kind does, for tooltips.
 pub fn kind_hint(k: NoteKind) -> &'static str {
     match k {
-        NoteKind::Tap => "Tap: catch it",
-        NoteKind::Smash => "Smash: catch it and press Space on impact",
-        NoteKind::Chain => "Chain: small droplet in a stream, just be under it",
-        NoteKind::Spike => "Spike: do NOT be under it",
-        NoteKind::Slide => "Slide: lands, then rides the paddle line to its end",
-        NoteKind::Curve => "Curve: a tap whose flight swerves",
-        NoteKind::Prism => "Prism: splits into coloured balls mid-flight",
-        NoteKind::Comet => "Comet: waits beyond the horizon, then streaks in",
-        NoteKind::Eclipse => "Eclipse: the stage goes dark, its corona is the light",
+        NoteKind::Tap => t!("editor.kind_hint.tap"),
+        NoteKind::Smash => t!("editor.kind_hint.smash"),
+        NoteKind::Chain => t!("editor.kind_hint.chain"),
+        NoteKind::Spike => t!("editor.kind_hint.spike"),
+        NoteKind::Slide => t!("editor.kind_hint.slide"),
+        NoteKind::Curve => t!("editor.kind_hint.curve"),
+        NoteKind::Prism => t!("editor.kind_hint.prism"),
+        NoteKind::Comet => t!("editor.kind_hint.comet"),
+        NoteKind::Eclipse => t!("editor.kind_hint.eclipse"),
     }
 }
 
@@ -472,6 +514,10 @@ impl Scene for Studio {
     fn name(&self) -> &'static str {
         "studio"
     }
+
+    fn mcp_call(&mut self, ctx: &mut Ctx, call: crate::mcp::Call) -> Option<crate::mcp::Call> {
+        self.handle_mcp(ctx, call)
+    }
     fn presence(&self, ctx: &Ctx) -> Option<crate::presence::State> {
         Some(crate::presence::State::Charting { song: Some(crate::presence::song(ctx, &self.p.entry)) })
     }
@@ -495,6 +541,7 @@ impl Scene for Studio {
         }
         self.transport_update(ctx);
         self.poll_lyrics();
+        self.mcp_tick();
         self.keys(ctx);
         self.view_update(ctx);
         for d in std::mem::take(&mut self.pending) {
@@ -515,7 +562,7 @@ impl Scene for Studio {
                 self.save(ctx);
                 if self.p.dirty() {
                     self.autosave_now();
-                    self.say("Couldn't save, so the Studio stays open (your work is in the autosave)", CORAL);
+                    self.say(t!("editor.toast.leave_unsaved"), CORAL);
                     return None;
                 }
             }
@@ -526,7 +573,7 @@ impl Scene for Studio {
     }
 
     fn draw_bg(&mut self, ctx: &mut Ctx) {
-        clear_background(hex(0x05040b));
+        clear_background(kit::BG);
         let l = self.layout(&ctx.gfx);
         self.view_render(ctx, l.view);
     }
@@ -556,6 +603,7 @@ impl Scene for Studio {
         }
         self.draw_palette(ctx);
         self.draw_help(ctx);
+        self.draw_claude_panel(ctx);
         self.demo_draw(ctx);
     }
 }

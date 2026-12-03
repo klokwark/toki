@@ -38,6 +38,10 @@ pub fn register_url() -> String {
     format!("{}/register", base_url())
 }
 
+/// The codename of the road to the next major version: everything up to 1.0 is Zarya (заря,
+/// "dawn"); then Molniya, then Vremya for 2.0.
+pub const CODENAME: &str = "Zarya";
+
 /// "0.1" for 0.1.0, "0.1.3" for 0.1.3.
 pub fn game_version() -> String {
     version_label(env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"), env!("CARGO_PKG_VERSION_PATCH"))
@@ -152,9 +156,10 @@ struct ErrorBody {
     details: serde_json::Value,
 }
 
-/// `details.file` of an error body (publishing names the offending file).
+/// `details.file` of an error body (publishing names the offending file), or `details.detail`
+/// (what's wrong with an uploaded package).
 fn detail_file(v: &serde_json::Value) -> Option<String> {
-    v.get("file").and_then(|f| f.as_str()).map(str::to_string)
+    v.get("file").or_else(|| v.get("detail")).and_then(|f| f.as_str()).map(str::to_string)
 }
 
 #[derive(Serialize)]
@@ -190,15 +195,16 @@ impl ApiError {
     /// One line for the login screen.
     pub fn message(&self) -> String {
         match self {
-            ApiError::InvalidCredentials => "wrong email/player name or password".into(),
-            ApiError::Banned => "this account is banned".into(),
-            ApiError::RateLimited => "too many tries — wait a minute".into(),
-            ApiError::Unauthorized => "your session expired — log in again".into(),
+            ApiError::InvalidCredentials => t!("core.api.invalid_credentials").into(),
+            ApiError::Banned => t!("core.api.banned").into(),
+            ApiError::RateLimited => t!("core.api.rate_limited").into(),
+            ApiError::Unauthorized => t!("core.api.unauthorized").into(),
             ApiError::InvalidRequest(d) => match d.first() {
-                Some(m) => format!("check your input: {m}"),
-                None => "check your email/player name and password".into(),
+                // The server's own words (English).
+                Some(m) => t!("core.api.check_input", detail = m),
+                None => t!("core.api.check_login").into(),
             },
-            ApiError::Network(_) => format!("can't reach {} — check your connection", host_label()),
+            ApiError::Network(_) => t!("core.api.network", host = host_label()),
             ApiError::Rejected { code, file, .. } => {
                 let m = code_message(code);
                 match file {
@@ -206,9 +212,9 @@ impl ApiError {
                     None => m,
                 }
             }
-            ApiError::Server(code) if *code >= 500 => format!("{} is having trouble ({code}) — try again in a bit", host_label()),
-            ApiError::Server(code) => format!("unexpected answer from {} ({code})", host_label()),
-            ApiError::BadResponse(_) => format!("unexpected answer from {} — check your connection", host_label()),
+            ApiError::Server(code) if *code >= 500 => t!("core.api.server_trouble", host = host_label(), code = code),
+            ApiError::Server(code) => t!("core.api.unexpected_code", host = host_label(), code = code),
+            ApiError::BadResponse(_) => t!("core.api.unexpected", host = host_label()),
         }
     }
 
@@ -255,27 +261,31 @@ fn error_for(status: u16, body: &str, ep: Endpoint) -> ApiError {
 /// Player-facing text for the error codes of the game API.
 pub fn code_message(code: &str) -> String {
     match code {
-        "not_found" => "not found".into(),
-        "self" => "that's you!".into(),
-        "already_friends" => "you're already friends".into(),
-        "already_requested" => "request already sent".into(),
-        "file_not_allowed" => "a file in this song isn't allowed".into(),
-        "duplicate_file" => "the same file is in there twice".into(),
-        "invalid_json" => "a .json file is broken".into(),
-        "song_json_required" => "song.json is missing".into(),
-        "song_json_needs_title_and_artist" => "song.json needs a title and an artist".into(),
-        "exactly_one_audio_file" => "the song needs exactly one audio file".into(),
-        "audio_does_not_match_extension" => "the audio file isn't what its extension says".into(),
-        "image_does_not_match_extension" => "the cover image isn't what its extension says".into(),
-        "not_an_mp4" => "the video has to be an MP4".into(),
-        "at_least_one_chart" => "the song needs at least one chart".into(),
-        "file_too_large" => "a file is too large".into(),
-        "bundle_too_large" => "the song is too large (95 MB max)".into(),
-        "too_many_uploads" => "too many uploads — try again in an hour".into(),
-        "song_hidden_by_moderators" => "this song was hidden by the moderators".into(),
-        "forbidden" => "you can't do that".into(),
-        "too_many_reports" => "too many reports — try again in an hour".into(),
-        "target_not_found" => "it's not there anymore — maybe it was removed already".into(),
+        "not_found" => t!("core.api.code.not_found").into(),
+        "self" => t!("core.api.code.self").into(),
+        "already_friends" => t!("core.api.code.already_friends").into(),
+        "already_requested" => t!("core.api.code.already_requested").into(),
+        "file_not_allowed" => t!("core.api.code.file_not_allowed").into(),
+        "duplicate_file" => t!("core.api.code.duplicate_file").into(),
+        "invalid_json" => t!("core.api.code.invalid_json").into(),
+        "song_json_required" => t!("core.api.code.song_json_required").into(),
+        "song_json_needs_title_and_artist" => t!("core.api.code.song_json_needs_title_and_artist").into(),
+        "exactly_one_audio_file" => t!("core.api.code.exactly_one_audio_file").into(),
+        "audio_does_not_match_extension" => t!("core.api.code.audio_does_not_match_extension").into(),
+        "image_does_not_match_extension" => t!("core.api.code.image_does_not_match_extension").into(),
+        "not_an_mp4" => t!("core.api.code.not_an_mp4").into(),
+        "at_least_one_chart" => t!("core.api.code.at_least_one_chart").into(),
+        "file_too_large" => t!("core.api.code.file_too_large").into(),
+        "bundle_too_large" => t!("core.api.code.bundle_too_large").into(),
+        "too_many_uploads" => t!("core.api.code.too_many_uploads").into(),
+        "exactly_one_package" => t!("ui.api.exactly_one_package").into(),
+        "file_not_allowed_with_package" => t!("ui.api.file_not_allowed_with_package").into(),
+        "invalid_package" => t!("ui.api.invalid_package").into(),
+        "package_needs_title_and_artist" => t!("ui.api.package_needs_title_and_artist").into(),
+        "song_hidden_by_moderators" => t!("core.api.code.song_hidden_by_moderators").into(),
+        "forbidden" => t!("core.api.code.forbidden").into(),
+        "too_many_reports" => t!("core.api.code.too_many_reports").into(),
+        "target_not_found" => t!("core.api.code.target_not_found").into(),
         other => other.replace('_', " "),
     }
 }
@@ -514,20 +524,20 @@ pub const PASSWORD_MAX: usize = 128;
 pub fn validate(login: &str, password: &str) -> Result<(), &'static str> {
     let n = login.trim().chars().count();
     if n == 0 {
-        return Err("enter your email or player name");
+        return Err(t!("core.api.enter_login"));
     }
     if n < LOGIN_MIN {
-        return Err("that email / player name is too short");
+        return Err(t!("core.api.login_short"));
     }
     if n > LOGIN_MAX {
-        return Err("that email / player name is too long");
+        return Err(t!("core.api.login_long"));
     }
     let p = password.chars().count();
     if p == 0 {
-        return Err("enter your password");
+        return Err(t!("core.api.enter_password"));
     }
     if p > PASSWORD_MAX {
-        return Err("that password is too long (max 128 characters)");
+        return Err(t!("core.api.password_long"));
     }
     Ok(())
 }

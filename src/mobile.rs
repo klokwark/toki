@@ -5,7 +5,7 @@
 //!   * touch in a song: the slider at the bottom moves the paddle, a tap anywhere above it
 //!     smashes (`Controls`, used by the game scene), several fingers at once;
 //!   * the level folder people can drop `.toki` files into (`scan_folder`), plus files handed
-//!     over by other apps ("Open with Toki", the Java side in scripts/android/);
+//!     over by other apps ("Open with Euphonia", the Java side in scripts/android/);
 //!   * no file pickers (`pick_file`).
 //!
 //! The Java side keeps the game out of the notch and the system gesture strip at the bottom
@@ -25,7 +25,7 @@ pub fn active() -> bool {
         return true;
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    cfg!(debug_assertions) && *ON.get_or_init(|| std::env::var("TOKI_MOBILE").is_ok_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var("TOKI_MOBILE").is_ok_and(|v| v == "1"))
 }
 
 static APP_PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -61,6 +61,7 @@ pub fn portrait() -> bool {
 pub fn pick_file(title: &str, filter: &str, exts: &[&str]) -> Option<PathBuf> {
     #[cfg(not(target_os = "android"))]
     {
+        crate::cursor::release();
         rfd::FileDialog::new().add_filter(filter, exts).set_title(title).pick_file()
     }
     #[cfg(target_os = "android")]

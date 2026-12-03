@@ -1,167 +1,50 @@
-# Multiplayer
+# Multiplayer: Band mode (concept)
 
-Status: concept, nothing built yet. **Direction chosen 2026-11-27: Band mode** (below). The
-earlier concept from 2026-11-18 (Rally, Co-op Split, Versus/Royale with an authoritative
-server) is parked at the end of this file.
+Status: concept, nothing built yet. Direction chosen 2026-11-27: **Band mode**. The earlier
+concept from 2026-11-18 (Rally, Co-op Split, Versus/Royale on an authoritative server) is parked
+at the end of this file. The menu shows MULTIPLAYER greyed out with COMING SOON™ until then.
 
-## The idea in one paragraph
+## The idea
 
-Special **band levels** for 2-4 players. The song is split into its stems (drums, bass,
-synth, vocals) and **every paddle plays one stem**: its own lane, its own chart, made from that
-instrument alone. Hit well and your stem plays loud and clear; miss and it drops out of the mix,
-so everybody *hears* who is struggling. At section changes the stems **rotate between the
-players**, so everyone gets the drums, the bass line, the vocals. Play it **together** (Band) or
-**against each other** (Band Battle); the special mode **Spotlight** adds a lead part that the
-best player takes and the others try to steal. Built so that the same levels and rules work in
-3D VR later: **VR is a paid DLC** (v3), see [VR (DLC)](#vr-dlc).
+Special band levels for 2-4 players. The song is split into its stems (drums, bass, synth,
+vocals) and every paddle plays one stem: its own lane, its own chart, made from that instrument
+alone. Hit well and your stem plays loud and clear; miss and it drops out of the mix, so
+everybody hears who is struggling. At section changes the stems **rotate** between the players,
+so everyone gets the drums, the bass line, the vocals: that's also what keeps a sparse part (bass)
+from being boring for a whole song. Play together (**Band**) or against each other (**Band
+Battle**); **Spotlight** adds a lead part the best player takes and the others try to steal.
 
 | Mode | Players | Together / against | Where |
 |---|---|---|---|
-| **Band** | 2-4 (1 with backing band) | together | base game |
-| **Band Battle** | 2-4 | against | base game |
-| **Spotlight** (special mode) | 2-4 | against, with a lead part | special mode (event / unlock / DLC, open) |
+| Band | 2-4 (1 with backing band) | together | base game |
+| Band Battle | 2-4 | against | base game |
+| Spotlight | 2-4 | against, with a lead part | base game, as a special / event mode |
+| VR (all of the above) | 1-4 | both | paid DLC (v3) |
+
+## Decisions (2026-11-27)
+
+- **Swaps within songs** are the answer to uneven parts: nobody keeps the dull stem for long.
+  Still give every stem at least one standout moment per song (a bass slide run, a vocal comet
+  phrase) so each part is fun while you have it.
+- **VR is a paid DLC**, VR rooms included. Flat players can share a room with VR players without
+  owning it.
+- **Online is a relay, not an authoritative game server:** every player judges their own hits
+  against their own calibrated clock; the server syncs the song clock and relays events.
+- **Solo play works from day one** (the other stems as an always-clean backing band), so the mode
+  is never empty.
+- **Spotlight in the base game** (special / event mode): it's the most shareable moment; sell VR
+  and song packs instead.
+- Leanings on the open questions: in Band (co-op) a player may keep a favourite stem; in Band
+  Battle fairness wins (always rotate). A missed stem goes quieter and muffled first, silent only
+  at zero health. Solos: the others get a light cheer meter (no fail). Launch with 6-10 songs
+  with really good stems rather than many rough splits.
+- Risks to watch: Demucs bleed (prefer artist stems; listen to every split), stem rights (ask for
+  stems in every licence deal now), scope (ship the core before Spotlight extras).
 
 ## Band levels
 
-A band level is an ordinary level plus a `band` block: the stems, one chart per stem and
-difficulty, and where the stems change hands.
-
-### The stems and their feel
-
-Four stems is the standard; a level may have 2-6. Each stem's chart is made from that stem's
-audio (the generator already follows pitch, turns hi-hat runs into chains and held notes into
-slides, so each instrument plays differently on its own):
-
-| Stem | Colour (default) | Plays like |
-|---|---|---|
-| **Drums** | pink | dense taps, smashes on the snare and kick accents, chains on hi-hat runs |
-| **Bass** | violet | fewer balls, long slides, low and wide paddle moves |
-| **Synth / melody** | cyan | curves following the melody, prisms on chords |
-| **Vocals / lead** | gold | slides along held notes, comets on phrase starts, rests between lines |
-
-Every ball takes its stem's colour; every paddle shows the icon and colour of the stem it plays
-right now.
-
-### Fewer players than stems
-
-The level says how stems group for each player count (or the editor does it automatically):
-
-- **4 players:** one stem each.
-- **3 players:** e.g. drums · bass · synth+vocals (two stems merged into one chart).
-- **2 players:** rhythm (drums+bass) · melody (synth+vocals).
-- **1 player:** the level is playable alone: you play the part the rotation gives you, the
-  other stems are the **backing band** (played automatically, always clean). Good for practice
-  and for when nobody else is online.
-
-Each player picks their own difficulty; every stem has a chart per difficulty, and a swap keeps
-your difficulty.
-
-### The swap (Wechsel)
-
-At swap points the stems move to other players.
-
-- **When:** at section changes (intro, build-up, drop, breakdown, outro: the sections the shows
-  already use) or at swap cues the level author places. Never in the middle of a phrase.
-- **Gap:** every swap sits in a short gap (at least half a bar with no balls in any stem; the
-  chart generator keeps it free). No ball is ever in flight during a swap.
-- **Warning:** one bar ahead your paddle starts pulsing in the colour of your next stem, its icon
-  shows above the paddle, a short riser plays. On the swap beat: a flash, the lanes re-colour.
-- **Rules** (per swap point, or one for the whole level):
-  - `rotate`: everybody moves one stem on (default; over a song everyone plays every stem),
-  - `shuffle`: random, but never the stem you just had,
-  - `best_lead`: the best player of the last section gets the lead stem (vocals / melody),
-  - `keep`: no swap (for a section that should stay with its players).
-- **Solo:** a breakdown can give the stage to one stem alone (e.g. only vocals). Whoever has it
-  plays a solo; the others are **crowd** for that part: they can tap along to fill a cheer meter
-  that boosts the soloist's stem.
-- **Unison:** moments where every stem has a ball on the same beat (the drop's first downbeat,
-  the final hit). If everybody catches it: a big shared light hit and a bonus.
-
-### Stem health = the mix
-
-Each stem has a health from 0 to 1. Hits raise it, misses lower it, it slowly recovers.
-
-- The stem's volume and filter follow it: full health = loud and clear, low = quiet and muffled
-  (low-pass), 0 = gone until the next good hits.
-- The show reacts too: stem health is available as a **modulator** (`stem:drums` etc.), so a
-  level's lights, lasers and layers can follow how well each part is played.
-- Everybody hears the same mix: it *is* the score you can listen to.
-
-## The modes
-
-### Band (together)
-
-- One **band score** and one **crowd meter** (shared life). Combo is per player, plus a band
-  combo that only counts when every stem is alive.
-- Unisons and full sections without a dropped stem give big bonuses.
-- **Fail:** the crowd meter empties and the crowd leaves (the song fades out); retry together.
-- Results: the band's grade, plus per player which stems they played and how well (a small
-  "who carried the drums" card).
-
-### Band Battle (against each other)
-
-- Same level, same swaps, but each player scores for themselves.
-- **Fair by design:** with `rotate`, everyone plays every stem equally long. Stems are weighted
-  (a dense drum part and a sparse bass part are worth the same over a section), so nobody wins
-  just because of the part they were dealt.
-- Your stem still drops out when you miss: everyone hears it.
-- Winner: highest score; ties go to the better accuracy.
-
-### Spotlight (special mode)
-
-A Band Battle with a **lead part** under a spotlight.
-
-- One stem (usually vocals / melody) is the **lead**. Whoever plays it stands in the spotlight:
-  **double points**, but the lead chart is the hardest (more comets, curves and spikes), and
-  the crowd cheers for them.
-- **Stealing the spotlight:** at every swap point the best player of the last section takes the
-  lead (`best_lead`). In between, a **perfect streak** (e.g. 16 PERFECTs in a row) lets you steal
-  it at the next bar line.
-- Holding the spotlight to the end of the song gives an **encore bonus**.
-- Feels like a live show where the band members fight for the front of the stage.
-- Whether it is an event mode, an unlock or part of a DLC is open.
-
-## Screen layout
-
-**2D (now):** 2-4 lanes side by side, all starting at the same horizon point and fanning out to
-the paddle line, like instrument risers on one stage. Each lane is in its stem's colour, each
-paddle has its player's name and stem icon. Your own lane is slightly larger and in the centre
-of the screen when playing online (on one PC every lane is the same size).
-
-**3D / VR (v3, the VR DLC):** the same layout as a semicircle on a real stage: each lane is a light beam from
-the horizon to your spot, your bandmates stand next to you and you see their paddles and hits.
-The spotlight is a real light on whoever has the lead. Your stem's audio can come from your side
-of the stage (spatial audio).
-
-To keep that possible, everything is placed in **song time and stage space** from the start:
-lane positions are angles on an arc around the stage centre and the paddle position is a
-point along your lane, never screen pixels. The 2D view is a camera looking at that stage.
-(The level format's world space, lane x -1..1 with z away from the paddle line, is the start of
-this.)
-
-## VR (DLC)
-
-Decided 2026-11-27: **VR comes as a paid DLC**, because it is extra content (its own stage,
-controls, comfort options and testing), not just another camera.
-
-- **Base game:** flat 2D, all modes (Band, Band Battle, and Spotlight however that is sold),
-  local and online. Everything is built VR-ready (song time + stage space), but nothing VR ships.
-- **VR DLC:** the game in a headset: the 3D stage, hand-held paddles, spatial stem audio, the
-  spotlight as a real light, VR comfort settings (seated / standing, snap turn, reduced
-  flashing). Works with every band level and every solo level, no separate charts.
-- **Mixed rooms:** VR and flat players can play in the same room; the level, swaps and scoring
-  are identical, only the view differs. A flat player doesn't need the DLC to play with a VR
-  friend.
-- **Ownership:** Steam DLC on Steam; a tokigame.com purchase on the account elsewhere (the same
-  check as any other DLC).
-- Open: which headsets first (SteamVR / OpenXR on PC is the natural start; standalone Quest
-  would be a separate port).
-
-## What it needs
-
-### Level format
-
-A `band` block in `level.json` (next to the existing charts; inside `.toki` packages too):
+An ordinary level plus a `band` block (in level.json, inside .toki packages too): stems, one
+chart per stem and difficulty, how stems group per player count, and swap points.
 
 ```json
 "band": {
@@ -186,72 +69,69 @@ A `band` block in `level.json` (next to the existing charts; inside `.toki` pack
 }
 ```
 
-Times are song seconds. Charts use the existing chart format, one file per stem and difficulty.
+- **Stems:** 4 standard, 2-6 allowed. Drums (pink): dense taps, smashes, hi-hat chains. Bass
+  (violet): fewer balls, long slides, wide moves. Synth (cyan): curves on the melody, prisms on
+  chords. Vocals (gold): slides on held notes, comets on phrase starts. Balls and paddles take
+  their stem's colour and icon.
+- **Fewer players than stems:** stems merge per `parts`; 1 player plays the rotation's part with
+  the rest as backing band. Each player picks their own difficulty; a swap keeps it.
+- **Swaps:** at section changes or author cues, never mid-phrase, always in a ball-free gap
+  (half a bar at least). One bar ahead the paddle pulses in the next stem's colour with its
+  icon and a riser; flash and re-colour on the beat. Rules: `rotate` (default), `shuffle` (never
+  the same stem; may be cut), `best_lead`, `keep`. Solos give one stem the stage; unisons are
+  shared hits with a bonus.
+- **Stem health = the mix:** 0..1 per stem; volume and low-pass follow it; available to shows as
+  a modulator (`stem:drums`). Everybody hears the same mix.
 
-### Stems
+## Modes
 
-- **Best:** stems from the artist or label (many releases have them; worth asking for every
-  licensed song).
-- **Otherwise:** separated offline when the level is made (an AI stem splitter such as Demucs,
-  run in the Studio or a `tools/` script), never in the game. Rights: stems are part of the song,
-  so they need the same permission as the song itself.
-- The Studio gets a **Band** panel: import or split stems, generate a chart per stem, place swap
-  points, solos and unisons, preview 1-4 players.
+- **Band:** one band score and crowd meter (shared life), per-player combo plus a band combo
+  while every stem is alive; unison and clean-section bonuses; the crowd leaving fades the song.
+  Results show the band grade and who carried which stem.
+- **Band Battle:** same level and swaps, own scores; stems weighted so the dealt part never
+  decides the winner; ties go to accuracy.
+- **Spotlight:** the lead stem scores double and is the hardest chart; the best player of the
+  last section takes it at each swap, a perfect streak (e.g. 16) steals it at the next bar;
+  holding it to the end gives an encore bonus.
 
-### Audio engine
+## Screen and VR
 
-Up to 6 stems decoded and mixed sample-locked in the existing audio callback (the song clock
-stays the one source of time), with a gain and a low-pass per stem driven by stem health.
-Memory: 4 decoded stems of a 3-minute song ≈ 4 × 63 MB at 44.1 kHz stereo f32; decode to i16
-(half that) or stream from disk.
+2D: 2-4 lanes fanning out from one horizon like risers on a stage; online your lane is a bit
+bigger and centred. Everything lives in song time and stage space (lanes as angles on an arc,
+paddles as points along a lane), never screen pixels, so the same levels and rules work in VR.
 
-### Online
+**VR (paid DLC, v3):** the semicircle stage in 3D, hand-held paddles, spatial stem audio, a real
+spotlight, comfort options; every band and solo level, no separate charts. Mixed VR + flat rooms;
+flat players need no DLC. Steam DLC on Steam, a tokigame.com purchase elsewhere. First target
+SteamVR / OpenXR on PC; standalone Quest would be a separate port.
 
-Built for latency like a rhythm game, not a shooter:
+## Tech
 
-- **Each player's hits are judged on their own machine**, against their own calibrated audio
-  clock. A PERFECT must feel like a PERFECT at any ping.
-- The server is a **relay with a shared song clock**: clients sync their clock to it (several
-  pings, median), the server announces "song starts at server time X", everyone counts down to it.
-- Clients send small **events in song time**: hit / miss (with the judgement), stem health a few
-  times per second, streaks. Everyone applies them to the mix and the scoreboard.
-- **Swaps are deterministic** (level data + rule). `best_lead` and spotlight steals are decided at
-  the bar before and announced a full bar ahead, more than enough time to arrive anywhere.
-- Transport: WebSocket (works through Cloudflare, TLS included, no extra ports); rooms, auth and
-  results over the existing HTTPS API; invites over the existing live event stream.
-- The server checks plausibility (input rate, judgement counts against the chart); ranked play
-  later can re-run a player's input against the chart to verify it.
-- Disconnect: 10 s to come back, then the backing band takes over that stem; the song never stops.
-
-### Local play
-
-Band mode works on one PC too: 2-4 controllers (the game already supports them), or keyboard +
-controllers. This is also the **first thing to build**: it proves the gameplay without any
-networking.
+- **Stems:** artist stems first; else split offline (Demucs) in the Studio or a tools/ script,
+  never in the game. Same rights as the song.
+- **Studio Band panel:** import / split stems, chart per stem, swaps, solos, unisons, preview
+  1-4 players.
+- **Audio:** up to 6 stems mixed sample-locked in the audio callback (the song clock stays the
+  one source of time), gain + low-pass per stem. Memory: decode to i16 or stream.
+- **Online:** local judging; clock sync to the server (several pings, median) and a shared start
+  time; small song-time events (hit/miss, stem health a few times per second, streaks); swaps
+  deterministic, spotlight decisions announced a bar ahead. WebSocket through Cloudflare; rooms,
+  auth and results over the HTTPS API; invites over the live event stream. Plausibility checks
+  on the server; ranked play later re-runs input against the chart. Disconnect: 10 s, then the
+  backing band takes the stem; the song never stops.
+- **Local play first:** 2-4 controllers (or keyboard + controllers) on one PC proves the
+  gameplay with no networking.
 
 ## Milestones
 
-1. **Stem playback**: the audio engine plays stems in sync with per-stem gain and filter; stem
-   health drives them.
-2. **Band level format + one hand-made level** (stems, 4 charts, swaps); 2-4 lanes on screen.
-3. **Local Band and Band Battle** with controllers; tune swaps, warnings, health, scoring.
-4. **Studio Band panel**: stem import / split, chart per stem, swap and unison editing.
-5. **Spotlight** rules on top of Band Battle.
-6. **Online**: clock-sync relay server, rooms with codes and friend invites, event stream,
-   backing band on disconnect.
-7. **v3, VR DLC**: the semicircle stage in 3D / VR, OpenXR, hand-held paddles, DLC ownership.
-
-## Open questions
-
-- Can the same player keep a favourite stem (`keep` for one player only), or does fairness
-  always win in Band Battle?
-- How strongly should a missed stem drop out: fully silent, or only quieter, so the song never
-  sounds broken?
-- Crowd role during solos: worth it, or simply a rest for the others?
-- Spotlight: base game special mode or part of a paid pack?
-- How many launch songs need stems (and from where)?
-
----
+1. Stem playback with health-driven gain and filter. Quick test: a normal solo level where your
+   stem drops out when you miss, the bot playing the rest. If that feels great, the mode will.
+2. Band level format + one hand-made level; 2-4 lanes on screen.
+3. Local Band and Band Battle with controllers; tune swaps, warnings, health, scoring.
+4. Studio Band panel.
+5. Spotlight on top of Band Battle.
+6. Online: clock-sync relay, rooms with codes and invites, backing band on disconnect.
+7. v3, VR DLC: OpenXR stage, hand-held paddles, ownership check.
 
 ## Earlier concept (2026-11-18, parked)
 
@@ -274,6 +154,7 @@ plays alone and compares scores".
 Proposed build order: the netcode foundation together with **Co-op Split** (the easiest mode to
 network, it proves sync and handoffs), then **Rally** (the signature mode), then the **party DLC**.
 
+---
 
 ### Rally (1v1): rhythm tennis
 
@@ -315,6 +196,7 @@ still lands on the beat. Your own hits are predicted instantly and confirmed by 
 **Open questions:** how much aim feels good without making rallies unwinnable; whether both
 players should see each other's timing judgement; serve rules at the song start.
 
+---
 
 ### Co-op Split (2): the SplitScreen mode
 
@@ -336,6 +218,7 @@ gets a `coop` chart per difficulty (optional; songs without one use the automati
 **Netcode.** The easiest mode: each player is alone on their half, latency only matters for
 handoffs and duets (judged by the server from each player's own timing).
 
+---
 
 ### Versus / Royale (2-16): party DLC
 
@@ -359,6 +242,7 @@ attacks scheduled in song time.
 party advertises it). Ownership: Steam DLC on Steam, a tokigame.com purchase on the account
 elsewhere. Open question: also allow local couch play (one PC, controllers) for real parties?
 
+---
 
 ### Shared by all modes
 

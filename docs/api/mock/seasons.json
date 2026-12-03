@@ -1,0 +1,26 @@
+{
+  "seasons": [
+    {
+      "id": "s1",
+      "number": 1,
+      "name": "Season 1: Aioli",
+      "state": "live",
+      "startsAt": "2026-12-01T00:00:00Z",
+      "endsAt": "2027-02-28T23:59:59Z",
+      "rewards": [
+        {
+          "division": "gold",
+          "item": "paddle.gilded"
+        },
+        {
+          "division": "diamond",
+          "item": "trail.prism"
+        },
+        {
+          "division": "toki",
+          "item": "title.season1_toki"
+        }
+      ]
+    }
+  ]
+}

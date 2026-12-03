@@ -7,128 +7,77 @@
 //! spinning sparkle are drawn live.
 //! Variant 0 = wordmark, 1 = mark (ball + paddle) for small spots.
 
+//! The Euphonia logo "Hit": a pink ball above a tilted paddle; in the wordmark the ball is the o.
+//!
+//! The art lives in assets/logo/ (rendered from the brand vectors by tools/logo_art.py):
+//! wordmark.png (the letters of "euphonia" without the o, white), ball.png (the o, brand pink)
+//! and mark.png (ball + paddle). The game draws the pieces from those images, so the logo still
+//! assembles on the beat (letters drop in, the ball pops in) and the ball breathes with the
+//! music; the soft glow behind the ball (song accent colour) is drawn live.
+//! Variant 0 = wordmark, 1 = mark for small spots.
+
 use crate::gfx::draw;
 use crate::gfx::Gfx;
 use crate::util::*;
 use macroquad::models::{draw_mesh, Mesh, Vertex};
 use macroquad::prelude::*;
 
-const FUCHSIA: Color = Color { r: 1.0, g: 0.31, b: 0.85, a: 1.0 };
-const VIOLET: Color = Color { r: 0.49, g: 0.30, b: 1.0, a: 1.0 };
-const INK_TOP: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
-const INK_BOT: Color = Color { r: 0.85, g: 0.81, b: 1.0, a: 1.0 };
-const SHADOW: Color = Color { r: 0.14, g: 0.06, b: 0.25, a: 1.0 };
-/// tan(12°): the italic slant of the lettering.
-const SLANT: f32 = 0.2126;
-/// Centre of the ball-O in design space.
-const O_C: Vec2 = vec2(430.0, 150.0);
-const BALL_R: f32 = 38.0;
+/// Brand pink (#E05CD5).
+pub const PINK: Color = Color { r: 0.878, g: 0.361, b: 0.835, a: 1.0 };
+/// Brand ink (#14102A).
+pub const INK: Color = Color { r: 0.078, g: 0.063, b: 0.165, a: 1.0 };
+/// Centre of the ball-o in wordmark design space (brand SVG units / 10, baseline y = 0).
+const O_C: Vec2 = vec2(539.32, -52.8);
+/// Centre of the wordmark's ink (letters x 5.2..876, ascender -150.6, descender 41.8).
+const WORD_C: Vec2 = vec2(440.6, -54.4);
+/// Screen pixels per wordmark unit at size 1 (≈ the width the old wordmark had).
+const WORD_UNIT: f32 = 0.92;
+/// Screen pixels per mark unit (brand SVG units) at size 1.
+const MARK_UNIT: f32 = 2.4;
+/// The mark's ball centre and radius, around the centre of the mark's viewBox.
+const MARK_BALL: Vec2 = vec2(0.0, -13.28);
+const MARK_BALL_R: f32 = 16.0;
 
 fn appear(k: f32, delay: f32, dur: f32) -> f32 {
     clamp01((k - delay) / dur)
 }
 
-/// Maps logo design space (0..1064 x 0..372, y down) to the screen.
-#[derive(Clone, Copy)]
-struct Xf {
-    c: Vec2,
-    s: f32,
-}
-
-impl Xf {
-    fn p(&self, x: f32, y: f32) -> Vec2 {
-        let sx = x - SLANT * y;
-        self.c + vec2(sx - 500.0, y - 186.0) * self.s
-    }
-}
-
-/// Assembly progress of each piece for a logo progress `k` (0 = nothing, 1 = complete).
-struct Reveal {
-    t: f32,
-    o: f32,
-    k: f32,
-    i: f32,
-    pad: f32,
-    ball: f32,
-    sparkle: f32,
-}
-
-impl Reveal {
-    fn at(k: f32) -> Reveal {
-        Reveal {
-            t: ease_out_back(appear(k, 0.0, 0.3)),
-            o: appear(k, 0.12, 0.35),
-            k: ease_out_back(appear(k, 0.26, 0.3)),
-            i: ease_out_back(appear(k, 0.36, 0.3)),
-            pad: ease_out_expo(appear(k, 0.5, 0.35)),
-            ball: ease_out_back(appear(k, 0.25, 0.25)),
-            sparkle: ease_out_back(appear(k, 0.75, 0.25)),
-        }
-    }
-}
-
-/// Pieces fall in from above.
+/// Letters fall in from above (design units).
 fn drop(a: f32) -> Vec2 {
-    vec2(0.0, (1.0 - a) * -140.0)
+    vec2(0.0, (1.0 - a) * -90.0)
 }
 
 fn glow_color(acc: Color) -> Color {
-    mix(FUCHSIA, acc, 0.3)
+    mix(PINK, acc, 0.3)
 }
 
 // ====================================================================== art images
 
-/// Pixels per design unit in wordmark.png and ball.png. Every art image is a multiple of
-/// 16 px on both sides, so each of its 5 mip levels is exactly half the one before.
-const ART_SCALE: f32 = 2.0;
-/// Pixels per mark unit (ring radius 60) in mark.png.
-const MARK_SCALE: f32 = 4.0;
-
-/// Where design space sits in one of the art images.
+/// Where design space sits in one of the art images (must match tools/logo_art.py).
 pub struct Sheet {
-    pub file: &'static str,
-    /// Design coordinates of the image's top-left corner (x already slanted for the wordmark).
+    /// Design coordinates of the image's top-left corner.
     min: Vec2,
     /// Size in design units.
     size: Vec2,
-    scale: f32,
-    slanted: bool,
 }
-
-/// Letters, ring and paddle (no ball: it pulses on its own).
-const BODY: Sheet = Sheet { file: "wordmark.png", min: vec2(-96.0, -8.0), size: vec2(1184.0, 400.0), scale: ART_SCALE, slanted: true };
-/// The ball inside the O, with its highlight.
-const BALL: Sheet = Sheet {
-    file: "ball.png",
-    min: vec2(O_C.x - SLANT * O_C.y - 48.0, O_C.y - 48.0),
-    size: vec2(96.0, 96.0),
-    scale: ART_SCALE,
-    slanted: true,
-};
-/// The compact mark, in units of its ring radius at size 1 (60), centred on the ring.
-const MARK: Sheet = Sheet { file: "mark.png", min: vec2(-64.0, -64.0), size: vec2(136.0, 168.0), scale: MARK_SCALE, slanted: false };
-
-pub const SHEETS: [&Sheet; 3] = [&BODY, &BALL, &MARK];
 
 impl Sheet {
-    pub fn px_size(&self) -> (u32, u32) {
-        ((self.size.x * self.scale).round() as u32, (self.size.y * self.scale).round() as u32)
-    }
     /// Texture coordinate of a design point.
     fn uv(&self, p: Vec2) -> Vec2 {
-        let q = if self.slanted { vec2(p.x - SLANT * p.y, p.y) } else { p };
-        (q - self.min) / self.size
+        (p - self.min) / self.size
     }
-    /// Design point at a corner of the image (for drawing the whole image).
-    fn corner(&self, fx: f32, fy: f32) -> Vec2 {
-        let q = self.min + self.size * vec2(fx, fy);
-        if self.slanted {
-            vec2(q.x + SLANT * q.y, q.y)
-        } else {
-            q
-        }
+    fn corners(&self) -> [Vec2; 4] {
+        let (a, b) = (self.min, self.min + self.size);
+        rect_pts(a.x, a.y, b.x, b.y)
     }
 }
+
+/// The letters of "euphonia" without the ball-o (2.5 px per unit).
+const BODY: Sheet = Sheet { min: vec2(-8.0, -166.0), size: vec2(896.0, 224.0) };
+/// The ball-o (2.5 px per unit).
+const BALL: Sheet = Sheet { min: vec2(O_C.x - 64.0, O_C.y - 64.0), size: vec2(128.0, 128.0) };
+/// The mark, around the centre of its viewBox (8 px per unit).
+const MARK: Sheet = Sheet { min: vec2(-36.0, -36.0), size: vec2(72.0, 72.0) };
 
 /// The three logo images on the GPU (mipmapped: the logo is drawn at many sizes).
 pub struct LogoArt {
@@ -144,7 +93,7 @@ pub const EMBEDDED: [&[u8]; 3] = [
     include_bytes!("../assets/logo/mark.png"),
 ];
 
-/// Decode PNGs (in SHEETS order); no GPU needed, so this can run on a worker thread.
+/// Decode PNGs (wordmark, ball, mark); no GPU needed, so this can run on a worker thread.
 pub fn decode(files: [&[u8]; 3]) -> [Image; 3] {
     files.map(|b| Image::from_file_with_format(b, Some(ImageFormat::Png)).expect("logo art PNG"))
 }
@@ -220,11 +169,11 @@ unsafe fn upload_levels(raw: u32, levels: &[Image]) {
 }
 
 /// Draw the part of `sheet` covered by the design-space quad `pts`, moved by `to_screen`.
-fn piece(tex: &Texture2D, sheet: &Sheet, pts: [Vec2; 4], a: f32, to_screen: impl Fn(Vec2) -> Vec2) {
-    if a <= 0.0 {
+fn piece(tex: &Texture2D, sheet: &Sheet, pts: [Vec2; 4], tint: Color, to_screen: impl Fn(Vec2) -> Vec2) {
+    if tint.a <= 0.0 {
         return;
     }
-    let col = Color::new(1.0, 1.0, 1.0, a.min(1.0));
+    let col = Color::new(tint.r, tint.g, tint.b, tint.a.min(1.0));
     let vertices = pts
         .iter()
         .map(|p| {
@@ -240,349 +189,95 @@ fn rect_pts(x0: f32, y0: f32, x1: f32, y1: f32) -> [Vec2; 4] {
     [vec2(x0, y0), vec2(x1, y0), vec2(x1, y1), vec2(x0, y1)]
 }
 
-/// Regions of wordmark.png, cut through the empty gaps between the pieces (shadows included).
-const CUT_T: [f32; 4] = [-8.0, -8.0, 275.5, 326.0];
-const CUT_O: [f32; 4] = [275.5, -8.0, 603.5, 326.0];
-const CUT_K: [f32; 4] = [603.5, -8.0, 968.5, 326.0];
-const CUT_I: [f32; 4] = [968.5, -8.0, 1084.0, 326.0];
-const CUT_PAD: [f32; 4] = [-8.0, 326.0, 620.0, 390.0];
+/// The letters of wordmark.png, cut through the gaps between them (x ranges), in reading order;
+/// the ball-o sits between h and n.
+const LETTERS: [(f32, f32); 7] = [(-8.0, 118.0), (118.0, 236.5), (236.5, 361.3), (361.3, 477.7), (601.0, 718.5), (718.5, 769.5), (769.5, 888.0)];
+/// When each letter starts to drop in (logo progress k), and the ball.
+const LETTER_AT: [f32; 7] = [0.0, 0.07, 0.14, 0.21, 0.38, 0.45, 0.52];
+const BALL_AT: f32 = 0.28;
 
-fn cut(c: [f32; 4]) -> [Vec2; 4] {
-    rect_pts(c[0], c[1], c[2], c[3])
-}
-
+/// The logo. `c` centre, `s` size (1 = boot screen), `k` assembly progress (0 = nothing, 1 =
+/// complete), `pulse` the beat (0..1), `acc` the song's accent (tints the glow).
 #[allow(clippy::too_many_arguments)]
-pub fn draw_logo(g: &Gfx, variant: usize, c: Vec2, s: f32, k: f32, time: f32, pulse: f32, acc: Color, _acc2: Color) {
+pub fn draw_logo(g: &Gfx, variant: usize, c: Vec2, s: f32, k: f32, _time: f32, pulse: f32, acc: Color, _acc2: Color) {
     let art = &g.logo;
     if variant % 2 == 1 {
         mark(g, art, c, s, k, pulse, acc);
         return;
     }
-    let xf = Xf { c, s: s * 0.78 };
-    let rv = Reveal::at(k);
+    let u = s * WORD_UNIT;
+    let at = |p: Vec2| c + (p - WORD_C) * u;
+    let ball = ease_out_back(appear(k, BALL_AT, 0.3));
 
-    // Glow behind the ball-O.
+    // Glow behind the ball-o.
     g.additive(true);
-    draw::glow_raw(g, xf.p(O_C.x, O_C.y), 260.0 * xf.s * (1.0 + pulse * 0.15), alpha(glow_color(acc), 0.32 * rv.o));
+    draw::glow_raw(g, at(O_C), 150.0 * u * (1.0 + pulse * 0.15), alpha(glow_color(acc), 0.3 * clamp01(ball)));
     g.additive(false);
 
-    let at = |off: Vec2| move |p: Vec2| xf.p(p.x + off.x, p.y + off.y);
-    piece(&art.body, &BODY, cut(CUT_T), clamp01(rv.t * 1.5), at(drop(rv.t)));
-    piece(&art.body, &BODY, cut(CUT_K), clamp01(rv.k * 1.5), at(drop(rv.k)));
-    piece(&art.body, &BODY, cut(CUT_I), clamp01(rv.i * 1.5), at(drop(rv.i)));
-    if rv.o > 0.0 {
-        let sc = ease_out_back(rv.o) * (1.0 + pulse * 0.05);
-        piece(&art.body, &BODY, cut(CUT_O), clamp01(rv.o * 2.0), |p| {
-            let q = O_C + (p - O_C) * sc;
-            xf.p(q.x, q.y)
-        });
+    for (&(x0, x1), &delay) in LETTERS.iter().zip(LETTER_AT.iter()) {
+        let a = ease_out_back(appear(k, delay, 0.3));
+        if a <= 0.0 {
+            continue;
+        }
+        let d = drop(a);
+        piece(&art.body, &BODY, rect_pts(x0, BODY.min.y, x1, BODY.min.y + BODY.size.y), alpha(WHITE, clamp01(a * 1.5)), |p| at(p + d));
     }
-    if rv.pad > 0.0 {
-        piece(&art.body, &BODY, cut(CUT_PAD), 1.0, |p| xf.p(p.x * rv.pad, p.y));
-    }
-    // The ball inside the O.
-    if rv.o > 0.0 && rv.ball > 0.0 {
-        let sc = rv.ball * (1.0 + pulse * 0.2);
-        let pts = [BALL.corner(0.0, 0.0), BALL.corner(1.0, 0.0), BALL.corner(1.0, 1.0), BALL.corner(0.0, 1.0)];
-        piece(&art.ball, &BALL, pts, 1.0, |p| {
-            let q = O_C + (p - O_C) * sc;
-            xf.p(q.x, q.y)
-        });
-    }
-    if rv.sparkle > 0.0 {
-        let p = xf.p(1150.0, 4.0);
-        draw::sparkle(p, (34.0 + pulse * 10.0) * xf.s * rv.sparkle, time * 0.5, WHITE);
+    if ball > 0.0 {
+        let sc = ball * (1.0 + pulse * 0.12);
+        piece(&art.ball, &BALL, BALL.corners(), WHITE, |p| at(O_C + (p - O_C) * sc));
     }
 }
 
-/// Compact mark: ball-O over a slanted paddle.
+/// The mark: the paddle swings in, the ball drops onto it and breathes with the beat.
 fn mark(g: &Gfx, art: &LogoArt, c: Vec2, s: f32, k: f32, pulse: f32, acc: Color) {
-    let a = ease_out_back(appear(k, 0.0, 0.4));
-    let r = 60.0 * s * a * (1.0 + pulse * 0.05);
+    let u = s * MARK_UNIT;
+    let pa = ease_out_expo(appear(k, 0.0, 0.4));
+    let ba = ease_out_back(appear(k, 0.15, 0.4));
     g.additive(true);
-    draw::glow_raw(g, c, r * 2.6, alpha(glow_color(acc), 0.35 * a));
+    draw::glow_raw(g, c + MARK_BALL * u, MARK_BALL_R * 3.2 * u * (1.0 + pulse * 0.15), alpha(glow_color(acc), 0.35 * clamp01(ba)));
     g.additive(false);
-    if r <= 0.0 {
+    if pa > 0.0 {
+        piece(&art.mark, &MARK, rect_pts(-36.0, 7.0, 36.0, 36.0), alpha(WHITE, clamp01(pa * 2.0)), |p| c + vec2(p.x * pa, p.y) * u);
+    }
+    if ba > 0.0 {
+        let sc = 1.0 + pulse * 0.12;
+        let fall = vec2(0.0, (1.0 - ba) * -24.0);
+        piece(&art.mark, &MARK, rect_pts(-36.0, -36.0, 36.0, 7.0), alpha(WHITE, clamp01(ba * 1.5)), |p| c + (MARK_BALL + (p - MARK_BALL) * sc + fall) * u);
+    }
+}
+
+/// Wordmark width in the menu bar (see [`bar_logo`]).
+pub const BAR_WORD_W: f32 = 871.0 * BAR_WORD_UNIT;
+const BAR_WORD_UNIT: f32 = 0.125;
+
+/// The horizontal lockup in the menu bar: the mark centred on `c` (about 34 px tall), the
+/// wordmark to its right (x-height ~14 px, starting at `c.x + 30`). `tint` colours the letters
+/// (the ball stays pink); `a` fades everything.
+pub fn bar_logo(g: &Gfx, c: Vec2, tint: Color, a: f32) {
+    if a <= 0.0 {
         return;
     }
-    let u = r / 60.0;
-    piece(&art.mark, &MARK, rect_pts(-64.0, -64.0, 72.0, 70.0), 1.0, |p| c + p * u);
-    let pa = ease_out_expo(appear(k, 0.3, 0.4));
-    if pa > 0.0 {
-        piece(&art.mark, &MARK, rect_pts(-64.0, 70.0, 72.0, 104.0), 1.0, |p| c + vec2(p.x * pa, p.y) * u);
-    }
+    let mu = 0.58;
+    piece(&g.logo.mark, &MARK, MARK.corners(), alpha(WHITE, a), |p| c + p * mu);
+    let base = vec2(c.x + 30.0 - 5.2 * BAR_WORD_UNIT, c.y + 54.0 * BAR_WORD_UNIT);
+    let at = |p: Vec2| base + p * BAR_WORD_UNIT;
+    piece(&g.logo.body, &BODY, BODY.corners(), alpha(tint, a), at);
+    piece(&g.logo.ball, &BALL, BALL.corners(), alpha(WHITE, a), at);
 }
 
-// ====================================================================== vector recipe
-// Used by `--export-assets` to render the art above (and to check the images against it).
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn vtx(p: Vec2, c: Color) -> Vertex {
-    Vertex::new(p.x, p.y, 0.0, 0.0, 0.0, c)
-}
-
-/// Convex polygon in design space, vertical ink gradient.
-fn shape(xf: &Xf, pts: &[(f32, f32)], off: Vec2, fill: Option<Color>, a: f32) {
-    let verts: Vec<Vertex> = pts
-        .iter()
-        .map(|(x, y)| {
-            let col = fill.unwrap_or_else(|| mix(INK_TOP, INK_BOT, (y / 300.0).clamp(0.0, 1.0)));
-            vtx(xf.p(x + off.x, y + off.y), alpha(col, a))
-        })
-        .collect();
-    let mut idx = Vec::new();
-    for i in 1..pts.len() as u16 - 1 {
-        idx.extend_from_slice(&[0, i, i + 1]);
-    }
-    draw_mesh(&Mesh { vertices: verts, indices: idx, texture: None });
-}
-
-#[allow(clippy::too_many_arguments)]
-fn rect(xf: &Xf, x: f32, y: f32, w: f32, h: f32, off: Vec2, fill: Option<Color>, a: f32) {
-    shape(xf, &[(x, y), (x + w, y), (x + w, y + h), (x, y + h)], off, fill, a);
-}
-
-/// Ring (the ball-O) in design space with a diagonal gradient.
-#[allow(clippy::too_many_arguments)]
-fn ring(xf: &Xf, cx: f32, cy: f32, r0: f32, r1: f32, scale: f32, rot: f32, off: Vec2, fill: Option<Color>, a: f32) {
-    let n = 56;
-    let mut verts = Vec::with_capacity((n + 1) * 2);
-    let mut idx = Vec::with_capacity(n * 6);
-    for i in 0..=n {
-        let ang = rot + i as f32 / n as f32 * std::f32::consts::TAU;
-        let d = vec2(ang.cos(), ang.sin());
-        for r in [r0, r1] {
-            let p = vec2(cx, cy) + d * r * scale;
-            let col = fill.unwrap_or_else(|| {
-                let g = ((p.x - (cx - 150.0)) + (p.y - (cy - 150.0))) / 600.0;
-                mix(FUCHSIA, VIOLET, g.clamp(0.0, 1.0))
-            });
-            verts.push(vtx(xf.p(p.x + off.x, p.y + off.y), alpha(col, a)));
-        }
-        if i < n {
-            let k = (i * 2) as u16;
-            idx.extend_from_slice(&[k, k + 1, k + 3, k, k + 3, k + 2]);
-        }
-    }
-    draw_mesh(&Mesh { vertices: verts, indices: idx, texture: None });
-}
-
-fn disc(xf: &Xf, cx: f32, cy: f32, r: f32, col: Color) {
-    let n = 32;
-    let mut verts = vec![vtx(xf.p(cx, cy), col)];
-    for i in 0..=n {
-        let a = i as f32 / n as f32 * std::f32::consts::TAU;
-        verts.push(vtx(xf.p(cx + a.cos() * r, cy + a.sin() * r), col));
-    }
-    let mut idx = Vec::new();
-    for i in 0..n as u16 {
-        idx.extend_from_slice(&[0, 1 + i, 2 + i]);
-    }
-    draw_mesh(&Mesh { vertices: verts, indices: idx, texture: None });
-}
-
-/// Letters, ring and paddle: shadows first, then fills.
-fn vector_body(xf: &Xf, rv: &Reveal, pulse: f32) {
-    let sh = vec2(9.0, 11.0);
-    for pass in 0..2 {
-        let (off, fill) = if pass == 0 { (sh, Some(SHADOW)) } else { (Vec2::ZERO, None) };
-        if rv.t > 0.0 {
-            let d = drop(rv.t) + off;
-            let a = clamp01(rv.t * 1.5);
-            rect(xf, 0.0, 0.0, 262.0, 84.0, d, fill, a);
-            rect(xf, 89.0, 0.0, 84.0, 300.0, d, fill, a);
-        }
-        if rv.k > 0.0 {
-            let d = drop(rv.k) + off;
-            let a = clamp01(rv.k * 1.5);
-            rect(xf, 618.0, 0.0, 84.0, 300.0, d, fill, a);
-            shape(xf, &[(702.0, 108.0), (818.0, 0.0), (934.0, 0.0), (702.0, 218.0)], d, fill, a);
-            shape(xf, &[(756.0, 166.0), (836.0, 104.0), (948.0, 300.0), (832.0, 300.0)], d, fill, a);
-        }
-        if rv.i > 0.0 {
-            let d = drop(rv.i) + off;
-            rect(xf, 980.0, 0.0, 84.0, 300.0, d, fill, clamp01(rv.i * 1.5));
-        }
-        if rv.o > 0.0 {
-            let sc = ease_out_back(rv.o) * (1.0 + pulse * 0.05);
-            let spin = (1.0 - ease_out_cubic(rv.o)) * -3.0;
-            ring(xf, O_C.x, O_C.y, 66.0, 150.0, sc, spin, off, fill, clamp01(rv.o * 2.0));
-        }
-        if rv.pad > 0.0 {
-            let w = 600.0 * rv.pad;
-            if let Some(f) = fill {
-                rect(xf, 0.0, 342.0, w, 30.0, off, Some(f), 1.0);
-            } else {
-                // Gradient paddle: fuchsia -> white.
-                let pts = [(0.0, 342.0), (w, 342.0), (w, 372.0), (0.0, 372.0)];
-                let end = mix(FUCHSIA, WHITE, (w / 330.0).min(1.0));
-                let cols = [FUCHSIA, end, end, FUCHSIA];
-                let verts: Vec<Vertex> = pts.iter().zip(cols.iter()).map(|((x, y), c)| vtx(xf.p(*x, *y), *c)).collect();
-                draw_mesh(&Mesh { vertices: verts, indices: vec![0, 1, 2, 0, 2, 3], texture: None });
-            }
-        }
-    }
-}
-
-/// The ball inside the O, with its highlight.
-fn vector_ball(xf: &Xf, rv: &Reveal, pulse: f32) {
-    if rv.o > 0.0 {
-        let r = BALL_R * rv.ball * (1.0 + pulse * 0.2);
-        disc(xf, O_C.x, O_C.y, r, WHITE);
-        disc(xf, 418.0, 138.0, r * 0.34, Color::new(1.0, 0.85, 0.96, 1.0));
-    }
-}
-
-/// Mark without its glow: ring of radius `r` around `c`, white centre, paddle (`pa` = width 0..1).
-fn vector_mark(c: Vec2, r: f32, pa: f32, time: f32) {
-    let n = 48;
-    let mut verts = Vec::new();
-    let mut idx = Vec::new();
-    for i in 0..=n {
-        let ang = time * 0.3 + i as f32 / n as f32 * std::f32::consts::TAU;
-        let d = vec2(ang.cos(), ang.sin());
-        for rr in [r * 0.44, r] {
-            let p = c + d * rr;
-            let g2 = ((d.x + d.y) * 0.25 + 0.5).clamp(0.0, 1.0);
-            verts.push(vtx(p, mix(FUCHSIA, VIOLET, g2)));
-        }
-        if i < n {
-            let k2 = (i * 2) as u16;
-            idx.extend_from_slice(&[k2, k2 + 1, k2 + 3, k2, k2 + 3, k2 + 2]);
-        }
-    }
-    draw_mesh(&Mesh { vertices: verts, indices: idx, texture: None });
-    draw::disc(c, r * 0.27, WHITE, 24);
-    if pa > 0.0 {
-        let w = r * 2.0 * pa;
-        draw::skew(Rect::new(c.x - w / 2.0, c.y + r * 1.35, w, r * 0.22), r * 0.12, WHITE);
-    }
-}
-
-/// The logo drawn from the vector recipe, as the game did before the art images (same
-/// arguments as [`draw_logo`]). Export only: renders the art and checks it.
-#[allow(clippy::too_many_arguments)]
-pub fn draw_logo_vector(g: &Gfx, variant: usize, c: Vec2, s: f32, k: f32, time: f32, pulse: f32, acc: Color) {
-    if variant % 2 == 1 {
-        let a = ease_out_back(appear(k, 0.0, 0.4));
-        let r = 60.0 * s * a * (1.0 + pulse * 0.05);
-        g.additive(true);
-        draw::glow_raw(g, c, r * 2.6, alpha(glow_color(acc), 0.35 * a));
-        g.additive(false);
-        vector_mark(c, r, ease_out_expo(appear(k, 0.3, 0.4)), time);
-        return;
-    }
-    let xf = Xf { c, s: s * 0.78 };
-    let rv = Reveal::at(k);
-    g.additive(true);
-    draw::glow_raw(g, xf.p(O_C.x, O_C.y), 260.0 * xf.s * (1.0 + pulse * 0.15), alpha(glow_color(acc), 0.32 * rv.o));
-    g.additive(false);
-    vector_body(&xf, &rv, pulse);
-    vector_ball(&xf, &rv, pulse);
-    if rv.sparkle > 0.0 {
-        let p = xf.p(1150.0, 4.0);
-        draw::sparkle(p, (34.0 + pulse * 10.0) * xf.s * rv.sparkle, time * 0.5, WHITE);
-    }
-}
-
-/// Render one art image from the vector recipe (export). Needs a GL context: 4x MSAA at twice
-/// the size, box-filtered down, un-premultiplied, colours bled into the transparent border so
-/// mipmaps don't darken the edges.
-pub fn render_sheet(sheet: &Sheet) -> Image {
-    const SS: u32 = 2;
-    let (w, h) = sheet.px_size();
-    let (bw, bh) = (w * SS, h * SS);
-    let rt = render_target_ex(bw, bh, RenderTargetParams { sample_count: 4, depth: false });
-    set_camera(&Camera2D {
-        target: vec2(bw as f32 / 2.0, bh as f32 / 2.0),
-        zoom: vec2(2.0 / bw as f32, 2.0 / bh as f32),
-        render_target: Some(rt.clone()),
-        ..Default::default()
-    });
-    clear_background(Color::new(0.0, 0.0, 0.0, 0.0));
-    gl_use_default_material();
-    let px = sheet.scale * SS as f32;
-    let rest = Reveal::at(1.0);
-    if sheet.slanted {
-        let xf = Xf { c: (vec2(500.0, 186.0) - sheet.min) * px, s: px };
-        if sheet.file == BALL.file {
-            vector_ball(&xf, &rest, 0.0);
-        } else {
-            vector_body(&xf, &rest, 0.0);
-        }
-    } else {
-        vector_mark(-sheet.min * px, 60.0 * px, 1.0, 0.0);
-    }
-    unsafe { get_internal_gl().flush() };
-    set_default_camera();
-    let big = rt.texture.get_texture_data();
-
-    // SSxSS box filter of premultiplied samples, then straight alpha.
-    let mut out = vec![0u8; (w * h * 4) as usize];
-    let mut alpha_mask = vec![false; (w * h) as usize];
-    for y in 0..h {
-        for x in 0..w {
-            let mut acc = [0f32; 4];
-            for sy in 0..SS {
-                for sx in 0..SS {
-                    let i = (((y * SS + sy) * bw + x * SS + sx) * 4) as usize;
-                    for c in 0..4 {
-                        acc[c] += big.bytes[i + c] as f32;
-                    }
-                }
-            }
-            let n = (SS * SS) as f32;
-            let a = acc[3] / n;
-            let o = ((y * w + x) * 4) as usize;
-            if a > 0.0 {
-                for c in 0..3 {
-                    out[o + c] = (acc[c] / acc[3] * 255.0).round().clamp(0.0, 255.0) as u8;
-                }
-            }
-            out[o + 3] = a.round().clamp(0.0, 255.0) as u8;
-            alpha_mask[(y * w + x) as usize] = out[o + 3] > 0;
-        }
-    }
-    bleed(&mut out, &mut alpha_mask, w as usize, h as usize, 16);
-    Image { bytes: out, width: w as u16, height: h as u16 }
-}
-
-/// Give fully transparent pixels the average colour of their coloured neighbours, `passes` px deep.
-fn bleed(px: &mut [u8], filled: &mut [bool], w: usize, h: usize, passes: usize) {
-    for _ in 0..passes {
-        let snapshot = filled.to_vec();
-        let mut any = false;
-        for y in 0..h {
-            for x in 0..w {
-                let i = y * w + x;
-                if snapshot[i] {
-                    continue;
-                }
-                let mut acc = [0u32; 3];
-                let mut n = 0;
-                for (dx, dy) in [(-1i32, -1i32), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
-                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
-                    if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
-                        continue;
-                    }
-                    let j = ny as usize * w + nx as usize;
-                    if snapshot[j] {
-                        for c in 0..3 {
-                            acc[c] += px[j * 4 + c] as u32;
-                        }
-                        n += 1;
-                    }
-                }
-                if n > 0 {
-                    for c in 0..3 {
-                        px[i * 4 + c] = (acc[c] / n) as u8;
-                    }
-                    filled[i] = true;
-                    any = true;
-                }
-            }
-        }
-        if !any {
-            break;
+    /// The art images have the layout this file draws them with (tools/logo_art.py writes them).
+    #[test]
+    fn logo_art_has_the_expected_layout() {
+        // (sheet, pixels per design unit) in EMBEDDED order.
+        let sheets = [("wordmark.png", &BODY, 2.5), ("ball.png", &BALL, 2.5), ("mark.png", &MARK, 8.0)];
+        for ((name, sheet, px), img) in sheets.iter().zip(decode(EMBEDDED)) {
+            let want = ((sheet.size.x * px).round() as u16, (sheet.size.y * px).round() as u16);
+            assert_eq!((img.width, img.height), want, "{name}");
+            assert!(img.width % 16 == 0 && img.height % 16 == 0, "{name}: mip levels must halve exactly");
         }
     }
 }

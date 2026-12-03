@@ -1,4 +1,4 @@
-//! The player's session as the game sees it. All network and keychain work runs on worker
+//! The player's session as the game sees it. All network and token-file work runs on worker
 //! threads; the frame loop only polls channels (`Account::poll`, once per frame).
 
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
@@ -10,7 +10,7 @@ use super::token;
 pub enum Status {
     /// No check started (QA scenes).
     Idle,
-    /// Startup check running (keychain + GET /api/game/me).
+    /// Startup check running (token file + GET /api/game/me).
     Checking,
     Online,
     /// Saved session, but tokigame.com can't be reached: play offline, online features off.

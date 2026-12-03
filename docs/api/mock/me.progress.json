@@ -1,0 +1,15 @@
+{
+  "xp": 33148,
+  "level": 18,
+  "xpIntoLevel": 1698,
+  "xpForNext": 3200,
+  "unlocked": [
+    "paddle.neon",
+    "paddle.glass",
+    "trail.spark",
+    "ball.comet",
+    "hitsound.crisp",
+    "title.drop_survivor"
+  ],
+  "title": "DROP SURVIVOR"
+}

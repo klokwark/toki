@@ -48,8 +48,8 @@ pub fn record_run(ctx: &mut Ctx, errs: &[f32]) {
     if let Some(m) = suggestion(&ctx.settings) {
         // Only when it's new or moved noticeably, so it doesn't nag after every song.
         if before.map(|b| (b - m).abs() > 5.0).unwrap_or(true) {
-            let side = if m > 0.0 { "late" } else { "early" };
-            ctx.online.toast(format!("Your smashes land {:.0} ms {side} — fix it in Settings → Gameplay", m.abs()), true);
+            let ms = format!("{:.0}", m.abs());
+            ctx.online.toast(if m > 0.0 { t!("core.offset.late", ms = ms) } else { t!("core.offset.early", ms = ms) }, true);
         }
     }
 }

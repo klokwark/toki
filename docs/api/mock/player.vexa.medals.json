@@ -1,0 +1,155 @@
+{
+  "completion": 42.9,
+  "counts": {
+    "clear": 14,
+    "a": 14,
+    "s": 11,
+    "fc": 5,
+    "ap": 1
+  },
+  "medals": [
+    {
+      "song": "nasko-definite",
+      "difficulty": "normal",
+      "earned": [
+        "clear",
+        "a",
+        "s"
+      ],
+      "at": "2026-12-01T10:40:00Z"
+    },
+    {
+      "song": "nasko-definite",
+      "difficulty": "hard",
+      "earned": [
+        "clear",
+        "a",
+        "s"
+      ],
+      "at": "2026-11-14T21:24:00Z"
+    },
+    {
+      "song": "nasko-definite",
+      "difficulty": "expert",
+      "earned": [
+        "clear",
+        "a",
+        "s"
+      ],
+      "at": "2026-11-28T23:19:00Z"
+    },
+    {
+      "song": "nasko-definite",
+      "difficulty": "ultra",
+      "earned": [
+        "clear",
+        "a"
+      ],
+      "at": "2026-11-08T16:21:00Z"
+    },
+    {
+      "song": "mira-glass-hours",
+      "difficulty": "normal",
+      "earned": [
+        "clear",
+        "a",
+        "s",
+        "fc"
+      ],
+      "at": "2026-11-25T19:29:00Z"
+    },
+    {
+      "song": "mira-glass-hours",
+      "difficulty": "hard",
+      "earned": [
+        "clear",
+        "a"
+      ],
+      "at": "2026-11-28T13:38:00Z"
+    },
+    {
+      "song": "mira-glass-hours",
+      "difficulty": "expert",
+      "earned": [
+        "clear",
+        "a"
+      ],
+      "at": "2026-11-17T16:12:00Z"
+    },
+    {
+      "song": "nori-paper-comet",
+      "difficulty": "easy",
+      "earned": [
+        "clear",
+        "a",
+        "s",
+        "fc"
+      ],
+      "at": "2026-12-01T22:40:00Z"
+    },
+    {
+      "song": "nori-paper-comet",
+      "difficulty": "normal",
+      "earned": [
+        "clear",
+        "a",
+        "s"
+      ],
+      "at": "2026-12-01T18:03:00Z"
+    },
+    {
+      "song": "juno-late-bus-home",
+      "difficulty": "easy",
+      "earned": [
+        "clear",
+        "a",
+        "s",
+        "fc",
+        "ap"
+      ],
+      "at": "2026-11-25T18:00:00Z"
+    },
+    {
+      "song": "juno-late-bus-home",
+      "difficulty": "normal",
+      "earned": [
+        "clear",
+        "a",
+        "s",
+        "fc"
+      ],
+      "at": "2026-11-07T19:30:00Z"
+    },
+    {
+      "song": "juno-late-bus-home",
+      "difficulty": "expert",
+      "earned": [
+        "clear",
+        "a",
+        "s"
+      ],
+      "at": "2026-12-02T17:05:00Z"
+    },
+    {
+      "song": "pixl-neon-teeth",
+      "difficulty": "easy",
+      "earned": [
+        "clear",
+        "a",
+        "s",
+        "fc"
+      ],
+      "at": "2026-12-01T18:33:00Z"
+    },
+    {
+      "song": "pixl-neon-teeth",
+      "difficulty": "hard",
+      "earned": [
+        "clear",
+        "a",
+        "s"
+      ],
+      "at": "2026-11-24T22:43:00Z"
+    }
+  ]
+}

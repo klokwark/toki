@@ -74,15 +74,18 @@ impl PadPrompt {
         draw::chamfer(p, 24.0, alpha(hex(0x0d0a1e), 0.98 * k));
         draw::chamfer_line(p, 24.0, 1.5, alpha(acc, 0.85 * k));
         let x = p.x + 60.0;
-        draw::text_t(g, F::UiBold, "CONTROLLER CONNECTED", x, p.y + 58.0, 15.0, 0.4, alpha(acc, k), Align::Left);
-        let name = self.name.clone().unwrap_or_else(|| "YOUR CONTROLLER".into()).to_uppercase();
+        draw::text_t(g, F::UiBold, t!("core.pad.connected"), x, p.y + 58.0, 15.0, 0.4, alpha(acc, k), Align::Left);
+        let name = crate::i18n::upper(&self.name.clone().unwrap_or_else(|| t!("core.pad.your_controller").into()));
         let name = draw::fit(g, F::Hero, &name, 38.0, 0.02, p.w - 120.0);
         draw::text_t(g, F::Hero, &name, x, p.y + 104.0, 38.0, 0.02, alpha(WHITE, k), Align::Left);
-        draw::text_t(g, F::UiSemi, "Play the one-minute tutorial for playing with it?", x, p.y + 152.0, 20.0, 0.02, alpha(TEXT, k), Align::Left);
-        draw::text_t(g, F::Ui, "Stick = paddle, A = smash, MENU = pause. Any time later: Settings → CONTROLS.", x, p.y + 184.0, 16.0, 0.02, alpha(TEXT_DIM, k), Align::Left);
+        let q = draw::fit(g, F::UiSemi, t!("core.pad.question"), 20.0, 0.02, p.w - 120.0);
+        draw::text_t(g, F::UiSemi, &q, x, p.y + 152.0, 20.0, 0.02, alpha(TEXT, k), Align::Left);
+        for (i, l) in crate::ui::wrap_text(g, F::Ui, t!("core.pad.hint"), 16.0, 0.02, p.w - 120.0).iter().take(2).enumerate() {
+            draw::text_t(g, F::Ui, l, x, p.y + 184.0 + i as f32 * 22.0, 16.0, 0.02, alpha(TEXT_DIM, k), Align::Left);
+        }
         let (yes, no) = buttons(vw, vh);
         let pad = prompts::active();
-        for (r, label, glyph, key, primary) in [(yes, "PLAY TUTORIAL", Glyph::A, "ENTER", true), (no, "NOT NOW", Glyph::B, "ESC", false)] {
+        for (r, label, glyph, key, primary) in [(yes, t!("core.pad.play_tutorial"), Glyph::A, "ENTER", true), (no, t!("core.pad.not_now"), Glyph::B, "ESC", false)] {
             let r = Rect::new(r.x, r.y + (1.0 - k) * 30.0, r.w, r.h);
             let over = r.contains(self.mouse);
             let sk = r.h * 0.28;
@@ -93,8 +96,12 @@ impl PadPrompt {
                 draw::skew_line(r, sk, 1.5, alpha(mix(LINE, acc, if over { 1.0 } else { 0.3 }), k));
             }
             let col = if primary { BG0 } else { TEXT };
-            let tw = draw::measure(g, F::UiBold, label, 22.0, 0.12);
             let gw = if pad { prompts::width(glyph, 18.0) } else { draw::measure(g, F::UiBold, key, 13.0, 0.1) + 18.0 };
+            // A long label gets smaller type rather than spilling out of the button.
+            let room = r.w - sk - gw - 14.0 - 36.0;
+            let size = (22.0 * room / draw::measure(g, F::UiBold, label, 22.0, 0.12).max(1.0)).clamp(15.0, 22.0);
+            let label = &draw::fit(g, F::UiBold, label, size, 0.12, room);
+            let tw = draw::measure(g, F::UiBold, label, size, 0.12);
             let x0 = r.x + r.w / 2.0 + sk / 2.0 - (tw + gw + 14.0) / 2.0;
             let cy = r.y + r.h / 2.0;
             if pad {
@@ -102,7 +109,7 @@ impl PadPrompt {
             } else {
                 draw::keycap(g, x0, cy, key, 13.0, alpha(col, k));
             }
-            draw::text_t(g, F::UiBold, label, x0 + gw + 14.0, cy, 22.0, 0.12, alpha(col, k), Align::Left);
+            draw::text_t(g, F::UiBold, label, x0 + gw + 14.0, cy, size, 0.12, alpha(col, k), Align::Left);
         }
     }
 }
@@ -116,7 +123,7 @@ pub fn answer(ctx: &mut Ctx, yes: bool) -> Option<Box<dyn Scene>> {
     }
     let s = super::title::start_pad_tutorial(ctx);
     if s.is_none() {
-        ctx.online.toast("The controller tutorial needs the tutorial song: try Settings → CONTROLS once it has downloaded", false);
+        ctx.online.toast(t!("core.pad.no_song"), false);
     }
     s
 }

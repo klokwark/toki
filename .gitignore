@@ -23,6 +23,7 @@
 /toki-coming-soon.zip
 .DS_Store
 /toki-website-kit.zip
+/euphonia-website-kit.zip
 /website-kit/
 /*.mp4
 /songs/manifest.json
@@ -38,3 +39,9 @@ __pycache__/
 
 # Studio editor state (markers, loop, panel sizes), per user
 songs/*/studio.json
+
+# Level script builds (WebAssembly)
+/level-scripts/target/
+
+# The Everything Goes On script's lyrics table (tools/everything_goes_on_script_data.py)
+/level-scripts/everything-goes-on/src/data.rs

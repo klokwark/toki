@@ -4,6 +4,7 @@
 //! Both are embedded in the binary like the fonts. The hit sounds can be swapped for another
 //! hit-sound pack at runtime (`HIT_PACKS`, `SfxBank::set_hit_pack`).
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -44,16 +45,68 @@ pub enum Sfx {
     WhooshImpact,
     WhooshClear,
     WhooshFail,
+    // The menu kit (`UI_KIT`). Hover and slider ticks go through `SfxBank::hover` / `tick`
+    // (`ctx.hover_sfx`, `ctx.tick_sfx`), which pitch and throttle them.
+    /// An overlay, panel or dropdown opens: an airy swoosh up.
+    UiOpen,
+    /// …and closes: the swoosh going down.
+    UiClose,
+    /// A switch turned off (`UiToggle` is on).
+    UiToggleOff,
+    /// Sliders and list / carousel scrolling (`tick`).
+    UiTick,
+    /// The main menu's button row slides out…
+    UiExpand,
+    /// …and folds back.
+    UiCollapse,
+    /// A normal screen change (the wipe between menus).
+    UiSwipe,
+    /// The big logo clicked / entering the menu: a short chord.
+    UiSting,
+    /// A toast or notification.
+    UiNotify,
+    /// Results: one step of the accuracy filling up (played rising, `tick` style).
+    ResultTick,
+    /// Results: the grade lands.
+    ResultReveal,
 }
 
-const COUNT: usize = 32;
+const COUNT: usize = 43;
 
 /// Off until Toki has a proper sound pack: everything but the menu scroll tick and the Song
 /// Builder's tools (metronome, place / remove clicks; its note ticks go through `play_tool_at`).
 /// The slots, packs and every call stay, so a new pack only has to fill them and this list
 /// shrinks.
 pub fn silenced(s: Sfx) -> bool {
-    !matches!(s, Sfx::UiScroll | Sfx::Metro | Sfx::MetroAccent | Sfx::Place | Sfx::Remove)
+    // 0.4.1: the menus' sounds are back (the supplied click for hover / select / back / toggles,
+    // the light whooshes for screens and panels); the game's own effects wait for the new pack.
+    !matches!(
+        s,
+        Sfx::UiScroll
+            | Sfx::Metro
+            | Sfx::MetroAccent
+            | Sfx::Place
+            | Sfx::Remove
+            | Sfx::UiHover
+            | Sfx::UiSelect
+            | Sfx::UiBack
+            | Sfx::UiToggle
+            | Sfx::UiToggleOff
+            | Sfx::UiTick
+            | Sfx::UiError
+            | Sfx::UiOpen
+            | Sfx::UiClose
+            | Sfx::UiExpand
+            | Sfx::UiCollapse
+            | Sfx::UiSwipe
+            | Sfx::UiSting
+            | Sfx::UiNotify
+            // The results screen's recorded whooshes (sweep in, grade stamp, new best).
+            | Sfx::WhooshQuick
+            | Sfx::WhooshLight
+            | Sfx::WhooshImpact
+            | Sfx::WhooshTrailer
+    )
 }
 
 /// The HIT SOUNDS settings (on/off, pack) only show while hit sounds can be heard.
@@ -80,7 +133,24 @@ pub struct SfxBank {
     /// of catches never sounds like one sample on repeat.
     hit_takes: Vec<Arc<SoundBuffer>>,
     next_take: AtomicUsize,
+    /// `hover` / `tick` throttling: when each last played (the caller's clock, s), and the
+    /// seed of the hover's little pitch wobble.
+    hover_at: Cell<f64>,
+    tick_at: Cell<f64>,
+    seed: Cell<u32>,
 }
+
+/// Hover ticks climb this scale (semitones) with the item's index, wrapping every 8 items, so
+/// moving down a list plays a gentle rising run.
+const HOVER_STEPS: [f32; 8] = [0.0, 2.0, 4.0, 5.0, 7.0, 9.0, 11.0, 12.0];
+/// Playback rate of the first step (the scale sits around the sound's own pitch).
+const HOVER_BASE: f32 = 0.84;
+/// No two hover ticks closer than this (s): a fast sweep across a list plays a light patter,
+/// not a machine gun. Ticks that come close after the last one are also played softer.
+const HOVER_GAP: f64 = 0.045;
+const HOVER_SOFT: f64 = 0.12;
+/// Slider / scroll ticks: at most one per this many seconds.
+const TICK_GAP: f64 = 0.035;
 
 /// The synthesized sounds, rendered from the recipes in synth.rs (`synth::recipe(name)`) at
 /// `synth::EXPORT_RATE` as 32-bit float WAV: file name (assets/sfx/synth/<name>.wav) and bytes.
@@ -115,7 +185,21 @@ fn clip(bytes: &'static [u8], sr: f32, max_secs: f32, peak: f32) -> Option<Sound
 /// A settings picker calls `ctx.sfx.set_hit_pack(id)` (instant, no restart), saves the id in
 /// `settings.hit_pack`, and can let the player hear it with `ctx.sfx.preview_pack(&ctx.audio, 1.0)`
 /// (or just `ctx.play(Sfx::Hit)`).
-pub const HIT_PACKS: &[(&str, &str)] = &[("toki", "TOKI"), ("claves", "CLAVES"), ("wood", "WOODBLOCK"), ("chime", "CHIME"), ("ball", "BALL"), ("drums", "DRUM KIT")];
+/// The names here are English; `hit_pack_name` gives them in the current language.
+pub const HIT_PACKS: &[(&str, &str)] = &[("toki", "EUPHONIA"), ("claves", "CLAVES"), ("wood", "WOODBLOCK"), ("chime", "CHIME"), ("ball", "BALL"), ("drums", "DRUM KIT")];
+
+/// A hit pack's name (`HIT_PACKS` id) as the settings show it, in the current language.
+#[allow(dead_code)] // for the settings picker as the menus move to t!
+pub fn hit_pack_name(id: &str) -> &'static str {
+    match id {
+        "claves" => t!("core.hitpack.claves"),
+        "wood" => t!("core.hitpack.wood"),
+        "chime" => t!("core.hitpack.chime"),
+        "ball" => t!("core.hitpack.ball"),
+        "drums" => t!("core.hitpack.drums"),
+        _ => "EUPHONIA",
+    }
+}
 
 /// The sounds a hit pack can replace. A pack that leaves one out keeps Toki's own.
 pub const HIT_SOUNDS: [Sfx; 4] = [Sfx::Hit, Sfx::HitSoft, Sfx::Smash, Sfx::SmashZap];
@@ -439,7 +523,16 @@ impl SfxBank {
             }
         }
         // Recorded clips (CC0, see assets/sfx/CREDITS.txt): transitions, results.
-        let clips: [(Sfx, &'static [u8], f32); 12] = [
+        let clips: [(Sfx, &'static [u8], f32); 18] = [
+            // The supplied click (0.4.1 menus): confirm, and quieter (base_gain) for hover,
+            // back, toggles and ticks; hover / tick pitch it by position.
+            (Sfx::UiSelect, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.7),
+            // Hover: just the click's front, a short soft tick (pitched by position, `hover`).
+            (Sfx::UiHover, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.075),
+            (Sfx::UiBack, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.5),
+            (Sfx::UiToggle, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.22),
+            (Sfx::UiToggleOff, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.22),
+            (Sfx::UiTick, include_bytes!("../assets/sfx/ui-click-confirm.mp3"), 0.05),
             (Sfx::Miss, include_bytes!("../assets/sfx/miss-whiff.mp3"), 0.4),
             (Sfx::Dodge, include_bytes!("../assets/sfx/dodge-swish.mp3"), 0.4),
             (Sfx::Combo, include_bytes!("../assets/sfx/streak-ring.mp3"), 0.7),
@@ -480,9 +573,39 @@ impl SfxBank {
         if let Ok((b, _)) = crate::audio::decode_bytes(COUNT_IN.to_vec(), Some("ogg")) {
             set(Sfx::Count, synth::clip_from_sample(&b, sr, 0.14, 0.9));
         }
+        // The menu kit: stand-ins from the sounds above until its own files land.
+        for (s, from) in [
+            (Sfx::UiOpen, Sfx::WhooshLight),
+            (Sfx::UiClose, Sfx::WhooshLight),
+            (Sfx::UiToggleOff, Sfx::UiToggle),
+            (Sfx::UiTick, Sfx::UiScroll),
+            (Sfx::UiExpand, Sfx::UiToggle),
+            (Sfx::UiCollapse, Sfx::UiBack),
+            (Sfx::UiSwipe, Sfx::Glitch),
+            (Sfx::UiSting, Sfx::UiSelect),
+            (Sfx::UiNotify, Sfx::UiSelect),
+            (Sfx::ResultTick, Sfx::UiScroll),
+            (Sfx::ResultReveal, Sfx::Grade),
+        ] {
+            bufs[s as usize] = bufs[from as usize].clone();
+        }
         let peaks = bufs.iter().map(|b| b.as_ref().map(|b| synth::peak_time(b)).unwrap_or(0.0)).collect();
         let base_hits = HIT_SOUNDS.map(|s| bufs[s as usize].clone());
-        let mut bank = SfxBank { bufs, peaks, volume_scale: 1.0, muted: false, rate: sr, base_hits, hit_pack: HIT_PACKS[0].0, preview: None, hit_takes: Vec::new(), next_take: AtomicUsize::new(0) };
+        let mut bank = SfxBank {
+            bufs,
+            peaks,
+            volume_scale: 1.0,
+            muted: false,
+            rate: sr,
+            base_hits,
+            hit_pack: HIT_PACKS[0].0,
+            preview: None,
+            hit_takes: Vec::new(),
+            next_take: AtomicUsize::new(0),
+            hover_at: Cell::new(f64::NEG_INFINITY),
+            tick_at: Cell::new(f64::NEG_INFINITY),
+            seed: Cell::new(0x9e37_79b9),
+        };
         bank.set_hit_pack(HIT_PACKS[0].0);
         bank
     }
@@ -569,7 +692,7 @@ impl SfxBank {
     }
 
     pub fn play(&self, audio: &Audio, s: Sfx, vol: f32) {
-        self.play_ex(audio, s, vol, 0.0, 1.0);
+        self.play_ex(audio, s, vol, 0.0, default_rate(s));
     }
 
     /// Schedule at an exact music time (sample accurate). Returns a cancel id.
@@ -605,6 +728,63 @@ impl SfxBank {
             audio.play_sfx(&b, vol * base_gain(s) * self.volume_scale, pan, rate);
         }
     }
+
+    /// The hover tick for item `index` of a list (any widget: 0), at `now` (s, any steady
+    /// clock): pitched up the `HOVER_STEPS` scale by the index, ±2 % at random, throttled.
+    /// Returns whether it played.
+    pub fn hover(&self, audio: &Audio, index: usize, now: f64) -> bool {
+        let since = now - self.hover_at.get();
+        if (0.0..HOVER_GAP).contains(&since) {
+            return false;
+        }
+        self.hover_at.set(now);
+        let semis = HOVER_STEPS[index % HOVER_STEPS.len()];
+        let rate = HOVER_BASE * 2f32.powf(semis / 12.0) * (1.0 + 0.02 * self.wobble());
+        // Right on the heels of the last one (a sweep): softer.
+        let vol = if (0.0..HOVER_SOFT).contains(&since) { 0.6 } else { 1.0 };
+        self.play_ex(audio, Sfx::UiHover, vol, 0.0, rate);
+        true
+    }
+
+    /// A slider / scroll tick for a value `value01` (0..1, its pitch follows it), at `now` (s),
+    /// at most one per `TICK_GAP`. Returns whether it played.
+    pub fn tick(&self, audio: &Audio, value01: f32, now: f64) -> bool {
+        self.tick_as(audio, Sfx::UiTick, value01, now)
+    }
+
+    /// `tick` with another sound (the results screen's `ResultTick`).
+    pub fn tick_as(&self, audio: &Audio, s: Sfx, value01: f32, now: f64) -> bool {
+        let since = now - self.tick_at.get();
+        if (0.0..TICK_GAP).contains(&since) {
+            return false;
+        }
+        self.tick_at.set(now);
+        let v = if value01.is_finite() { value01.clamp(0.0, 1.0) } else { 0.5 };
+        // Seven semitones low to seven high around the sound's own pitch.
+        let rate = 2f32.powf((v - 0.5) * 14.0 / 12.0);
+        self.play_ex(audio, s, 1.0, 0.0, rate);
+        true
+    }
+
+    /// -1..1, a new one each call (xorshift).
+    fn wobble(&self) -> f32 {
+        let mut x = self.seed.get();
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.seed.set(x);
+        (x as f32 / u32::MAX as f32) * 2.0 - 1.0
+    }
+}
+
+/// The menu sounds made from one click: back sits lower, toggles a little above / below it.
+fn default_rate(s: Sfx) -> f32 {
+    match s {
+        Sfx::UiBack => 0.8,
+        Sfx::UiToggle => 1.12,
+        Sfx::UiToggleOff => 0.9,
+        _ => 1.0,
+    }
 }
 
 fn base_gain(s: Sfx) -> f32 {
@@ -614,7 +794,7 @@ fn base_gain(s: Sfx) -> f32 {
         Sfx::Smash => 0.5,
         Sfx::SmashZap => 0.35,
         Sfx::Miss => 0.22,
-        Sfx::UiHover => 0.22,
+        Sfx::UiHover => 0.3,
         Sfx::UiSelect => 0.5,
         Sfx::UiBack => 0.45,
         Sfx::UiToggle => 0.4,
@@ -641,6 +821,17 @@ fn base_gain(s: Sfx) -> f32 {
         Sfx::WhooshImpact => 0.62,
         Sfx::WhooshClear => 0.45,
         Sfx::WhooshFail => 0.45,
+        Sfx::UiOpen => 0.3,
+        Sfx::UiClose => 0.28,
+        Sfx::UiToggleOff => 0.4,
+        Sfx::UiTick => 0.25,
+        Sfx::UiExpand => 0.35,
+        Sfx::UiCollapse => 0.32,
+        Sfx::UiSwipe => 0.3,
+        Sfx::UiSting => 0.45,
+        Sfx::UiNotify => 0.4,
+        Sfx::ResultTick => 0.25,
+        Sfx::ResultReveal => 0.55,
     }
 }
 
@@ -734,6 +925,26 @@ mod tests {
             }
             out.resize(out.len() + SR as usize, 0.0);
             write_wav(&path, &SoundBuffer { samples: out, rate: SR });
+        }
+    }
+
+    /// Hover and slider ticks are throttled, whatever the caller's clock does.
+    #[test]
+    fn ui_ticks_are_throttled() {
+        let bank = SfxBank::new(SR);
+        let audio = Audio::new();
+        assert!(bank.hover(&audio, 3, 10.0));
+        assert!(!bank.hover(&audio, 4, 10.02), "a sweep machine-guns");
+        assert!(bank.hover(&audio, 5, 10.06));
+        assert!(bank.tick(&audio, 0.2, 10.0));
+        assert!(!bank.tick(&audio, 0.3, 10.01));
+        assert!(bank.tick(&audio, 0.4, 10.04));
+        // A clock that went back (a new scene's timer) never blocks them for good.
+        assert!(bank.hover(&audio, 0, 1.0));
+        assert!(bank.tick(&audio, f32::NAN, 1.0));
+        for _ in 0..1000 {
+            let w = bank.wobble();
+            assert!((-1.0..=1.0).contains(&w));
         }
     }
 

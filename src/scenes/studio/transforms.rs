@@ -474,6 +474,7 @@ pub enum PathPreset {
     Clear,
 }
 
+/// The presets with English names (ids); the UI shows `name()`.
 pub const PATH_PRESETS: [(PathPreset, &str); 10] = [
     (PathPreset::Straight, "Straight"),
     (PathPreset::ArcLeft, "Arc left"),
@@ -488,22 +489,34 @@ pub const PATH_PRESETS: [(PathPreset, &str); 10] = [
 ];
 
 impl PathPreset {
+    /// The name in the player's language.
     pub fn name(self) -> &'static str {
-        PATH_PRESETS.iter().find(|p| p.0 == self).map(|p| p.1).unwrap_or("")
+        match self {
+            PathPreset::Straight => t!("editor.path.straight"),
+            PathPreset::ArcLeft => t!("editor.path.arc_left"),
+            PathPreset::ArcRight => t!("editor.path.arc_right"),
+            PathPreset::SCurve => t!("editor.path.s_curve"),
+            PathPreset::BankLeft => t!("editor.path.bank_left"),
+            PathPreset::BankRight => t!("editor.path.bank_right"),
+            PathPreset::Lob => t!("editor.path.lob"),
+            PathPreset::Fast => t!("editor.path.fast"),
+            PathPreset::Slow => t!("editor.path.slow"),
+            PathPreset::Clear => t!("editor.path.clear"),
+        }
     }
     /// One line for a tooltip.
     pub fn hint(self) -> &'static str {
         match self {
-            PathPreset::Straight => "Falls straight down the lane to its landing",
-            PathPreset::ArcLeft => "Swerves left mid-flight",
-            PathPreset::ArcRight => "Swerves right mid-flight",
-            PathPreset::SCurve => "Out one way, back the other",
-            PathPreset::BankLeft => "Bounces off the left wall",
-            PathPreset::BankRight => "Bounces off the right wall",
-            PathPreset::Lob => "High lob",
-            PathPreset::Fast => "Flies 1.5x as fast (shows up later)",
-            PathPreset::Slow => "Flies at 0.7x (shows up earlier)",
-            PathPreset::Clear => "Back to the game's own flight",
+            PathPreset::Straight => t!("editor.path.straight_hint"),
+            PathPreset::ArcLeft => t!("editor.path.arc_left_hint"),
+            PathPreset::ArcRight => t!("editor.path.arc_right_hint"),
+            PathPreset::SCurve => t!("editor.path.s_curve_hint"),
+            PathPreset::BankLeft => t!("editor.path.bank_left_hint"),
+            PathPreset::BankRight => t!("editor.path.bank_right_hint"),
+            PathPreset::Lob => t!("editor.path.lob_hint"),
+            PathPreset::Fast => t!("editor.path.fast_hint"),
+            PathPreset::Slow => t!("editor.path.slow_hint"),
+            PathPreset::Clear => t!("editor.path.clear_hint"),
         }
     }
 }

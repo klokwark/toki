@@ -86,7 +86,7 @@ const PARTS: [(f32, f32, Part); 15] = [
 ];
 
 /// How long a quick flip takes (s).
-const QUICK_FLIP: f32 = 0.55;
+pub const QUICK_FLIP: f32 = 0.55;
 
 /// Signs that turn the seams / the 3D cameras clockwise on screen for a positive tilt.
 const TILT_SEAM: f32 = -1.0;
@@ -2944,7 +2944,7 @@ impl SplitLayer {
             draw::text_t(g, F::Disp(KRONA), "SCREEN", vw / 2.0 + gap, y, size, 0.04, alpha(P2, k), Align::Left);
             draw::text_t(g, F::Disp(PRESS), "SOUTH ARCADE", vw / 2.0, y + size * 0.95, 20.0, 0.4, alpha(ICE, k * 0.85), Align::Center);
             let k2 = ease_out_cubic(clamp01((d - 0.5) / 0.5));
-            draw::text_t(g, F::Disp(ZEN), "PLAY IT FREE ON TOKI", vw / 2.0, y + size * 2.0, 46.0, 0.02, alpha(WHITE, k2), Align::Center);
+            draw::text_t(g, F::Disp(ZEN), "PLAY IT FREE ON EUPHONIA", vw / 2.0, y + size * 2.0, 46.0, 0.02, alpha(WHITE, k2), Align::Center);
             draw::text_t(g, F::Disp(PRESS), "TOKIGAME.COM", vw / 2.0, y + size * 2.0 + 64.0, 22.0, 0.3, alpha(CYAN, k2), Align::Center);
             let k3 = ease_out_cubic(clamp01((d - 1.1) / 0.5));
             self.pill(g, "FOLLOW FOR MORE LEVELS", y + size * 2.0 + 170.0, k3, P2);

@@ -2,13 +2,14 @@
 //!   is baked into the binary, masked, so the game can open `.toki` level packages offline.
 //!   The key never appears in the source tree; without the variable the build simply has no
 //!   level key (dev builds fall back to the editor's key file, see src/level.rs).
-//! - Whisper: when scripts/fetch_whisper_model.sh has put the model in assets/models/, the
-//!   build embeds it (cfg `toki_whisper_model`, path in `TOKI_WHISPER_MODEL`, see src/lyrics/).
-//! - Windows: embed the icon and version info into Toki.exe.
+//! - Whisper: desktop builds embed the model (cfg `toki_whisper_model`, path in
+//!   `TOKI_WHISPER_MODEL`, see src/lyrics/); the build downloads it into assets/models/ once. The Mac release
+//!   and test builds set `TOKI_NO_WHISPER=1` (the app ships without automatic lyric timing).
+//! - Windows: embed the icon and version info into Euphonia.exe.
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=assets/icon/toki.ico");
+    println!("cargo:rerun-if-changed=assets/icon/euphonia.ico");
     level_keys();
     whisper_model();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -19,7 +20,7 @@ fn main() {
     let mut n: Vec<u32> = core.split('.').map(|p| p.parse().unwrap_or(0)).collect();
     n.resize(3, 0);
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-    let ico = std::path::Path::new(&manifest).join("assets").join("icon").join("toki.ico");
+    let ico = std::path::Path::new(&manifest).join("assets").join("icon").join("euphonia.ico");
     let ico = ico.to_string_lossy().replace('\\', "\\\\");
     let rc = format!(
         r#"1 ICON "{ico}"
@@ -34,12 +35,12 @@ BEGIN
     BLOCK "040904b0"
     BEGIN
       VALUE "CompanyName", "klokwark"
-      VALUE "FileDescription", "Toki"
+      VALUE "FileDescription", "Euphonia"
       VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "toki"
+      VALUE "InternalName", "euphonia"
       VALUE "LegalCopyright", "(c) 2026 Liliya - klokwark.com"
-      VALUE "OriginalFilename", "Toki.exe"
-      VALUE "ProductName", "Toki"
+      VALUE "OriginalFilename", "Euphonia.exe"
+      VALUE "ProductName", "Euphonia"
       VALUE "ProductVersion", "{version}"
     END
   END
@@ -94,15 +95,28 @@ fn level_keys() {
     std::fs::write(out, src).unwrap();
 }
 
-/// The Whisper model for automatic lyric timing (src/lyrics/). It's ~264 MB and not in git, so
-/// it's optional: with the file present the game embeds it (`include_bytes!` behind the cfg),
-/// without it the game still builds and TRANSCRIBE explains how to get it. Phones never get it.
+/// The Whisper model for automatic lyric timing (src/lyrics/), ~264 MB and not in git. Every
+/// desktop build bundles it: when assets/models/ doesn't have it yet, the build downloads it
+/// (checked against its SHA-256, like scripts/fetch_whisper_model.sh) and embeds it
+/// (`include_bytes!` behind the cfg). A release build that can't get it fails; a debug build
+/// warns and goes on without it. `TOKI_NO_WHISPER=1` skips it on purpose. Phones never get it.
 fn whisper_model() {
     println!("cargo::rustc-check-cfg=cfg(toki_whisper_model)");
+    println!("cargo::rerun-if-env-changed=TOKI_NO_WHISPER");
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-    let model = std::path::Path::new(&manifest).join("assets").join("models").join("ggml-small-q8_0.bin");
+    let model = std::path::Path::new(&manifest).join("assets").join("models").join(WHISPER_FILE);
     let android = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android");
-    if model.is_file() && !android {
+    let skip = std::env::var("TOKI_NO_WHISPER").as_deref() == Ok("1");
+    let complete = |p: &std::path::Path| p.metadata().is_ok_and(|m| m.len() == WHISPER_SIZE);
+    if !android && !skip && !complete(&model) {
+        if let Err(e) = fetch_whisper(&model) {
+            if std::env::var("PROFILE").as_deref() == Ok("release") {
+                panic!("Release builds bundle Whisper, but its model couldn't be downloaded: {e}\nRun scripts/fetch_whisper_model.sh, or set TOKI_NO_WHISPER=1 to build without it on purpose.");
+            }
+            println!("cargo::warning=Whisper isn't bundled in this build: {e}");
+        }
+    }
+    if complete(&model) && !android && !skip {
         // Watching the file itself also notices it being replaced or deleted.
         println!("cargo::rerun-if-changed={}", model.display());
         println!("cargo::rustc-cfg=toki_whisper_model");
@@ -112,4 +126,45 @@ fn whisper_model() {
         // so watch the folder it will appear in: assets/ always exists.
         println!("cargo::rerun-if-changed={}", std::path::Path::new(&manifest).join("assets").display());
     }
+}
+
+const WHISPER_FILE: &str = "ggml-small-q8_0.bin";
+const WHISPER_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q8_0.bin";
+const WHISPER_SHA256: &str = "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f";
+const WHISPER_SIZE: u64 = 264464607;
+
+/// Download the model next to its final place (`.part`, resumable), verify it, move it in.
+fn fetch_whisper(model: &std::path::Path) -> Result<(), String> {
+    use sha2::Digest;
+    use std::io::Read;
+    let dir = model.parent().ok_or("no models folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
+    let part = dir.join(format!("{WHISPER_FILE}.part"));
+    println!("cargo::warning=Downloading the Whisper model (~264 MB) to bundle it; this happens once.");
+    // curl ships with macOS, Windows 10+ and every Linux CI image.
+    let st = std::process::Command::new("curl")
+        .args(["-fsSL", "--retry", "3", "-C", "-", "-o"])
+        .arg(&part)
+        .arg(WHISPER_URL)
+        .status()
+        .map_err(|e| format!("couldn't run curl: {e}"))?;
+    if !st.success() {
+        return Err(format!("curl failed ({st}) for {WHISPER_URL}"));
+    }
+    let mut f = std::fs::File::open(&part).map_err(|e| e.to_string())?;
+    let mut h = sha2::Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    let got: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if got != WHISPER_SHA256 {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("checksum mismatch (got {got}, want {WHISPER_SHA256}); removed the download"));
+    }
+    std::fs::rename(&part, model).map_err(|e| e.to_string())
 }

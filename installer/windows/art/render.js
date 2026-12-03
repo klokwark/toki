@@ -1,4 +1,4 @@
-// Renders art.html into the PNGs the Windows installer uses (installer/windows/toki.iss).
+// Renders art.html into the PNGs the Windows installer uses (installer/windows/euphonia.iss).
 // Usage: node installer/windows/art/render.js   (needs Playwright + Chromium)
 //
 // Several sizes per image: Inno Setup picks the one closest to the wizard's size at the

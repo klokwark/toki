@@ -495,7 +495,7 @@ if len(pr) >= 2 and tut[pr[1]]["t"] - tut[pr[0]]["t"] <= BEAT * 1.05:
     make_prism(tut, pr[0], 2, "normal")
 
 captions = [
-    {"t": -3.2, "d": 4.4, "title": "WELCOME TO TOKI", "sub": "Balls fly at you on the beat. Send every one of them back."},
+    {"t": -3.2, "d": 4.4, "title": "WELCOME TO EUPHONIA", "sub": "Balls fly at you on the beat. Send every one of them back."},
     {"t": round(T(0, 0) - 0.3, 3), "d": 5.6, "title": "MOVE YOUR PADDLE", "sub": "Mouse - or the arrow keys / A and D. Hold SHIFT to dash.", "focus": "paddle"},
     {"t": round(T(2, 0) - 0.4, 3), "d": 7.5, "title": "FOLLOW THE LIGHT", "sub": "A pool of light marks where each ball lands. Line your paddle's ticks up with it.", "focus": "rings"},
     {"t": round(T(6, 0), 3), "d": 2.1, "title": "HERE COMES THE DROP", "sub": ""},

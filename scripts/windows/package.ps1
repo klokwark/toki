@@ -1,18 +1,18 @@
 <#
 .SYNOPSIS
-  Builds Toki for Windows and packages it for every way of shipping it.
+  Builds Euphonia for Windows and packages it for every way of shipping it.
 
 .DESCRIPTION
   Channels (-Channel, several allowed, or "all"):
-    installer  dist\packages\Toki-Setup-<version>.exe   styled Inno Setup installer, self-updating game
-    portable   dist\packages\Toki-<version>-windows-portable.zip   just unzip and play
+    installer  dist\packages\Euphonia-Setup-<version>.exe   styled Inno Setup installer, self-updating game
+    portable   dist\packages\Euphonia-<version>-windows-portable.zip   just unzip and play
     steam      dist\steam\content\windows\ + dist\steam\scripts\app_build.vdf   for steamcmd
-    msix       dist\packages\Toki-<version>.msix   for the Microsoft Store (the Store signs it, free)
+    msix       dist\packages\Euphonia-<version>.msix   for the Microsoft Store (the Store signs it, free)
 
   Signing (-Sign):
     auto        sign with a .pfx when WINDOWS_CERT_PFX (path) or WINDOWS_CERT_PFX_BASE64 is set
                 (+ WINDOWS_CERT_PASSWORD), otherwise leave unsigned. Never re-signs an exe that
-                already carries a valid signature (CI signs Toki.exe first).
+                already carries a valid signature (CI signs Euphonia.exe first).
     none        don't sign anything
     pfx         like auto, but fail if no certificate is configured
     selfsigned  a free certificate made on this PC (Cert:\CurrentUser\My). Only trusted where you
@@ -28,7 +28,7 @@
 .EXAMPLE
   scripts\windows\package.ps1 -Channel steam -SteamAppId 480 -SteamDepotId 481
 .EXAMPLE
-  scripts\windows\package.ps1 -Channel msix -MsixName 12345UnpaidInternGames.Toki -MsixPublisher "CN=ABCD-1234" -MsixPublisherName "Unpaid Intern Games"
+  scripts\windows\package.ps1 -Channel msix -MsixName 12345UnpaidInternGames.Euphonia -MsixPublisher "CN=ABCD-1234" -MsixPublisherName "Unpaid Intern Games"
 .EXAMPLE
   scripts\windows\package.ps1 -Channel installer,msix -Sign selfsigned
 #>
@@ -127,11 +127,11 @@ if (-not (Test-Path $Exe)) { throw "No game exe at $Exe (build it, or pass -Exe)
 $Exe = (Resolve-Path $Exe).Path
 $exeVersion = (Get-Item $Exe).VersionInfo.ProductVersion
 if ($exeVersion) { $Version = $exeVersion.Trim(); $NumVersion = ($Version -split '[-+]')[0] }
-Step "Toki $Version ($Exe)"
+Step "Euphonia $Version ($Exe)"
 
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 New-Item -ItemType Directory -Force -Path $Stage, $Out | Out-Null
-$StagedExe = Join-Path $Stage 'Toki.exe'
+$StagedExe = Join-Path $Stage 'Euphonia.exe'
 Copy-Item $Exe $StagedExe
 
 $SongsDir = $null
@@ -153,10 +153,10 @@ function Get-DevCertificate([string] $Subject) {
   if (-not $cert) {
     Step "Creating a self-signed code signing certificate '$Subject' (Cert:\CurrentUser\My)"
     $cert = New-SelfSignedCertificate -Type Custom -Subject $Subject -KeyUsage DigitalSignature `
-      -FriendlyName 'Toki dev signing (self-signed)' -CertStoreLocation 'Cert:\CurrentUser\My' `
+      -FriendlyName 'Euphonia dev signing (self-signed)' -CertStoreLocation 'Cert:\CurrentUser\My' `
       -NotAfter (Get-Date).AddYears(3) -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
   }
-  $cer = Join-Path $Out 'toki-dev-signing.cer'
+  $cer = Join-Path $Out 'euphonia-dev-signing.cer'
   Export-Certificate -Cert $cert -FilePath $cer -Force | Out-Null
   Write-Host "    Public part: $cer"
   Write-Host "    To trust it on THIS PC only (admin PowerShell):"
@@ -169,7 +169,7 @@ $mode = $Sign
 if ($mode -in @('auto', 'pfx')) {
   $pfxPath = $env:WINDOWS_CERT_PFX
   if (-not $pfxPath -and $env:WINDOWS_CERT_PFX_BASE64) {
-    $TempPfx = Join-Path ([IO.Path]::GetTempPath()) ("toki-sign-" + [guid]::NewGuid().ToString('N') + '.pfx')
+    $TempPfx = Join-Path ([IO.Path]::GetTempPath()) ("euphonia-sign-" + [guid]::NewGuid().ToString('N') + '.pfx')
     [IO.File]::WriteAllBytes($TempPfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
     $pfxPath = $TempPfx
   }
@@ -214,7 +214,7 @@ try {
   if ($Channels -contains 'installer') {
     Step 'Installer (Inno Setup)'
     $iscc = Find-Iscc
-    $name = "Toki-Setup-$Version"
+    $name = "Euphonia-Setup-$Version"
     $isArgs = @(
       '/Qp',
       "/DSourceExe=$StagedExe",
@@ -228,7 +228,7 @@ try {
       $isArgs += '/DSign'
       $isArgs += ('/Stoki=$q' + $SignTool + '$q sign /fd SHA256 /tr ' + $Timestamp + ' /td SHA256 ' + $InnoSign + ' $f')
     }
-    $isArgs += (Join-Path $Repo 'installer\windows\toki.iss')
+    $isArgs += (Join-Path $Repo 'installer\windows\euphonia.iss')
     Invoke-Native $iscc $isArgs
     Write-Host "    $(Join-Path $Out "$name.exe")" -ForegroundColor Green
   }
@@ -241,7 +241,7 @@ try {
     New-Item -ItemType Directory -Force -Path $zipDir | Out-Null
     Copy-Item $StagedExe $zipDir
     if ($SongsDir) { Copy-Item -Recurse $SongsDir (Join-Path $zipDir 'songs') }
-    $zip = Join-Path $Out "Toki-$Version-windows-portable.zip"
+    $zip = Join-Path $Out "Euphonia-$Version-windows-portable.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
     Compress-Archive -Path (Join-Path $zipDir '*') -DestinationPath $zip
     Remove-Item -Recurse -Force $zipDir
@@ -258,13 +258,13 @@ try {
     New-Item -ItemType Directory -Force -Path $content, $scripts, (Join-Path $steam 'output') | Out-Null
     Copy-Item $StagedExe $content
     if ($SongsDir) { Copy-Item -Recurse $SongsDir (Join-Path $content 'songs') }
-    # Steam updates the game; this keeps the self-updater off even when Toki.exe is started
+    # Steam updates the game; this keeps the self-updater off even when Euphonia.exe is started
     # straight from the Steam folder (src/update.rs).
     Set-Content -Path (Join-Path $content 'distribution.txt') -Value 'steam' -Encoding ascii
     $appId = if ($SteamAppId) { $SteamAppId } else { 'YOUR_APP_ID' }
     $depotId = if ($SteamDepotId) { $SteamDepotId } else { 'YOUR_DEPOT_ID' }
     $vdf = Get-Content -Raw (Join-Path $Repo 'installer\steam\app_build.template.vdf')
-    $vdf = $vdf.Replace('@APPID@', $appId).Replace('@DEPOTID@', $depotId).Replace('@DESC@', "Toki $Version")
+    $vdf = $vdf.Replace('@APPID@', $appId).Replace('@DEPOTID@', $depotId).Replace('@DESC@', "Euphonia $Version")
     $vdfPath = Join-Path $scripts 'app_build.vdf'
     Set-Content -Path $vdfPath -Value $vdf -Encoding ascii
     if (-not $SteamAppId -or -not $SteamDepotId) {
@@ -279,7 +279,7 @@ try {
     Step 'MSIX package (Microsoft Store)'
     $makeappx = Find-SdkTool 'makeappx.exe'
     if (-not $makeappx) { throw 'makeappx.exe not found: install the Windows SDK' }
-    $identity = if ($MsixName) { $MsixName } else { 'UnpaidInternGames.Toki' }
+    $identity = if ($MsixName) { $MsixName } else { 'UnpaidInternGames.Euphonia' }
     $publisher = if ($MsixPublisher) { $MsixPublisher } else { $DevPublisher }
     $publisherName = if ($MsixPublisherName) { $MsixPublisherName } else { 'Unpaid Intern Games' }
     if (-not $MsixName -or -not $MsixPublisher) {
@@ -311,7 +311,7 @@ try {
       Write-Host '    makepri.exe not found: packaging without resources.pri (logos at 100% only)' -ForegroundColor Yellow
     }
 
-    $msix = Join-Path $Out "Toki-$Version.msix"
+    $msix = Join-Path $Out "Euphonia-$Version.msix"
     Invoke-Native $makeappx @('pack', '/d', $layout, '/p', $msix, '/o')
     # Store uploads go in unsigned (the Store signs them). Sign only when asked to, e.g. for a
     # sideload test with -Sign selfsigned (the certificate subject must equal the Publisher).
