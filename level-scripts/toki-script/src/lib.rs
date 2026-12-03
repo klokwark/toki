@@ -8,7 +8,7 @@
 //! return 1 to replace the game's ball, 0 to draw under it). Shapes are in the game's virtual
 //! screen (`width()` × `height()`, y down). Colours are 0xRRGGBBAA.
 //!
-//! `draw_lane`, `draw_ball`, [`proj`] and [`paddle`] need Euphonia 0.4.5 or newer (an older
+//! `draw_lane`, `draw_over`, `draw_ball`, [`proj`], [`paddle`], [`quad_grad`], [`text_rot`] and [`measure`] need Euphonia 0.4.5 or newer (an older
 //! game plays the level without the script).
 //!
 //! The game only runs a script both Toki keys signed (`toki --sign-script`).
@@ -41,7 +41,10 @@ extern "C" {
     #[link_name = "line"] fn t_line(x1: f32, y1: f32, x2: f32, y2: f32, w: f32, c: u32);
     #[link_name = "glow"] fn t_glow(x: f32, y: f32, r: f32, c: u32);
     #[link_name = "quad"] fn t_quad(x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32, x4: f32, y4: f32, c: u32);
+    #[link_name = "quad_grad"] fn t_quad_grad(x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32, x4: f32, y4: f32, c1: u32, c2: u32, c3: u32, c4: u32);
     #[link_name = "text"] fn t_text(ptr: *const u8, len: i32, x: f32, y: f32, size: f32, c: u32, align: i32, font: i32);
+    #[link_name = "text_rot"] fn t_text_rot(p: *const u8, l: i32, x: f32, y: f32, size: f32, rot: f32, c: u32, font: i32);
+    #[link_name = "measure"] fn t_measure(p: *const u8, l: i32, size: f32, font: i32) -> f32;
     #[link_name = "log"] fn t_log(ptr: *const u8, len: i32);
 }
 
@@ -97,11 +100,27 @@ pub fn line(x1: f32, y1: f32, x2: f32, y2: f32, w: f32, c: u32) { unsafe { t_lin
 pub fn glow(x: f32, y: f32, r: f32, c: u32) { unsafe { t_glow(x, y, r, c) } }
 pub fn quad(p: [(f32, f32); 4], c: u32) { unsafe { t_quad(p[0].0, p[0].1, p[1].0, p[1].1, p[2].0, p[2].1, p[3].0, p[3].1, c) } }
 
+/// A quad with a colour per corner: gradients, light beams, soft edges (Euphonia 0.4.5+).
+pub fn quad_grad(p: [(f32, f32); 4], c: [u32; 4]) {
+    unsafe { t_quad_grad(p[0].0, p[0].1, p[1].0, p[1].1, p[2].0, p[2].1, p[3].0, p[3].1, c[0], c[1], c[2], c[3]) }
+}
+
 pub enum Align { Left = 0, Center = 1, Right = 2 }
 
 /// Text; `font` 0 is the game's UI face, 1.. the display faces.
 pub fn text(s: &str, x: f32, y: f32, size: f32, c: u32, align: Align, font: i32) {
     unsafe { t_text(s.as_ptr(), s.len() as i32, x, y, size, c, align as i32, font) }
+}
+
+/// Text centred on (x, y), turned by `rot` radians (Euphonia 0.4.5+).
+pub fn text_rot(s: &str, x: f32, y: f32, size: f32, rot: f32, c: u32, font: i32) {
+    unsafe { t_text_rot(s.as_ptr(), s.len() as i32, x, y, size, rot, c, font) }
+}
+
+/// How wide `s` is at `size` in `font` (virtual units), to lay out words and letters yourself
+/// (Euphonia 0.4.5+; 0 during `init`).
+pub fn measure(s: &str, size: f32, font: i32) -> f32 {
+    unsafe { t_measure(s.as_ptr(), s.len() as i32, size, font) }
 }
 
 /// A line in the game's log (the first 50 per level).

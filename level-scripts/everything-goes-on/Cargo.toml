@@ -1,0 +1,11 @@
+[package]
+name = "everything-goes-on"
+version = "0.1.0"
+edition = "2021"
+description = "Everything Goes On (Porter Robinson & League of Legends): painted skies, the sea, hearts, custom balls and lane. Level by klokwark."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+toki-script = { path = "../toki-script" }

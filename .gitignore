@@ -42,3 +42,6 @@ songs/*/studio.json
 
 # Level script builds (WebAssembly)
 /level-scripts/target/
+
+# The Everything Goes On script's lyrics table (tools/everything_goes_on_script_data.py)
+/level-scripts/everything-goes-on/src/data.rs

@@ -886,7 +886,7 @@ impl Game {
             ctx.prefetch(&l.entry);
         }
         let mut viz = super::visualizer::Viz::for_song(&l.entry, &ctx.gfx);
-        let script = crate::script::Script::load(&l.entry);
+        let script = crate::script::Script::load(&l.entry).map(|s| s.with_fonts(&ctx.gfx));
         if let Some(v) = &mut viz {
             // Themes time camera tricks around the balls the player has to catch.
             v.set_note_times(notes.iter().filter(|n| n.n.kind != NoteKind::Eclipse).map(|n| n.n.t).collect());
@@ -3988,6 +3988,12 @@ impl Scene for Game {
             if v.lyrics_over_dark() {
                 v.draw_lyrics_3d(g, &|p| proj2d(cx, p), tj, ctx.time);
             }
+        }
+        // The script's over layer (its lyrics, titles): lit through the eclipse, under the balls.
+        if let Some(s) = &self.script {
+            g.upright_scene();
+            s.draw_over(g);
+            g.resume_scene();
         }
 
         // ---- Landing guides, drawn as light on the floor: each ball's ground track glows

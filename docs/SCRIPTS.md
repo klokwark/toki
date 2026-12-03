@@ -29,9 +29,11 @@ without its decorations.
 | `draw_back()` | every frame: over the level's world, behind the court |
 | `draw_lane()` | every frame: on the court, in its camera (rolls and flips with the lane) |
 | `draw_front()` | every frame: over the court, under the balls and the HUD |
+| `draw_over()` | every frame: like `draw_front`, but over the eclipse's darkness too (lyrics, titles) |
 | `draw_ball(x, y, r, kind, fade, spin, rgba) -> i32` | per ball: return 1 to replace the game's ball, 0 to draw under it |
 
-`draw_lane`, `draw_ball`, `proj` and `paddle` need Euphonia 0.4.5 or newer; an older game plays
+`draw_lane`, `draw_over`, `draw_ball`, `proj`, `paddle`, `quad_grad`, `text_rot` and `measure`
+need Euphonia 0.4.5 or newer; an older game plays
 the level without the script. `proj(x, y, z)` turns a court point (x across the lane -1..1, y up,
 z away from the paddle line, balls start at z 3.3) into screen x, y and a scale. `paddle()` is
 the paddle's lane x. `draw_ball` gets the ball's screen centre and radius, its kind (`TAP` 0,
@@ -41,8 +43,9 @@ in (0..1), its spin, and the colour the game would use.
 It reads `time()`, `dt()`, `beat()`, `bpm()`, `kick()`, `snare()`, `energy()`, `bands()` /
 `band(i)` (the spectrum), `width()` / `height()` (the virtual screen, y down), `combo()`,
 `hit()` (a catch, 1 falling off), `difficulty()` (0 easy .. 4 ultra), `calm()` (REDUCE
-FLASHING), and draws `rect`, `circle`, `ring`, `line`, `glow`, `quad`, `text` (font 0 = UI,
-1.. = display faces), with `additive(on)` for light. Colours are `0xRRGGBBAA`; `rgba(0xRRGGBB, a)`
+FLASHING), and draws `rect`, `circle`, `ring`, `line`, `glow`, `quad`, `quad_grad` (a colour per corner), `text` (font 0 = UI,
+1.. = display faces), `text_rot` (centred, turned by radians: for letter-by-letter type) and
+`measure(text, size, font)` (its width, to lay type out yourself), with `additive(on)` for light. Colours are `0xRRGGBBAA`; `rgba(0xRRGGBB, a)`
 helps. `log(text)` writes to the game's log.
 
 ## Build, sign, pack

@@ -9,8 +9,8 @@
 //! The sandbox: wasmi (an interpreter, no JIT), no WASI, no files, no network, no clock but the
 //! song's. A script gets a fuel budget per call (an endless loop stops, the script is switched
 //! off) and a memory cap. All it can do is read the music and the game state below and queue
-//! shapes and text, which the game draws in two layers: behind the court (over the level's
-//! world) and in front of it (under the HUD).
+//! shapes and text, which the game draws in layers: behind the court (over the level's world),
+//! on the court, in front of it, and over the eclipse's darkness (all under the balls and HUD).
 
 use crate::gfx::draw::{self, Align, F};
 use crate::chart::NoteKind;
@@ -217,7 +217,11 @@ enum Cmd {
     Line(f32, f32, f32, f32, f32, Color),
     Glow(f32, f32, f32, Color),
     Quad([Vec2; 4], Color),
+    /// A quad with a colour per corner (gradients, beams).
+    QuadG([Vec2; 4], [Color; 4]),
     Text(String, f32, f32, f32, Color, i32, i32),
+    /// Centred on (x, y), turned by `rot` radians.
+    TextRot(String, f32, f32, f32, f32, Color, i32),
 }
 
 struct Host {
@@ -227,6 +231,8 @@ struct Host {
     limits: StoreLimits,
     logs: u32,
     name: String,
+    /// The faces `text` draws with (0 the UI face, 1.. the display faces), for `measure`.
+    fonts: Vec<Font>,
 }
 
 impl Host {
@@ -288,10 +294,33 @@ fn link(linker: &mut Linker<Host>) -> Result<(), wasmi::errors::LinkerError> {
     linker.func_wrap("toki", "quad", |mut c: Caller<'_, Host>, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32, x4: f32, y4: f32, col: u32| {
         c.data_mut().push(Cmd::Quad([vec2(x1, y1), vec2(x2, y2), vec2(x3, y3), vec2(x4, y4)], rgba(col)))
     })?;
+    linker.func_wrap(
+        "toki",
+        "quad_grad",
+        |mut c: Caller<'_, Host>, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32, x4: f32, y4: f32, c1: u32, c2: u32, c3: u32, c4: u32| {
+            c.data_mut().push(Cmd::QuadG([vec2(x1, y1), vec2(x2, y2), vec2(x3, y3), vec2(x4, y4)], [rgba(c1), rgba(c2), rgba(c3), rgba(c4)]))
+        },
+    )?;
     linker.func_wrap("toki", "text", |mut c: Caller<'_, Host>, ptr: i32, len: i32, x: f32, y: f32, size: f32, col: u32, align: i32, font: i32| {
         if let Some(s) = read_str(&c, ptr, len) {
             c.data_mut().push(Cmd::Text(s, x, y, size, rgba(col), align, font));
         }
+    })?;
+    linker.func_wrap("toki", "text_rot", |mut c: Caller<'_, Host>, ptr: i32, len: i32, x: f32, y: f32, size: f32, rot: f32, col: u32, font: i32| {
+        if let Some(s) = read_str(&c, ptr, len) {
+            c.data_mut().push(Cmd::TextRot(s, x, y, size, rot, rgba(col), font));
+        }
+    })?;
+    // Width of a text at `size` in `font` (virtual units), so scripts can lay out words and
+    // letters themselves. 0 before the game handed the script its fonts (during `init`).
+    linker.func_wrap("toki", "measure", |c: Caller<'_, Host>, ptr: i32, len: i32, size: f32, font: i32| -> f32 {
+        let Some(s) = read_str(&c, ptr, len) else { return 0.0 };
+        let fonts = &c.data().fonts;
+        if fonts.is_empty() || s.is_empty() {
+            return 0.0;
+        }
+        let f = &fonts[(font.max(0) as usize).min(fonts.len() - 1)];
+        measure_text(&s, Some(f), 64, size.clamp(4.0, 400.0) / 64.0).width
     })?;
     linker.func_wrap("toki", "log", |mut c: Caller<'_, Host>, ptr: i32, len: i32| {
         if c.data().logs < 50 {
@@ -315,10 +344,12 @@ pub struct Script {
     back: Option<TypedFunc<(), ()>>,
     front: Option<TypedFunc<(), ()>>,
     lane: Option<TypedFunc<(), ()>>,
+    over: Option<TypedFunc<(), ()>>,
     ball: Option<BallFn>,
     back_cmds: Vec<Cmd>,
     front_cmds: Vec<Cmd>,
     lane_cmds: Vec<Cmd>,
+    over_cmds: Vec<Cmd>,
     /// Switched off after an error (a trap, out of fuel).
     dead: Cell<bool>,
 }
@@ -344,6 +375,16 @@ fn pack_rgba(c: Color) -> u32 {
 }
 
 impl Script {
+    /// Hand the script the game's faces, for `measure` (text drawing doesn't need this).
+    pub fn with_fonts(self, g: &Gfx) -> Script {
+        if let Ok(mut st) = self.store.try_borrow_mut() {
+            let mut fonts = vec![g.fonts.ui_bold.clone()];
+            fonts.extend(g.fonts.display.iter().cloned());
+            st.data_mut().fonts = fonts;
+        }
+        self
+    }
+
     /// The level's script, if it has one that both keys signed (else None, and why goes to the log).
     pub fn load(entry: &SongEntry) -> Option<Script> {
         let wasm = entry.read(WASM_FILE)?;
@@ -374,7 +415,7 @@ impl Script {
         let engine = Engine::new(&config);
         let module = Module::new(&engine, wasm).map_err(|e| format!("not a valid script: {e}"))?;
         let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).instances(1).memories(1).tables(4).build();
-        let host = Host { info: Info::default(), cmds: Vec::new(), limits, logs: 0, name: name.to_string() };
+        let host = Host { info: Info::default(), cmds: Vec::new(), limits, logs: 0, name: name.to_string(), fonts: Vec::new() };
         let mut store = Store::new(&engine, host);
         store.limiter(|h| &mut h.limits);
         store.set_fuel(FUEL_PER_CALL).map_err(|e| e.to_string())?;
@@ -383,6 +424,7 @@ impl Script {
         let instance = linker.instantiate(&mut store, &module).map_err(|e| format!("can't start: {e}"))?.start(&mut store).map_err(|e| format!("can't start: {e}"))?;
         let get = |store: &Store<Host>, n: &str| instance.get_typed_func::<(), ()>(store, n).ok();
         let (update, back, front, lane) = (get(&store, "update"), get(&store, "draw_back"), get(&store, "draw_front"), get(&store, "draw_lane"));
+        let over = get(&store, "draw_over");
         let ball = instance.get_typed_func::<(f32, f32, f32, i32, f32, f32, i32), i32>(&store, "draw_ball").ok();
         let init = instance.get_typed_func::<(), ()>(&store, "init").ok();
         let mut s = Script {
@@ -391,10 +433,12 @@ impl Script {
             back,
             front,
             lane,
+            over,
             ball,
             back_cmds: Vec::new(),
             front_cmds: Vec::new(),
             lane_cmds: Vec::new(),
+            over_cmds: Vec::new(),
             dead: Cell::new(false),
         };
         if let Some(init) = init {
@@ -409,13 +453,13 @@ impl Script {
         f.call(st, ()).map_err(|e| e.to_string())
     }
 
-    /// One frame: run `update`, then record both layers.
+    /// One frame: run `update`, then record the layers.
     pub fn frame(&mut self, info: Info) {
         if self.dead.get() {
             return;
         }
         self.store.get_mut().data_mut().info = info;
-        let (u, b, f, l) = (self.update.clone(), self.back.clone(), self.front.clone(), self.lane.clone());
+        let (u, b, f, l, o) = (self.update.clone(), self.back.clone(), self.front.clone(), self.lane.clone(), self.over.clone());
         let r = self
             .layer(u)
             .and_then(|_| self.layer(b))
@@ -423,7 +467,9 @@ impl Script {
             .and_then(|_| self.layer(f))
             .map(|c| self.front_cmds = c)
             .and_then(|_| self.layer(l))
-            .map(|c| self.lane_cmds = c);
+            .map(|c| self.lane_cmds = c)
+            .and_then(|_| self.layer(o))
+            .map(|c| self.over_cmds = c);
         if let Err(e) = r {
             self.stop(&e);
         }
@@ -435,6 +481,7 @@ impl Script {
         self.back_cmds.clear();
         self.front_cmds.clear();
         self.lane_cmds.clear();
+        self.over_cmds.clear();
     }
 
     /// Run one export, collecting what it draws.
@@ -454,6 +501,11 @@ impl Script {
     /// In front of the court, under the HUD.
     pub fn draw_front(&self, g: &Gfx) {
         draw_cmds(g, &self.front_cmds);
+    }
+
+    /// Over the court and the eclipse's darkness, under the balls and the HUD (lyrics, titles).
+    pub fn draw_over(&self, g: &Gfx) {
+        draw_cmds(g, &self.over_cmds);
     }
 
     /// On the court, in its camera (it rolls and flips with the lane), under the balls.
@@ -512,6 +564,7 @@ fn draw_cmds(g: &Gfx, cmds: &[Cmd]) {
             Cmd::Line(x1, y1, x2, y2, w, col) => draw_line(*x1, *y1, *x2, *y2, *w, *col),
             Cmd::Glow(x, y, r, col) => draw::glow_raw(g, vec2(*x, *y), r.max(0.0), *col),
             Cmd::Quad(p, col) => draw::quad(*p, [*col; 4]),
+            Cmd::QuadG(p, cols) => draw::quad(*p, *cols),
             Cmd::Text(s, x, y, size, col, align, font) => {
                 let f = if *font <= 0 { F::UiBold } else { F::Disp((*font - 1).clamp(0, 21) as u8) };
                 let al = match align {
@@ -520,6 +573,10 @@ fn draw_cmds(g: &Gfx, cmds: &[Cmd]) {
                     _ => Align::Left,
                 };
                 draw::text_t(g, f, s, *x, *y, size.clamp(4.0, 400.0), 0.0, *col, al);
+            }
+            Cmd::TextRot(s, x, y, size, rot, col, font) => {
+                let f = if *font <= 0 { F::UiBold } else { F::Disp((*font - 1).clamp(0, 21) as u8) };
+                draw::text_rot(g, f, s, *x, *y, size.clamp(4.0, 400.0), *rot, *col);
             }
         }
     }
@@ -551,10 +608,33 @@ mod tests {
         (call $circle (local.get 0) (local.get 1) (local.get 2) (local.get 6))
         (i32.ne (local.get 3) (i32.const 3))))"#;
 
+    /// The over layer, gradient quads, turned text and measuring (no fonts handed: 0).
+    const OVER: &str = r#"(module
+      (import "toki" "quad_grad" (func $qg (param f32 f32 f32 f32 f32 f32 f32 f32 i32 i32 i32 i32)))
+      (import "toki" "text_rot" (func $tr (param i32 i32 f32 f32 f32 f32 i32 i32)))
+      (import "toki" "measure" (func $m (param i32 i32 f32 i32) (result f32)))
+      (import "toki" "rect" (func $rect (param f32 f32 f32 f32 i32)))
+      (memory (export "memory") 1)
+      (data (i32.const 0) "hi")
+      (func (export "draw_over")
+        (call $qg (f32.const 0) (f32.const 0) (f32.const 1) (f32.const 0) (f32.const 1) (f32.const 1) (f32.const 0) (f32.const 1)
+          (i32.const -1) (i32.const -1) (i32.const 255) (i32.const 255))
+        (call $tr (i32.const 0) (i32.const 2) (f32.const 5) (f32.const 6) (f32.const 40) (f32.const 0.5) (i32.const -1) (i32.const 18))
+        (call $rect (call $m (i32.const 0) (i32.const 2) (f32.const 40) (i32.const 1)) (f32.const 0) (f32.const 1) (f32.const 1) (i32.const -1))))"#;
+
     const LOOP: &str = r#"(module (memory (export "memory") 1) (func (export "update") (loop (br 0))))"#;
 
     fn wasm(wat: &str) -> Vec<u8> {
         wat::parse_str(wat).unwrap()
+    }
+
+    #[test]
+    fn a_script_draws_over_the_dark() {
+        let mut s = Script::start(&wasm(OVER), "over").unwrap();
+        s.frame(Info::default());
+        assert!(s.front_cmds.is_empty());
+        assert!(matches!(&s.over_cmds[..], [Cmd::QuadG(_, c), Cmd::TextRot(t, 5.0, 6.0, 40.0, r, _, 18), Cmd::Rect(w, ..)]
+            if c[0].a == 1.0 && c[2].r == 0.0 && t == "hi" && (*r - 0.5).abs() < 1e-6 && *w == 0.0));
     }
 
     #[test]

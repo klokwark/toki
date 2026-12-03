@@ -3,7 +3,7 @@
 # then copy target/wasm32-unknown-unknown/release/<name>.wasm to the level folder as
 # script.wasm and sign it (toki --sign-script <level folder>).
 [workspace]
-members = ["toki-script", "example"]
+members = ["toki-script", "example", "everything-goes-on"]
 resolver = "2"
 
 [profile.release]
