@@ -183,9 +183,6 @@ impl Results {
         if d.mods.no_fail {
             return (Upload::Skipped(Some(t!("menus.results.skip_no_fail"))), None);
         }
-        if d.diff == crate::chart::Difficulty::Ultra {
-            return (Upload::Skipped(Some(t!("menus.results.skip_ultra"))), None);
-        }
         let handed_over = d.entry.player && d.entry.protected() && crate::level::is_imported(&d.entry.id);
         if handed_over || (!d.entry.player && ctx.online.studio_known(&d.entry.id) == Some(false)) {
             return (Upload::LocalSong, None);

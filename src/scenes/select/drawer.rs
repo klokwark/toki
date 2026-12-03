@@ -302,8 +302,7 @@ impl Drawer {
         }
         let online = ctx.account.status == Status::Online;
         // SONG board follows the selection (300 ms debounce).
-        // ULTRA has no online board (yet).
-        let want = song.filter(|(_, d)| *d < 4).map(|(id, d)| BoardKey { song: id, diff: diff_key(Difficulty::from_index(d)).to_string(), friends: self.song_friends });
+        let want = song.map(|(id, d)| BoardKey { song: id, diff: diff_key(Difficulty::from_index(d)).to_string(), friends: self.song_friends });
         if want != self.board_key {
             self.board_key = want;
             self.board_t = 0.0;

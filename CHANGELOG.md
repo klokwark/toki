@@ -3,7 +3,17 @@
 Every version up to 1.0 is codename **Zarya** (заря, "dawn"). The release version, **1.0, is
 codename Aioli**, after Jannik's horse.
 
-## Unreleased "Zarya"
+## 0.4.6 "Zarya"
+
+- **ULTRA has its own leaderboard.** ULTRA scores are uploaded now; song select's BEST card and
+  the SCORES drawer show the ULTRA board when ULTRA is selected, and ULTRA S-ranks count
+  towards unlocking styles.
+- **Levels you open go to PLAYER MAPS.** A `.toki` you open with the game or drop on the window
+  is listed with the player maps instead of the official songs (a level the official catalog
+  has stays official). Open one you added with 0.4.5 or older again to move it over. Scores on
+  these levels stay on your device.
+
+## 0.4.5 "Zarya"
 
 - **Toki is now Euphonia.** New name, new logo ("Hit": a pink ball above a tilted paddle) in the
   menus, on the boot screen and as the app icon on macOS, Windows and Android.

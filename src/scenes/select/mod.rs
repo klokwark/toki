@@ -674,7 +674,7 @@ impl Select {
             ctx.play(Sfx::UiError);
             return None;
         }
-        // ULTRA: say what's coming first (and that it's off the leaderboard).
+        // ULTRA: say what's coming first (and that it has its own leaderboard).
         if d == Difficulty::Ultra && !std::mem::take(&mut self.ultra_ok) {
             self.ultra_warn = Some(0.0);
             ctx.play(Sfx::UiSelect);
@@ -708,7 +708,7 @@ impl Select {
         Some(Box::new(Game::new(
             ctx,
             // Dev console `bot on`: the human-like bot plays; saved + uploaded like a normal run.
-            Launch { entry: e.clone(), diff: d, chart, song: s, mods: Mods { bot: ctx.dev.bot || self.mods.bot, ..self.mods }, start_at: 0.0, return_to: None, tutorial: false },
+            Launch { entry: e.clone(), diff: d, chart, song: s, mods: Mods { bot: ctx.dev.bot || self.mods.bot, bot_mix: if ctx.dev.bot { ctx.dev.bot_mix } else { None }, ..self.mods }, start_at: 0.0, return_to: None, tutorial: false },
         )))
     }
 
@@ -1386,7 +1386,7 @@ impl Scene for Select {
         }
         self.wheel_acc *= 0.9;
         // The global board of the selection (BEST card rank), fetched once the selection settles.
-        let want = self.current().filter(|e| Self::online_song(ctx, e) && self.diff < 4).map(|e| BoardKey { song: e.id.clone(), diff: diff_key(Difficulty::from_index(self.diff)).to_string(), friends: false });
+        let want = self.current().filter(|e| Self::online_song(ctx, e)).map(|e| BoardKey { song: e.id.clone(), diff: diff_key(Difficulty::from_index(self.diff)).to_string(), friends: false });
         if want != self.board_key {
             self.board_key = want;
             self.board_t = 0.0;

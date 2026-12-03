@@ -68,7 +68,7 @@ pub fn s_ranks(ctx: &Ctx) -> u32 {
     }
     for (song, diff, grade) in ctx.online.best_grades() {
         if is_s(&grade) {
-            let d = ["easy", "normal", "hard", "expert"].iter().position(|x| *x == diff).unwrap_or(9);
+            let d = ["easy", "normal", "hard", "expert", "ultra"].iter().position(|x| *x == diff).unwrap_or(9);
             set.insert((song, d));
         }
     }

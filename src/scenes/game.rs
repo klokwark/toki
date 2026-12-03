@@ -240,6 +240,10 @@ pub struct Mods {
     pub mirror: bool,
     /// A human-like player (for video exports): real judging, small misses, ~97% accuracy.
     pub bot: bool,
+    /// The dev console's bot styles (perfect, full combo, a mix…): with `bot`, every ball's
+    /// judgement is drawn from these shares of PERFECT / GREAT / GOOD / MISS (per ball, the
+    /// same each run) instead of the paddle's real position. None = the human-like bot.
+    pub bot_mix: Option<[f32; 4]>,
     /// Start with the HUD hidden (H shows / hides it during the song).
     pub hide_ui: bool,
 }
@@ -2497,7 +2501,51 @@ impl Game {
     }
 
     /// Where the bot aims relative to a note: mostly dead centre, sometimes a little off.
+    /// With a bot style (`bot_mix`): the judgement ball `i` gets, drawn from the shares.
+    fn bot_judge(&self, i: usize) -> Option<Judge> {
+        let mix = self.mods.bot_mix.filter(|_| self.mods.bot)?;
+        let h = hash01(i as u64, 77) * mix.iter().sum::<f32>().max(1e-6);
+        let mut acc = 0.0;
+        for (k, j) in [Judge::Perfect, Judge::Great, Judge::Good, Judge::Miss].into_iter().enumerate() {
+            acc += mix[k];
+            if h < acc && mix[k] > 0.0 {
+                return Some(j);
+            }
+        }
+        // Rounding at the very top: the last share that isn't empty.
+        [Judge::Miss, Judge::Good, Judge::Great, Judge::Perfect].into_iter().zip(mix.iter().rev()).find(|(_, m)| **m > 0.0).map(|(j, _)| j)
+    }
+
+    /// Where a bot style puts the paddle under ball `i`, as a share of the paddle's half width
+    /// (signed): inside the band of its judgement (PERFECT ≤ 0.38, GREAT ≤ 0.75, GOOD up to
+    /// the edge), past the edge for a MISS.
+    fn bot_frac(&self, i: usize, j: Judge) -> f32 {
+        let side = if hash01(i as u64, 78) < 0.5 { -1.0 } else { 1.0 };
+        let u = hash01(i as u64, 79);
+        match j {
+            Judge::Perfect => (u - 0.5) * 0.5,
+            Judge::Great => side * (0.46 + 0.22 * u),
+            Judge::Good => side * (0.8 + 0.14 * u),
+            Judge::Miss => side * (1.0 + 0.6 + 0.3 * u),
+        }
+    }
+
+    /// The smash press of a bot style, seconds off the beat: inside the judgement's timing
+    /// window (PERFECT ≤ 50 ms, GREAT ≤ 90 ms, GOOD under the 130 ms limit).
+    fn bot_smash(&self, i: usize, j: Judge) -> f64 {
+        let side = if hash01(i as u64, 92) < 0.5 { -1.0 } else { 1.0 };
+        let u = hash01(i as u64, 91) as f64;
+        match j {
+            Judge::Perfect => (u - 0.5) * 0.06,
+            Judge::Great => side * (0.058 + 0.025 * u),
+            _ => side * (0.097 + 0.025 * u),
+        }
+    }
+
     fn bot_offset(&self, i: usize) -> f32 {
+        if let Some(j) = self.bot_judge(i) {
+            return self.bot_frac(i, j) * self.half_w;
+        }
         let h = hash01(i as u64, 77);
         let side = if hash01(i as u64, 78) < 0.5 { -1.0 } else { 1.0 };
         let half = self.half_w;
@@ -2574,9 +2622,11 @@ impl Game {
                     break;
                 }
                 if n.n.kind == NoteKind::Smash && n.press.is_none() && matches!(n.state, NState::Pending | NState::Caught) {
-                    let jitter = (hash01(i as u64, 91) as f64 - 0.5) * 0.05;
+                    // A bot style presses exactly where its judgement says (not on the frame).
+                    let styled = self.bot_judge(i).map(|j| self.bot_smash(i, j));
+                    let jitter = styled.unwrap_or_else(|| (hash01(i as u64, 91) as f64 - 0.5) * 0.05);
                     if tj >= n.n.t + jitter {
-                        self.notes[i].press = Some(tj);
+                        self.notes[i].press = Some(if styled.is_some() { n.n.t + jitter } else { tj });
                     }
                 }
             }
@@ -2619,11 +2669,20 @@ impl Game {
             let at = vec3(nx, r, 0.0);
             match state {
                 NState::Pending if tj >= nt + CATCH_DELAY => {
+                    let styled = self.bot_judge(i);
                     let dist = if self.mods.auto {
                         if kind == NoteKind::Spike {
                             9.0
                         } else {
                             0.0
+                        }
+                    } else if let Some(j) = styled {
+                        // Bot style: the drawn judgement, whatever the paddle's inertia did.
+                        match (kind, j) {
+                            (NoteKind::Spike, Judge::Miss) => 0.0,
+                            (NoteKind::Spike, _) => 9.0,
+                            (_, Judge::Miss) => half + r + 0.3,
+                            _ => self.bot_frac(i, j).abs() * half,
                         }
                     } else {
                         self.paddle_dist(nt, nx)
@@ -2695,7 +2754,7 @@ impl Game {
                 NState::Sliding => {
                     let n = self.notes[i].n;
                     let sx = n.slide_x(tj);
-                    let ok = self.mods.auto || (self.paddle - sx).abs() <= half + r;
+                    let ok = self.mods.auto || self.bot_judge(i).is_some() || (self.paddle - sx).abs() <= half + r;
                     if ok {
                         self.notes[i].slide_lost = 0.0;
                     } else {
