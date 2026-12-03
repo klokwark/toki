@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Sign + notarize dist/Euphonia.app (built by scripts/bundle_macos.sh) and put it in
 #   dist/release/Euphonia.dmg   (one file: what players download and what the updater installs)
-#   dist/release/Toki.dmg       (the same file under the old name, for the rename bridge)
 #
-# Rename bridge: games up to 0.4.4 update by copying `Toki.app` out of the DMG, so the DMG also
-# holds a hidden `Toki.app` (hard links to Euphonia.app's files: no extra space in the image).
-# Newer games copy Euphonia.app (src/update.rs). Drop the hidden copy and Toki.dmg once players
-# are past 0.4.4 and the new API serves Euphonia.dmg.
+# Rename bridge: games up to 0.4.4 (still called Toki) update to Euphonia from this same DMG, but
+# their updater copies `Toki.app` out of it, so the DMG also holds a hidden `Toki.app` (hard links
+# to Euphonia.app's files: no extra space in the image). Newer games copy Euphonia.app
+# (src/update.rs). Drop the hidden copy once players are past 0.4.4.
 #
 # Secrets (environment), see RELEASING.md:
 #   APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD, APPLE_TEAM_ID            -> Developer ID signing
@@ -83,7 +82,7 @@ else
   codesign --force --deep -s - "$APP"
 fi
 
-rm -f "$OUT/Euphonia.dmg" "$OUT/Toki.dmg"
+rm -f "$OUT/Euphonia.dmg" "$OUT/Toki.dmg"  # (Toki.dmg: left over from older runs)
 
 STAGE="$TMP/dmg"
 rm -rf "$STAGE" && mkdir -p "$STAGE"
@@ -101,6 +100,5 @@ if [ "$SIGNED" = 1 ]; then
   notarize "$OUT/Euphonia.dmg"
   xcrun stapler staple "$OUT/Euphonia.dmg"
 fi
-cp "$OUT/Euphonia.dmg" "$OUT/Toki.dmg"
 echo "$SIGNED" > "$OUT/macos-signed.txt"
 ls -l "$OUT"

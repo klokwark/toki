@@ -1,8 +1,7 @@
 # Releases of Euphonia (formerly Toki) for macOS (universal) and Windows as a GitHub Release:
 #   Euphonia.dmg (the app)  Euphonia.exe
-#   Toki.dmg  Toki.exe        the same two files under the old names (rename bridge: games up
-#                             to 0.4.4 and the current tokigame.com look for these; drop them
-#                             once the new API serves the Euphonia names - see RELEASING.md)
+# Old Toki games (0.4.4 and older) update to these too: the server hands them the Euphonia
+# files, and the DMG holds a hidden Toki.app for their updater (RELEASING.md, the rename bridge).
 # tokigame.com picks new releases up from here (it has the token for this private repo) and
 # serves them to the game's self-updater, so the game never talks to GitHub.
 #
@@ -127,14 +126,13 @@ jobs:
         env:
           TOKI_FEATURES: ${{ needs.meta.outputs.features }}
         run: scripts/bundle_macos.sh
-      - name: Sign, notarize, staple -> Euphonia.dmg (+ Toki.dmg, the same file)
+      - name: Sign, notarize, staple -> Euphonia.dmg
         run: scripts/sign_macos.sh
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ needs.meta.outputs.version }}
           path: |
             dist/release/Euphonia.dmg
-            dist/release/Toki.dmg
             dist/release/macos-signed.txt
 
   windows:
@@ -201,7 +199,6 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item dist/windows/Euphonia.exe dist/release/Euphonia.exe
-          Copy-Item dist/windows/Euphonia.exe dist/release/Toki.exe
           if ($env:HAS_AZURE -eq 'true' -or $env:HAS_PFX -eq 'true') { "1" | Out-File -NoNewline dist/release/windows-signed.txt }
           else { Write-Output "::warning::No Windows signing secrets - Euphonia.exe is UNSIGNED (SmartScreen will warn)"; "0" | Out-File -NoNewline dist/release/windows-signed.txt }
       - uses: actions/upload-artifact@v4
@@ -209,7 +206,6 @@ jobs:
           name: windows-${{ needs.meta.outputs.version }}
           path: |
             dist/release/Euphonia.exe
-            dist/release/Toki.exe
             dist/release/windows-signed.txt
 
   publish:
@@ -231,7 +227,7 @@ jobs:
           [ "$(cat dist/windows-signed.txt 2>/dev/null)" = 1 ] || echo "::notice::Windows build is not Authenticode signed (no certificate)"
           PRE="${{ needs.meta.outputs.prerelease }}"
           if [ "$PRE" = true ]; then echo "latest=false" >> "$GITHUB_OUTPUT"; else echo "latest=true" >> "$GITHUB_OUTPUT"; fi
-          cd dist && sha256sum Euphonia.dmg Euphonia.exe Toki.dmg Toki.exe && ls -l Euphonia.dmg Euphonia.exe Toki.dmg Toki.exe
+          cd dist && sha256sum Euphonia.dmg Euphonia.exe && ls -l Euphonia.dmg Euphonia.exe
       - uses: softprops/action-gh-release@v2
         with:
           token: ${{ github.token }}
@@ -245,5 +241,3 @@ jobs:
           files: |
             dist/Euphonia.dmg
             dist/Euphonia.exe
-            dist/Toki.dmg
-            dist/Toki.exe

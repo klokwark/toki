@@ -10,8 +10,8 @@ Nothing runs on GitHub by itself while you develop.
 - **Release:** Actions → **release** → Run workflow. Type the version (e.g. `0.1.3`) or leave it
   empty to use the one in `Cargo.toml`. The workflow sets `Cargo.toml` to that version before
   building (so the game knows its own version), builds both platforms and publishes a GitHub
-  Release `Euphonia vX.Y.Z` with `Euphonia.dmg` and `Euphonia.exe`, plus the same two files as
-  `Toki.dmg` and `Toki.exe` (see *The rename bridge*). Pushing a tag `vX.Y.Z` does the same.
+  Release `Euphonia vX.Y.Z` with `Euphonia.dmg` and `Euphonia.exe` (no `Toki.*` files any more:
+  see *The rename bridge*). Pushing a tag `vX.Y.Z` does the same.
   Versions with a `-` (`0.2.0-beta.1`) become pre-releases (the game's beta channel).
   Versions with `-test` (`0.3.7-test.1`) are test builds for testers: built with the `testbuild`
   feature (no unlicensed songs, a watermark, no capture, pre-release updates only, no dev
@@ -33,18 +33,20 @@ workflow can create the release.
 
 ## The rename bridge (Toki → Euphonia)
 
-Games up to 0.4.4 update themselves by asking tokigame.com, which serves the release assets it
-finds on GitHub, and on macOS they copy `Toki.app` out of the DMG. So until the new API serves
-the Euphonia names and players are past 0.4.4:
+Releases carry only `Euphonia.dmg` / `Euphonia.exe`. The server serves them to every game that
+asks for an update, the old Toki ones (0.4.4 and older) included, so those update straight to
+Euphonia:
 
-- every release carries `Toki.dmg` / `Toki.exe` next to `Euphonia.dmg` / `Euphonia.exe` (same
-  files), whichever name the server picks;
-- the DMG holds a hidden `Toki.app` (hard links to `Euphonia.app`, so no extra size);
-- the first update moves a `Toki.app` install to `Euphonia.app` (a Dock item pointing at the old
-  name has to be pinned again), and the data folder `Toki` → `Euphonia` (songs, settings, scores,
-  login) on the first start.
+- Windows: the old `Toki.exe` downloads `Euphonia.exe` and swaps itself for it (the file keeps its
+  name, so shortcuts stay valid);
+- macOS: the old updater copies `Toki.app` out of the DMG, so the DMG still holds a hidden
+  `Toki.app` (hard links to `Euphonia.app`, so no extra size); after that the game moves itself to
+  `Euphonia.app` on its next update (a Dock item pointing at the old name has to be pinned again);
+- on the first start of Euphonia the data folder `Toki` → `Euphonia` moves over (songs, settings,
+  scores, login).
 
-To end it: drop the `Toki.*` lines in `release.yml` and the hidden copy in `scripts/sign_macos.sh`.
+The server must answer old games with the `Euphonia.*` file for their platform. To end the bridge
+once players are past 0.4.4: drop the hidden copy in `scripts/sign_macos.sh`.
 
 ## How the game updates itself
 
@@ -138,4 +140,4 @@ tokens / cloud HSMs and can't be exported — then use (a) or your CA's cloud si
 | `WINDOWS_CERT_PASSWORD` | its password |
 
 Signing uses SHA-256 with an RFC 3161 timestamp. `Euphonia.exe` is signed (it carries the Euphonia icon and
-version info); `Toki.exe` is a copy of it.
+version info).

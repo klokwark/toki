@@ -30,18 +30,18 @@ def hexc(h, a=1.0):
 
 # (start bar, top, bottom, accent, lane glow, beams, dust, bloom)
 LOOK = [
-    (0, "#070b24", "#1a1f4e", "#9fb4ff", 0.9, 0.2, 1.4, 1.1),     # intro: navy night, sparkles
-    (10, "#1a1f5c", "#f3a6b8", "#ff9ec7", 1.0, 0.3, 1.0, 1.15),   # chorus 1: dawn
-    (26, "#5aa8ff", "#e8f6ff", "#7cc8ff", 1.1, 0.5, 0.5, 1.2),    # verse 1: day, the sea
-    (42, "#4a5ac8", "#ffc27a", "#ffb08a", 1.0, 0.4, 0.6, 1.2),    # verse 2: sunset
-    (50, "#2a3048", "#6a6f88", "#a4aed0", 0.8, 0.1, 0.3, 1.0),    # overcast
-    (57, "#1b1450", "#ff8fc8", "#ff7fc0", 1.3, 0.9, 1.2, 1.4),    # chorus 2: star guardian dusk
-    (73, "#0a0a2e", "#c04fa8", "#c18cff", 1.4, 1.1, 1.6, 1.5),    # hook: starfall
-    (81, "#0b0f26", "#2e3a5e", "#8fa0ff", 0.9, 0.2, 0.8, 1.1),    # bridge: night room, vines
-    (90, "#101a48", "#6aa0d8", "#6fd0ff", 1.1, 0.5, 1.0, 1.25),   # bridge 2: moonlit sea
-    (98, "#6fb6ff", "#fff3e0", "#9fd8ff", 1.0, 0.4, 0.5, 1.15),   # verse 3: daylight
-    (114, "#3a2a8a", "#ffd38a", "#ff8fb8", 1.4, 1.0, 1.6, 1.5),   # chorus 3: everything
-    (130, "#070b24", "#1a1f4e", "#9fb4ff", 0.9, 0.2, 1.4, 1.1),   # outro
+    (0, "#070b24", "#1a1f4e", "#9fb4ff", 0.9, 0.2, 1.4, 0.9),     # intro: navy night, sparkles
+    (10, "#1a1f5c", "#f3a6b8", "#ff9ec7", 1.0, 0.3, 1.0, 0.7),   # chorus 1: dawn
+    (26, "#5aa8ff", "#e8f6ff", "#7cc8ff", 1.1, 0.5, 0.5, 0.35),    # verse 1: day, the sea
+    (42, "#4a5ac8", "#ffc27a", "#ffb08a", 1.0, 0.4, 0.6, 0.55),    # verse 2: sunset
+    (50, "#2a3048", "#6a6f88", "#a4aed0", 0.8, 0.1, 0.3, 0.7),    # overcast
+    (57, "#1b1450", "#ff8fc8", "#ff7fc0", 1.3, 0.9, 1.2, 0.85),    # chorus 2: star guardian dusk
+    (73, "#0a0a2e", "#c04fa8", "#c18cff", 1.4, 1.1, 1.6, 1.0),    # hook: starfall
+    (81, "#0b0f26", "#2e3a5e", "#8fa0ff", 0.9, 0.2, 0.8, 0.9),    # bridge: night room, vines
+    (90, "#101a48", "#6aa0d8", "#6fd0ff", 1.1, 0.5, 1.0, 0.85),   # bridge 2: moonlit sea
+    (98, "#6fb6ff", "#fff3e0", "#9fd8ff", 1.0, 0.4, 0.5, 0.35),   # verse 3: daylight
+    (114, "#3a2a8a", "#ffd38a", "#ff8fb8", 1.4, 1.0, 1.6, 0.75),   # chorus 3: everything
+    (130, "#070b24", "#1a1f4e", "#9fb4ff", 0.9, 0.2, 1.4, 0.9),   # outro
 ]
 FADE = 1.2  # seconds of crossfade between looks
 
@@ -90,7 +90,8 @@ stage = {
     "dim": const(0.0),
 }
 post = {
-    "bloom": {**keyed(7), "mods": [{"id": "kick", "amount": 0.12}, {"id": "word", "amount": 0.1}]},
+    # Bloom stays low in the bright day skies (it washes them out to white), a little more at night.
+    "bloom": {**keyed(7), "mods": [{"id": "kick", "amount": 0.06}, {"id": "word", "amount": 0.04}]},
     "chroma": const(0.0),
     "grain": const(0.035),
     "vignette": const(0.28),
@@ -136,10 +137,9 @@ for bar in (57, 73, 114):
     trig({"time": T(bar)}, {"fx": {"fx": "shockwave", "dur": 0.5}})
 trig({"time": T(114)}, {"fx": {"fx": "confetti", "dur": 0.0}})
 # Word moments.
-trig({"word": "darling"}, {"pulse": {"target": "post", "prop": "bloom", "delta": 0.7, "dur": 0.8}})
+trig({"word": "darling"}, {"pulse": {"target": "post", "prop": "bloom", "delta": 0.25, "dur": 0.8}})
 trig({"word": "everything"}, {"pulse": {"target": "lane", "prop": "glow", "delta": 1.0, "dur": 0.9}})
-trig({"word": "sea"}, {"pulse": {"target": "post", "prop": "bloom", "delta": 0.5, "dur": 1.2}})
-trig({"word": "daylight"}, {"fx": {"fx": "flash", "dur": 0.4}})
+trig({"word": "sea"}, {"pulse": {"target": "lane", "prop": "glow", "delta": 0.6, "dur": 1.2}})
 # The last "Everything goes on": everything at once.
 trig({"time": T(128, 12)}, {"fx": {"fx": "confetti", "dur": 0.0}})
 

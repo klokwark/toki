@@ -12,9 +12,10 @@
 //!    its file name so shortcuts stay valid), start it with the same arguments, quit. Leftovers
 //!    (also the Toki-named ones of older versions) are deleted on the next start.
 //!
-//! Rename bridge (Toki → Euphonia): releases carry `Euphonia.dmg` / `Euphonia.exe` and the same
-//! files as `Toki.dmg` / `Toki.exe`, and the DMG holds a hidden `Toki.app` next to `Euphonia.app`,
-//! so 0.4.4 and older (which copy `Toki.app` out of the DMG) keep updating.
+//! Rename bridge (Toki → Euphonia): releases carry only `Euphonia.dmg` / `Euphonia.exe`; the server
+//! hands them to Toki 0.4.4 and older too, and the DMG holds a hidden `Toki.app` next to
+//! `Euphonia.app` for their updater (it copies `Toki.app` out of the DMG). Their first update
+//! turns them into Euphonia.
 //!
 //! Steam / itch.io / dev builds never self-update. Network errors are silent; nothing blocks a
 //! frame; nothing happens during a song.

@@ -56,7 +56,7 @@ const LOOKS: [Look; 13] = [
     // chorus 1: dawn
     Look { t: 15.73, fade: 9.0, top: 0x1c2160, mid: 0x7a5cb0, hor: 0xffb3b8, cloud: 0xff9fc4, stars: 0.35, ground: 0x2c2560, sea: 0x4a4790, accent: 0xffa8cf },
     // verse 1: a blue day
-    Look { t: 40.2, fade: 2.5, top: 0x3f8ff0, mid: 0x8cc9ff, hor: 0xeaf6ff, cloud: 0xffffff, stars: 0.0, ground: 0x3a6fb4, sea: 0x3f8fe0, accent: 0xffb3d1 },
+    Look { t: 40.2, fade: 2.5, top: 0x3b86e8, mid: 0x7fbff8, hor: 0xcfeaff, cloud: 0xffffff, stars: 0.0, ground: 0x3a6fb4, sea: 0x3f8fe0, accent: 0xffb3d1 },
     // verse 2: golden afternoon...
     Look { t: 64.6, fade: 3.0, top: 0x5566cc, mid: 0xb08ad8, hor: 0xffd8a0, cloud: 0xffe0cc, stars: 0.0, ground: 0x4a4f9a, sea: 0x6a78c8, accent: 0xffc29a },
     // ...the setting sun
@@ -72,7 +72,7 @@ const LOOKS: [Look; 13] = [
     // bridge 2: moonlit, the sea comes back
     Look { t: bar(90.0), fade: 1.2, top: 0x0e1744, mid: 0x22407a, hor: 0x6aa3dc, cloud: 0x3a5a9a, stars: 0.8, ground: 0x0c1838, sea: 0x1a3a78, accent: 0x8fe0ff },
     // verse 3: daylight
-    Look { t: DAYLIGHT, fade: 1.2, top: 0x5aa6fa, mid: 0xa2d8ff, hor: 0xfff2e0, cloud: 0xffffff, stars: 0.0, ground: 0x3f7cc0, sea: 0x4f9ce8, accent: 0x9fd8ff },
+    Look { t: DAYLIGHT, fade: 1.2, top: 0x4f9cf2, mid: 0x93cdfa, hor: 0xffe8cc, cloud: 0xffffff, stars: 0.0, ground: 0x3f7cc0, sea: 0x4f9ce8, accent: 0x9fd8ff },
     // chorus 3: golden hour, everything
     Look { t: bar(114.0) + 0.05, fade: 0.4, top: 0x2f2380, mid: 0xc86fb8, hor: 0xffd38a, cloud: 0xffbfd0, stars: 0.7, ground: 0x2c2068, sea: 0x6a4aa0, accent: 0xffb0d0 },
     // outro: back to the night
@@ -272,8 +272,9 @@ fn sun_disc(sun: (f32, f32, f32, f32), s: &Sky, hy: f32) {
         return;
     }
     additive(true);
-    glow(x, y, r * 7.0, s.hor.a(0.35 * a));
-    glow(x, y, r * 3.0, c(0xfff2c8).a(0.4 * a));
+    // Soft: the game's bloom adds to it.
+    glow(x, y, r * 6.0, s.hor.a(0.2 * a));
+    glow(x, y, r * 2.6, c(0xfff2c8).a(0.28 * a));
     additive(false);
     // Below the horizon the sea hides it.
     if y - r < hy {
