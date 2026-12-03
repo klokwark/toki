@@ -393,7 +393,10 @@ impl Script {
             elog!("[script {name}] not signed: the level plays without it");
             return None;
         };
-        if let Err(e) = verify(&entry.id, &wasm, &sig) {
+        // Signed for the level id inside the package: a downloaded player map is filed under its
+        // online id instead, which the signature can't know.
+        let level_id = entry.pkg.as_ref().map(|u| u.header().id.clone()).unwrap_or_else(|| entry.id.clone());
+        if let Err(e) = verify(&level_id, &wasm, &sig) {
             elog!("[script {name}] {e}: the level plays without it");
             return None;
         }

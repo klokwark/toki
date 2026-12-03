@@ -260,7 +260,7 @@ pub fn pack(dir: &Path, id: &str, key: &toki_level::LevelKey, out: &Path) -> Res
         return Err(t!("ui.api.package_needs_title_and_artist").into());
     }
     let mut b = toki_level::Builder::new(id, "toki song builder").map_err(|e| e.to_string())?;
-    b.info(toki_level::Info { title: e.meta.title.clone(), artist: e.meta.artist.clone(), duration: e.meta.duration, bpm: e.meta.bpm, hue: e.meta.hue, difficulties: Vec::new() });
+    b.info(toki_level::Info { title: e.meta.title.clone(), artist: e.meta.artist.clone(), duration: e.meta.duration, bpm: e.meta.bpm, hue: e.meta.hue, difficulties: Vec::new(), ..Default::default() });
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok())

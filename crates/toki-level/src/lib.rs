@@ -117,6 +117,72 @@ pub struct Info {
     /// Lowercase difficulty names with a chart in the package ("easy" … "ultra").
     #[serde(default)]
     pub difficulties: Vec<String>,
+    /// Per difficulty: what the chart is like (the song page's Notes / Density / Burst / Tech /
+    /// Stamina), computed from the charts when the package is written. Older games ignore it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub attributes: std::collections::BTreeMap<String, Attributes>,
+}
+
+/// A chart's character, the same numbers the website's song page shows. Bars are 0..1.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Attributes {
+    pub notes: u32,
+    pub notes_per_second: f64,
+    /// The busiest 4 seconds.
+    pub peak_notes_per_second: f64,
+    /// notesPerSecond / 6, capped at 1.
+    pub density: f64,
+    /// peakNotesPerSecond / 10, capped at 1.
+    pub burst: f64,
+    /// Share of notes that aren't plain taps.
+    pub tech: f64,
+    /// Share of the song's 4-second stretches at or above the average density.
+    pub stamina: f64,
+    /// Note count per kind.
+    pub kinds: std::collections::BTreeMap<String, u32>,
+}
+
+impl Attributes {
+    /// From a chart file (`{"notes": [{"t": seconds, "kind": "tap"…}]}`) and the song's length.
+    /// None when it isn't a chart or has no notes.
+    pub fn of_chart(json: &[u8], duration: f64) -> Option<Attributes> {
+        let v: serde_json::Value = serde_json::from_slice(json).ok()?;
+        let notes = v["notes"].as_array()?;
+        let mut ts: Vec<f64> = notes.iter().filter_map(|n| n["t"].as_f64()).collect();
+        if ts.is_empty() {
+            return None;
+        }
+        ts.sort_by(|a, b| a.total_cmp(b));
+        let dur = if duration > 0.0 { duration } else { ts[ts.len() - 1] + 2.0 };
+        let mut kinds = std::collections::BTreeMap::new();
+        for n in notes {
+            *kinds.entry(n["kind"].as_str().unwrap_or("tap").to_string()).or_insert(0u32) += 1;
+        }
+        let nps = ts.len() as f64 / dur;
+        let (mut peak, mut j) = (0usize, 0usize);
+        for i in 0..ts.len() {
+            while ts[i] - ts[j] > 4.0 {
+                j += 1;
+            }
+            peak = peak.max(i - j + 1);
+        }
+        let peak = peak as f64 / 4.0;
+        let blocks = ((dur / 4.0) as usize).max(1);
+        let busy = (0..(dur / 4.0) as usize).filter(|k| ts.iter().filter(|t| **t >= *k as f64 * 4.0 && **t < *k as f64 * 4.0 + 4.0).count() as f64 / 4.0 >= nps).count();
+        let r2 = |x: f64| (x * 100.0).round() / 100.0;
+        let taps = kinds.get("tap").copied().unwrap_or(0);
+        Some(Attributes {
+            notes: ts.len() as u32,
+            notes_per_second: r2(nps),
+            peak_notes_per_second: r2(peak),
+            density: r2((nps / 6.0).min(1.0)),
+            burst: r2((peak / 10.0).min(1.0)),
+            tech: r2(1.0 - taps as f64 / ts.len() as f64),
+            stamina: r2(busy as f64 / blocks as f64),
+            kinds,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -545,6 +611,14 @@ impl Builder {
                 }
             }
         }
+        if info.attributes.is_empty() {
+            for d in ["easy", "normal", "hard", "expert", "ultra"] {
+                let file = format!("{d}.json");
+                if let Some(a) = self.entries.iter().find(|(n, _)| *n == file).and_then(|(_, data)| Attributes::of_chart(data, info.duration)) {
+                    info.attributes.insert(d.to_string(), a);
+                }
+            }
+        }
 
         let mut entries = Vec::with_capacity(self.entries.len());
         let mut blobs: Vec<Vec<u8>> = Vec::with_capacity(self.entries.len());
@@ -660,6 +734,7 @@ pub fn pack_folder(dir: &Path, id: &str, key: &LevelKey, generator: &str, create
         bpm: song["bpm"].as_f64().unwrap_or(0.0),
         hue: song["hue"].as_f64().unwrap_or(0.0) as f32,
         difficulties: Vec::new(),
+        ..Default::default()
     });
     let mut names: Vec<String> = std::fs::read_dir(dir)?.filter_map(|e| e.ok()).filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().to_string()).collect();
     names.sort();
@@ -891,5 +966,20 @@ mod tests {
         assert_eq!(ring.0.len(), 2);
         assert!(ring.find("b").is_some());
         assert!(!format!("{k:?}").contains(&k.to_text()[10..]));
+    }
+
+    #[test]
+    fn header_carries_chart_attributes() {
+        let notes: Vec<String> = (0..40).map(|i| format!(r#"{{"t":{},"kind":"{}"}}"#, i as f64 * 0.5, if i % 4 == 0 { "smash" } else { "tap" })).collect();
+        let chart = format!(r#"{{"notes":[{}]}}"#, notes.join(","));
+        let a = Attributes::of_chart(chart.as_bytes(), 20.0).unwrap();
+        assert_eq!(a.notes, 40);
+        assert_eq!(a.notes_per_second, 2.0);
+        assert_eq!(a.peak_notes_per_second, 2.25);
+        assert_eq!(a.tech, 0.25);
+        assert_eq!(a.kinds["smash"], 10);
+        let json = serde_json::to_value(&a).unwrap();
+        assert!(json.get("notesPerSecond").is_some() && json.get("stamina").is_some());
+        assert!(Attributes::of_chart(b"{}", 10.0).is_none());
     }
 }
