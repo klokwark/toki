@@ -1,6 +1,6 @@
-# Test build of Euphonia for macOS + Windows — only when you start it by hand
+# Test build of Euphonia for Windows — only when you start it by hand
 # (Actions -> build -> Run workflow), so everyday pushes cost no CI minutes.
-# Artifacts: Euphonia.dmg (ad-hoc signed app inside) and Euphonia.exe. Signed releases: release.yml.
+# Artifact: Euphonia.exe. Signed releases: release.yml. macOS is no longer built.
 name: build
 
 on:
@@ -34,26 +34,3 @@ jobs:
         with:
           name: Euphonia-Windows
           path: pkg/Euphonia.exe
-
-  macos:
-    runs-on: macos-latest
-    env:
-      # The Mac app ships without Whisper (automatic lyric timing): ~264 MB smaller.
-      TOKI_NO_WHISPER: "1"
-      TOKI_LEVEL_KEYS: ${{ secrets.TOKI_LEVEL_KEYS }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Test
-        run: cargo test --workspace
-      - name: Build universal Euphonia.app + Euphonia.dmg
-        run: |
-          TOKI_FEATURES=playtest scripts/bundle_macos.sh
-          scripts/sign_macos.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Euphonia-macOS
-          path: dist/release/Euphonia.dmg

@@ -1,7 +1,6 @@
-# Releases of Euphonia (formerly Toki) for macOS (universal) and Windows as a GitHub Release:
-#   Euphonia.dmg (the app)  Euphonia.exe
-# Old Toki games (0.4.4 and older) update to these too: the server hands them the Euphonia
-# files, and the DMG holds a hidden Toki.app for their updater (RELEASING.md, the rename bridge).
+# Releases of Euphonia (formerly Toki) for Windows as a GitHub Release: Euphonia.exe.
+# macOS is no longer built (no longer developed; scripts/bundle_macos.sh still works by hand).
+# Old Toki games (0.4.4 and older) on Windows update to it too (RELEASING.md, the rename bridge).
 # tokigame.com picks new releases up from here (it has the token for this private repo) and
 # serves them to the game's self-updater, so the game never talks to GitHub.
 #
@@ -10,7 +9,7 @@
 # building, so the game knows its own version. Versions with "-" (0.2.0-beta.1) become
 # pre-releases (beta channel). Versions with "-test" (0.3.7-test.1) are test builds for testers:
 # built with the `testbuild` feature (no unlicensed songs, watermark, no capture, pre-release
-# updates only; src/testbuild.rs). Apple / Windows certificates are optional: RELEASING.md.
+# updates only; src/testbuild.rs). A Windows certificate is optional: RELEASING.md.
 # release-all.yml calls this twice to ship a release and its test build in one go.
 name: release
 
@@ -100,41 +99,6 @@ jobs:
           name: notes-${{ steps.v.outputs.version }}
           path: notes.md
 
-  macos:
-    needs: meta
-    runs-on: macos-latest
-    env:
-      # The Mac app ships without Whisper (automatic lyric timing): ~264 MB smaller.
-      TOKI_NO_WHISPER: "1"
-      # Level key(s) for .toki packages (build.rs); see docs/LEVEL_FORMAT.md.
-      TOKI_LEVEL_KEYS: ${{ secrets.TOKI_LEVEL_KEYS }}
-      APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
-      APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-      APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Set Cargo.toml version to ${{ needs.meta.outputs.version }}
-        run: perl -0pi -e 's/^version = "[^"]*"/version = "${{ needs.meta.outputs.version }}"/m' Cargo.toml && grep -m1 '^version' Cargo.toml
-      - name: Build universal Euphonia.app (arm64 + x86_64, macOS 10.15+)
-        env:
-          TOKI_FEATURES: ${{ needs.meta.outputs.features }}
-        run: scripts/bundle_macos.sh
-      - name: Sign, notarize, staple -> Euphonia.dmg
-        run: scripts/sign_macos.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-${{ needs.meta.outputs.version }}
-          path: |
-            dist/release/Euphonia.dmg
-            dist/release/macos-signed.txt
-
   windows:
     needs: meta
     runs-on: windows-latest
@@ -209,7 +173,7 @@ jobs:
             dist/release/windows-signed.txt
 
   publish:
-    needs: [meta, macos, windows]
+    needs: [meta, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -223,11 +187,10 @@ jobs:
       - name: Summary
         id: s
         run: |
-          [ "$(cat dist/macos-signed.txt 2>/dev/null)" = 1 ] || echo "::notice::macOS build is ad-hoc signed (no Apple certificate)"
           [ "$(cat dist/windows-signed.txt 2>/dev/null)" = 1 ] || echo "::notice::Windows build is not Authenticode signed (no certificate)"
           PRE="${{ needs.meta.outputs.prerelease }}"
           if [ "$PRE" = true ]; then echo "latest=false" >> "$GITHUB_OUTPUT"; else echo "latest=true" >> "$GITHUB_OUTPUT"; fi
-          cd dist && sha256sum Euphonia.dmg Euphonia.exe && ls -l Euphonia.dmg Euphonia.exe
+          cd dist && sha256sum Euphonia.exe && ls -l Euphonia.exe
       - uses: softprops/action-gh-release@v2
         with:
           token: ${{ github.token }}
@@ -239,5 +202,4 @@ jobs:
           make_latest: ${{ steps.s.outputs.latest }}
           fail_on_unmatched_files: true
           files: |
-            dist/Euphonia.dmg
             dist/Euphonia.exe

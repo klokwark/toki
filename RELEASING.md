@@ -5,13 +5,15 @@
 
 Nothing runs on GitHub by itself while you develop.
 
-- **Test build:** Actions → **build** → Run workflow → artifacts `Euphonia-macOS` (Euphonia.dmg)
-  and `Euphonia-Windows` (Euphonia.exe).
+**macOS is no longer developed or built** (performance): releases and test builds are Windows
+only. `scripts/bundle_macos.sh` / `sign_macos.sh` still work by hand on a Mac.
+
+- **Test build:** Actions → **build** → Run workflow → artifact `Euphonia-Windows` (Euphonia.exe).
 - **Release:** Actions → **release** → Run workflow. Type the version (e.g. `0.1.3`) or leave it
   empty to use the one in `Cargo.toml`. The workflow sets `Cargo.toml` to that version before
-  building (so the game knows its own version), builds both platforms and publishes a GitHub
-  Release `Euphonia vX.Y.Z` with `Euphonia.dmg` and `Euphonia.exe` (no `Toki.*` files any more:
-  see *The rename bridge*). Pushing a tag `vX.Y.Z` does the same.
+  building (so the game knows its own version), builds Windows and publishes a GitHub
+  Release `Euphonia vX.Y.Z` with `Euphonia.exe` (no `Toki.*` files any more: see *The rename
+  bridge*). Pushing a tag `vX.Y.Z` does the same.
   Versions with a `-` (`0.2.0-beta.1`) become pre-releases (the game's beta channel).
   Versions with `-test` (`0.3.7-test.1`) are test builds for testers: built with the `testbuild`
   feature (no unlicensed songs, a watermark, no capture, pre-release updates only, no dev
